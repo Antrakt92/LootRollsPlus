@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.2 — 28-Nov-2026 — Loot roll and history fixes
+
+- Keep votes with the right item when the game reuses a roll ID, briefly reports the previous item, or the live panel is turned back on after a roll starts.
+- Keep equipment comparisons working when group members change positions. Preserve a complete two-slot snapshot when it agrees with the gear already seen at the drop.
+- Keep localized roll results readable. History search now matches accented names such as Łukasz and Ćwiek regardless of case.
+- Clear pending equipment checks for deleted rolls when you clear History.
+
 ## 1.4.1 — 26-Nov-2026 — Loot roll and inspection fixes
 
 - Keep votes with the right item when the game reuses a roll ID or briefly shows an old item link.
