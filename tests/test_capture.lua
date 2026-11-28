@@ -1511,6 +1511,96 @@ do
     advance(0.5)
     assert(#row == 0 and reads == 1, "without the original countdown no later link can prove the generation")
 
+    local function startAfterCancel(cancelEvent)
+        Enum = nil
+        setDrops()
+        engine = new()
+        engine:Start()
+        startedAt, active, unreadableCountdown, reads = GetTime(), {rollID}, false, 0
+        start(rollID, link)
+        local old = assert(row[1])
+        engine:HandleEvent(cancelEvent, rollID)
+        startedAt = GetTime()
+        start(rollID, link)
+        return old, assert(row[2])
+    end
+
+    for _, cancelEvent in ipairs({"CANCEL_LOOT_ROLL", "CANCEL_ALL_LOOT_ROLLS"}) do
+        local old, provisional = startAfterCancel(cancelEvent)
+        advance(0.25)
+        links[rollID] = otherLink
+        engine:HandleEvent("START_LOOT_ROLL", rollID, duration)
+        advance(0.25)
+        chat("You need " .. otherLink)
+        assert(#row == 2 and row[1] == old and old.closed and row[2].link == otherLink and #row[2].rolls == 1,
+            "a readable cached link after cancellation must be corrected without replacing the old real row")
+        assert(removed[1] == provisional and not replacements[provisional],
+            "a stale link correction must not transfer inspections to another item")
+
+        local _, sameItem = startAfterCancel(cancelEvent)
+        chat("You need " .. link)
+        assert(#sameItem.rolls == 1, "a fresh same-item roll can receive choices immediately")
+        for _ = 1, 4 do advance(0.25) end
+        assert(#row == 2 and row[2] == sameItem and #removed == 0, "a stable link keeps its new roll")
+    end
+
+    for _, abort in ipairs({"CANCEL_LOOT_ROLL", "CANCEL_ALL_LOOT_ROLLS", "reset", "leave", "different countdown",
+        "unlisted ID", "masked active IDs"}) do
+        local _, provisional = startAfterCancel("CANCEL_LOOT_ROLL")
+        if abort == "reset" then
+            engine:Reset()
+        elseif abort == "leave" then
+            engine:CancelPendingReads()
+        elseif abort == "different countdown" then
+            startedAt = GetTime() + 1
+        elseif abort == "unlisted ID" then
+            active = {}
+        elseif abort == "masked active IDs" then
+            active = secret
+        else
+            engine:HandleEvent(abort, rollID)
+        end
+        links[rollID] = otherLink
+        for _ = 1, 4 do advance(0.25) end
+        assert(#row == 2 and row[2] == provisional and #removed == 0, "no cached-link replacement after " .. abort)
+    end
+
+    for _, sameItem in ipairs({false, true}) do
+        local siblingID = rollID + 10
+        Enum = nil
+        setDrops()
+        engine = new()
+        engine:Start()
+        startedAt, active, unreadableCountdown, reads = GetTime(), {rollID}, false, 0
+        start(rollID, link)
+        engine:HandleEvent("CANCEL_LOOT_ROLL", rollID)
+        active = {siblingID}
+        start(siblingID, link)
+        chat("You need " .. link)
+        local sibling = assert(row[2])
+        assert(not sibling.ambiguous and #sibling.rolls == 1)
+
+        active, startedAt = {rollID, siblingID}, GetTime()
+        start(rollID, link)
+        chat(link .. " greed by Priest")
+        active = {siblingID}
+        chat(link .. " greed by Priest")
+        active = {rollID, siblingID}
+        assert(#row == 2 and not sibling.ambiguous and #sibling.rolls == 1,
+            "a cached link cannot poison a known sibling or reassign votes during verification")
+        advance(0.25)
+        if not sameItem then links[rollID] = otherLink end
+        for _ = 1, 3 do advance(0.25) end
+        assert(#row == 3)
+        if sameItem then
+            assert(row[3].link == link and row[3].ambiguous and sibling.ambiguous,
+                "the same stable item in two active popups must remain ambiguous")
+        else
+            assert(row[3].link == otherLink and not sibling.ambiguous and #sibling.rolls == 1,
+                "resolving a distinct item must leave the real sibling's votes intact")
+        end
+    end
+
     GetActiveLootRollIDs = nil
     startCold(nil)
     links[rollID] = link

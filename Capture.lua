@@ -417,6 +417,7 @@ function ns.NewCapture(callbacks)
     local nativeCompletionOrder = 0
     local coveredRolls = {}
     local pendingChatLinks = {}
+    local cancelledChatLinks = {}
     local canSchedule = type(_G.C_Timer) == "table" and type(_G.C_Timer.After) == "function"
     local fallbackAvailable = type(_G.GetLootRollItemLink) == "function"
         and canSchedule and #chatRules > 0
@@ -437,6 +438,15 @@ function ns.NewCapture(callbacks)
             slot.closedAt = time()
             callbacks.onDrop(entry, false)
         end
+    end
+
+    local function rememberCancelledChatLink(rollID, slot)
+        if not slot then return end
+        local hint = { identity = slot.identity }
+        cancelledChatLinks[rollID] = hint
+        _G.C_Timer.After(LATE_CHAT_GRACE, function()
+            if cancelledChatLinks[rollID] == hint then cancelledChatLinks[rollID] = nil end
+        end)
     end
 
     local function suppressChatSlot(slot, replacement)
@@ -640,6 +650,7 @@ function ns.NewCapture(callbacks)
             if chatByID[rollID] == slot then closeChatSlot(slot) end
             removeChatSlot(slot)
         end)
+        return slot
     end
 
     local function activeChatRoll(rollID)
@@ -654,10 +665,20 @@ function ns.NewCapture(callbacks)
         return found
     end
 
+    local function hasActiveChatSibling(rollID, identity, observedAt)
+        for slot in pairs(chatByLink[identity] or {}) do
+            if slot.id ~= rollID and not slot.entry.done and not slot.entry.closed and observedAt <= slot.expires then
+                return true
+            end
+        end
+        return false
+    end
+
     local function startChatRoll(rollID, rollTime)
         if not fallbackAvailable then return end
         rollID = id(rollID)
         if not rollID then return end
+        local pending = pendingChatLinks[rollID]
         pendingChatLinks[rollID] = nil
         local duration = clean(rollTime, "number")
         if not duration or duration <= 0 then return end
@@ -671,21 +692,33 @@ function ns.NewCapture(callbacks)
             and fullDuration <= 180000 then
             historyStart = historyStart - (fullDuration - remaining) / 1000
         end
-        if identity then
-            openChatRoll(rollID, duration, link, identity, observedAt, historyStart)
+        local now = clean(read(_G.GetTime), "number")
+        local deadline = now and remaining and remaining > 0
+            and remaining <= math.min(180000, duration + CHAT_COUNTDOWN_TOLERANCE * 1000)
+            and type(_G.GetActiveLootRollIDs) == "function" and now + remaining / 1000
+        if pending and pending.cachedIdentity and deadline
+            and math.abs(deadline - pending.deadline) <= CHAT_COUNTDOWN_TOLERANCE then
+            -- Repeated START for the same countdown must not abandon a recheck.
+            pendingChatLinks[rollID] = pending
             return
         end
 
-        -- Only recover fresh IDs with a countdown that identifies the original start.
-        if chatByID[rollID] or coveredRolls[rollID] or not remaining or remaining <= 0
-            or remaining > math.min(180000, duration + CHAT_COUNTDOWN_TOLERANCE * 1000)
-            or type(_G.GetActiveLootRollIDs) ~= "function" then return end
-        local now = clean(read(_G.GetTime), "number")
-        if not now then return end
-        local deadline = now + remaining / 1000
+        local cancelled = cancelledChatLinks[rollID]
+        cancelledChatLinks[rollID] = nil
+        local canRetry = deadline and not chatByID[rollID] and not coveredRolls[rollID]
+        local provisional = canRetry and cancelled and identity == cancelled.identity
+        -- A cached link must not erase a known sibling's votes before it is verified.
+        local deferOverlap = provisional and hasActiveChatSibling(rollID, identity, observedAt)
+        local slot
+        if identity then
+            if not deferOverlap then slot = openChatRoll(rollID, duration, link, identity, observedAt, historyStart) end
+            if not provisional then return end
+        elseif not canRetry then
+            return
+        end
         local expires = now + CHAT_LINK_RETRY_INTERVAL * CHAT_LINK_RETRIES + CHAT_COUNTDOWN_TOLERANCE
         local completionOrder = nativeCompletionOrder
-        local token, attempts = {}, 0
+        local token, attempts = { cachedIdentity = provisional and identity, deadline = deadline }, 0
         pendingChatLinks[rollID] = token
         local function refreshLink()
             if pendingChatLinks[rollID] ~= token then return end
@@ -697,10 +730,17 @@ function ns.NewCapture(callbacks)
                 pendingChatLinks[rollID] = nil
                 return
             end
+            local canTryAgain = attempts < CHAT_LINK_RETRIES and current + CHAT_LINK_RETRY_INTERVAL < deadline
             if left and left < remaining and activeChatRoll(rollID) then
                 local resolvedLink, resolvedIdentity = itemLink(read(_G.GetLootRollItemLink, rollID))
-                if resolvedIdentity then
+                if resolvedIdentity and (resolvedIdentity ~= identity or (deferOverlap and not canTryAgain)) then
                     pendingChatLinks[rollID] = nil
+                    if provisional and resolvedIdentity ~= identity then
+                        -- A clean new link and unchanged countdown identify the
+                        -- replacement rather than the initially cached item.
+                        if slot and chatByID[rollID] == slot then suppressChatSlot(slot) end
+                        coveredRolls[rollID] = nil
+                    end
                     -- A native result may finish while the item link is still unreadable.
                     for slot in pairs(nativeCompleted[resolvedIdentity] or {}) do
                         if slot.completionOrder > completionOrder
@@ -712,7 +752,7 @@ function ns.NewCapture(callbacks)
                     return
                 end
             end
-            if attempts < CHAT_LINK_RETRIES and current + CHAT_LINK_RETRY_INTERVAL < deadline then
+            if canTryAgain then
                 _G.C_Timer.After(CHAT_LINK_RETRY_INTERVAL, refreshLink)
             else
                 pendingChatLinks[rollID] = nil
@@ -788,6 +828,13 @@ function ns.NewCapture(callbacks)
             end
         end
         local entry = target.entry
+        for rollID, pending in pairs(pendingChatLinks) do
+            if pending.cachedIdentity == parsed.identity and (rollID ~= target.id or entry.closed) then
+                -- A new START can precede its appearance in the active-ID list.
+                -- Hold matching chat until the cached item is verified.
+                return
+            end
+        end
         local getActiveRollIDs = _G.GetActiveLootRollIDs
         if type(getActiveRollIDs) == "function" then
             local activeIDs = clean(read(getActiveRollIDs), "table")
@@ -1217,14 +1264,14 @@ function ns.NewCapture(callbacks)
 
     function engine:CancelPendingReads()
         readRetries = setmetatable({}, { __mode = "k" })
-        pendingChatLinks = {}
+        pendingChatLinks, cancelledChatLinks = {}, {}
     end
 
     function engine:Reset()
         seen = {}
         participantGUIDs = setmetatable({}, { __mode = "k" })
         chatByID, chatByLink, coveredRolls, nativeActive, nativeCompleted = {}, {}, {}, {}, {}
-        pendingChatLinks = {}
+        pendingChatLinks, cancelledChatLinks = {}, {}
         if available and started then
             -- Suppress rows still in the game's history after an addon history reset.
             baseline()
@@ -1250,14 +1297,19 @@ function ns.NewCapture(callbacks)
             local rollID = id(arg1)
             if not rollID then return end
             local slot = chatByID[rollID]
+            rememberCancelledChatLink(rollID, slot or coveredRolls[rollID])
             -- Release the popup ID while keeping the item indexed for late chat messages.
             chatByID[rollID], coveredRolls[rollID], pendingChatLinks[rollID] = nil, nil, nil
             if slot then closeChatSlot(slot) end
             return
         elseif event == "CANCEL_ALL_LOOT_ROLLS" then
-            local slots = chatByID
+            local slots, covered = chatByID, coveredRolls
             chatByID, coveredRolls, pendingChatLinks = {}, {}, {}
-            for _, slot in pairs(slots) do closeChatSlot(slot) end
+            for rollID, slot in pairs(slots) do
+                rememberCancelledChatLink(rollID, slot)
+                closeChatSlot(slot)
+            end
+            for rollID, token in pairs(covered) do rememberCancelledChatLink(rollID, token) end
             return
         end
         if not available then return end
