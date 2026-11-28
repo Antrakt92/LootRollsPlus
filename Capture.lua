@@ -16,6 +16,9 @@ local START_TOLERANCE = 2
 local LATE_CHAT_GRACE = 2
 local DROP_RETRY_INTERVAL = 0.5
 local DROP_READ_RETRIES = 4
+local CHAT_LINK_RETRY_INTERVAL = 0.25
+local CHAT_LINK_RETRIES = 4
+local CHAT_COUNTDOWN_TOLERANCE = 0.1
 
 local function clean(value, expectedType)
     if isSecret(value) or type(value) ~= expectedType then return nil end
@@ -411,7 +414,9 @@ function ns.NewCapture(callbacks)
     local chatByLink = {}
     local nativeActive = {}
     local nativeCompleted = {}
+    local nativeCompletionOrder = 0
     local coveredRolls = {}
+    local pendingChatLinks = {}
     local canSchedule = type(_G.C_Timer) == "table" and type(_G.C_Timer.After) == "function"
     local fallbackAvailable = type(_G.GetLootRollItemLink) == "function"
         and canSchedule and #chatRules > 0
@@ -470,6 +475,8 @@ function ns.NewCapture(callbacks)
         local identity = slot.identity
         local entries = nativeCompleted[identity] or {}
         nativeCompleted[identity] = entries
+        nativeCompletionOrder = nativeCompletionOrder + 1
+        slot.completionOrder = nativeCompletionOrder
         entries[slot] = observedAt
         _G.C_Timer.After(LATE_CHAT_GRACE + 1, function()
             if nativeCompleted[identity] ~= entries then return end
@@ -593,30 +600,16 @@ function ns.NewCapture(callbacks)
         end
     end
 
-    local function startChatRoll(rollID, rollTime)
-        if not fallbackAvailable then return end
-        local rollID = id(rollID)
-        local duration = clean(rollTime, "number")
-        if not rollID or not duration or duration <= 0 then return end
+    local function openChatRoll(rollID, duration, link, identity, observedAt, historyStart, elapsed)
         local previous = chatByID[rollID]
-        local link, identity = itemLink(read(_G.GetLootRollItemLink, rollID))
         local covered = coveredRolls[rollID]
-        if not link or (previous and previous.identity == identity) or (covered and covered.identity == identity) then return end
+        if (previous and previous.identity == identity) or (covered and covered.identity == identity) then return end
         -- A different item owns the native ID. Keep the old item eligible for late chat.
         if previous then closeChatSlot(previous) end
         chatByID[rollID], coveredRolls[rollID] = nil, nil
-        local observedAt = time()
         local active = nativeActive[identity]
-        local historyStart = clean(read(api.GetLootHistoryTime), "number")
-        local loot = clean(_G.C_Loot, "table")
-        local fullDuration = loot and clean(read(loot.GetLootRollDuration, rollID), "number")
-        local remaining = clean(read(_G.GetLootRollTimeLeft, rollID), "number")
-        if historyStart and fullDuration and remaining and remaining > 0 and remaining <= fullDuration
-            and fullDuration <= 180000 then
-            historyStart = historyStart - (fullDuration - remaining) / 1000
-        end
-
         local lifetime = math.min(180, math.ceil(duration / 1000) + 5)
+        local remainingLifetime = lifetime - (elapsed or 0)
         local nativeMatch, multiple
         for nativeSlot in pairs(active or {}) do
             if not nativeSlot.covered and sameStart(nativeSlot, historyStart, observedAt) then
@@ -626,7 +619,7 @@ function ns.NewCapture(callbacks)
             end
         end
         if nativeMatch and not multiple and uniqueNativeStart(nativeMatch, historyStart, observedAt) then
-            coverRoll(rollID, nativeMatch, lifetime)
+            coverRoll(rollID, nativeMatch, remainingLifetime)
             return
         end
         local entry = { link = link, t = observedAt, rolls = {}, capture = "chat" }
@@ -643,10 +636,89 @@ function ns.NewCapture(callbacks)
         end
         group[slot], chatByID[rollID] = slot, slot
         callbacks.onDrop(entry, true)
-        _G.C_Timer.After(lifetime, function()
+        _G.C_Timer.After(remainingLifetime, function()
             if chatByID[rollID] == slot then closeChatSlot(slot) end
             removeChatSlot(slot)
         end)
+    end
+
+    local function activeChatRoll(rollID)
+        local active = clean(read(_G.GetActiveLootRollIDs), "table")
+        if not active then return false end
+        local found = false
+        for _, rawID in pairs(active) do
+            local cleanID = id(rawID)
+            if not cleanID then return false end
+            if cleanID == rollID then found = true end
+        end
+        return found
+    end
+
+    local function startChatRoll(rollID, rollTime)
+        if not fallbackAvailable then return end
+        rollID = id(rollID)
+        if not rollID then return end
+        pendingChatLinks[rollID] = nil
+        local duration = clean(rollTime, "number")
+        if not duration or duration <= 0 then return end
+        local link, identity = itemLink(read(_G.GetLootRollItemLink, rollID))
+        local observedAt = time()
+        local historyStart = clean(read(api.GetLootHistoryTime), "number")
+        local loot = clean(_G.C_Loot, "table")
+        local fullDuration = loot and clean(read(loot.GetLootRollDuration, rollID), "number")
+        local remaining = clean(read(_G.GetLootRollTimeLeft, rollID), "number")
+        if historyStart and fullDuration and remaining and remaining > 0 and remaining <= fullDuration
+            and fullDuration <= 180000 then
+            historyStart = historyStart - (fullDuration - remaining) / 1000
+        end
+        if identity then
+            openChatRoll(rollID, duration, link, identity, observedAt, historyStart)
+            return
+        end
+
+        -- Only recover fresh IDs with a countdown that identifies the original start.
+        if chatByID[rollID] or coveredRolls[rollID] or not remaining or remaining <= 0
+            or remaining > math.min(180000, duration + CHAT_COUNTDOWN_TOLERANCE * 1000)
+            or type(_G.GetActiveLootRollIDs) ~= "function" then return end
+        local now = clean(read(_G.GetTime), "number")
+        if not now then return end
+        local deadline = now + remaining / 1000
+        local expires = now + CHAT_LINK_RETRY_INTERVAL * CHAT_LINK_RETRIES + CHAT_COUNTDOWN_TOLERANCE
+        local completionOrder = nativeCompletionOrder
+        local token, attempts = {}, 0
+        pendingChatLinks[rollID] = token
+        local function refreshLink()
+            if pendingChatLinks[rollID] ~= token then return end
+            attempts = attempts + 1
+            local current = clean(read(_G.GetTime), "number")
+            local left = clean(read(_G.GetLootRollTimeLeft, rollID), "number")
+            if not current or current <= now or current >= deadline or current > expires or (left and (left <= 0
+                or math.abs(current + left / 1000 - deadline) > CHAT_COUNTDOWN_TOLERANCE)) then
+                pendingChatLinks[rollID] = nil
+                return
+            end
+            if left and left < remaining and activeChatRoll(rollID) then
+                local resolvedLink, resolvedIdentity = itemLink(read(_G.GetLootRollItemLink, rollID))
+                if resolvedIdentity then
+                    pendingChatLinks[rollID] = nil
+                    -- A native result may finish while the item link is still unreadable.
+                    for slot in pairs(nativeCompleted[resolvedIdentity] or {}) do
+                        if slot.completionOrder > completionOrder
+                            and (not historyStart or sameStart(slot, historyStart, observedAt)) then
+                            return
+                        end
+                    end
+                    openChatRoll(rollID, duration, resolvedLink, resolvedIdentity, observedAt, historyStart, current - now)
+                    return
+                end
+            end
+            if attempts < CHAT_LINK_RETRIES and current + CHAT_LINK_RETRY_INTERVAL < deadline then
+                _G.C_Timer.After(CHAT_LINK_RETRY_INTERVAL, refreshLink)
+            else
+                pendingChatLinks[rollID] = nil
+            end
+        end
+        _G.C_Timer.After(CHAT_LINK_RETRY_INTERVAL, refreshLink)
     end
 
     local function findChatRoll(entry, name)
@@ -1145,12 +1217,14 @@ function ns.NewCapture(callbacks)
 
     function engine:CancelPendingReads()
         readRetries = setmetatable({}, { __mode = "k" })
+        pendingChatLinks = {}
     end
 
     function engine:Reset()
         seen = {}
         participantGUIDs = setmetatable({}, { __mode = "k" })
         chatByID, chatByLink, coveredRolls, nativeActive, nativeCompleted = {}, {}, {}, {}, {}
+        pendingChatLinks = {}
         if available and started then
             -- Suppress rows still in the game's history after an addon history reset.
             baseline()
@@ -1174,13 +1248,16 @@ function ns.NewCapture(callbacks)
             return
         elseif event == "CANCEL_LOOT_ROLL" then
             local rollID = id(arg1)
-            if rollID then coveredRolls[rollID] = nil end
-            local slot = rollID and chatByID[rollID]
+            if not rollID then return end
+            local slot = chatByID[rollID]
+            -- Release the popup ID while keeping the item indexed for late chat messages.
+            chatByID[rollID], coveredRolls[rollID], pendingChatLinks[rollID] = nil, nil, nil
             if slot then closeChatSlot(slot) end
             return
         elseif event == "CANCEL_ALL_LOOT_ROLLS" then
-            coveredRolls = {}
-            for _, slot in pairs(chatByID) do closeChatSlot(slot) end
+            local slots = chatByID
+            chatByID, coveredRolls, pendingChatLinks = {}, {}, {}
+            for _, slot in pairs(slots) do closeChatSlot(slot) end
             return
         end
         if not available then return end

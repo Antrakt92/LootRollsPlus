@@ -628,6 +628,22 @@ engine:HandleEvent("CANCEL_LOOT_ROLL", 80)
 chat("You won " .. link)
 assert(row[1].done and not row[1].closed, "a lone closed popup can still receive its late winner message")
 
+for _, cancelEvent in ipairs({"CANCEL_LOOT_ROLL", "CANCEL_ALL_LOOT_ROLLS"}) do
+    setDrops()
+    engine = new()
+    engine:Start()
+    start(30001)
+    start(30001)
+    assert(#row == 1, "a duplicate start for an active popup must stay deduplicated")
+    engine:HandleEvent(cancelEvent, 30001)
+    assert(row[1].closed)
+    start(30001)
+    assert(#row == 2 and not row[2].ambiguous, cancelEvent .. " must release the popup ID for the same item")
+    chat("You need " .. link)
+    chat("You won " .. link)
+    assert(row[1].closed and not row[1].done and row[2].done and row[2].winnerType == "need")
+end
+
 setDrops()
 engine = new()
 engine:Start()
@@ -1365,5 +1381,143 @@ emitDrop(engine, 283)
 advance(0.5)
 assert(#row == 1 and row[1].startTime == confirmedNewer.startTime and row[1].winnerValue == 87,
     "a newer fully readable explicit event can supersede pending generation evidence")
+
+do
+    local oldEnum, oldTimer, oldLoot, oldActive = Enum, GetLootRollTimeLeft, C_Loot, GetActiveLootRollIDs
+    local rollID, duration = 3980, 10000
+    local startedAt, active, unreadableCountdown, reads
+    local originalLink = GetLootRollItemLink
+    local function startCold(initialLink, initialTimerMasked, captureStructured)
+        Enum = captureStructured and oldEnum or nil
+        setDrops()
+        engine = new()
+        engine:Start()
+        startedAt, active, unreadableCountdown, reads = GetTime(), { rollID }, initialTimerMasked, 0
+        links[rollID] = initialLink
+        engine:HandleEvent("START_LOOT_ROLL", rollID, duration)
+        assert(#row == 0, "an unreadable START must not create a row")
+    end
+    C_Loot = { GetLootRollDuration = function() return duration end }
+    function GetActiveLootRollIDs() return active end
+    function GetLootRollTimeLeft()
+        if unreadableCountdown then return secret end
+        return math.max(0, duration - (GetTime() - startedAt) * 1000)
+    end
+    function GetLootRollItemLink(which)
+        if which == rollID then reads = reads + 1 end
+        return originalLink(which)
+    end
+
+    for _, unreadable in ipairs({false, secret}) do
+        startCold(unreadable or nil)
+        chat("You need " .. link)
+        advance(0.25)
+        links[rollID] = link
+        advance(0.25)
+        assert(#row == 1 and row[1].link == link and #row[1].rolls == 0,
+            "a proven delayed link opens the original roll without replaying unreadable chat")
+        chat("You need " .. link)
+        chat("You won " .. link)
+        assert(row[1].done and row[1].winnerType == "need")
+    end
+
+    startCold(nil)
+    active, links[rollID] = {}, link
+    advance(0.25)
+    assert(#row == 0, "a readable item must wait for positive active-ID evidence")
+    active = {rollID}
+    advance(0.25)
+    assert(#row == 1 and not row[1].closed)
+    advance(14.5)
+    assert(row[1].closed, "recovery must retain the original START expiry")
+
+    local readHistoryTime = C_LootHistory.GetLootHistoryTime
+    for _, result in ipairs({"pending", "winner", "all passed", "winner without history time"}) do
+        local startTime = clock
+        if result == "winner without history time" then C_LootHistory.GetLootHistoryTime = function() return secret end end
+        startCold(nil, false, true)
+        local vote = roll("Priest", "PRIEST", 3, 81)
+        local nativeDrop = drop(3981, startTime, {vote}, result:find("^winner") and vote or nil)
+        nativeDrop.allPassed = result == "all passed"
+        setDrops(nativeDrop)
+        emitDrop(engine, 3981)
+        assert(#row == 1 and row[1].capture == "history")
+        links[rollID] = link
+        advance(0.25)
+        assert(#row == 1, "a delayed link must not duplicate the " .. result .. " structured result")
+        C_LootHistory.GetLootHistoryTime = readHistoryTime
+    end
+
+    do
+        local originalTime, sameSecond = time, math.floor(time())
+        time = function() return sameSecond end
+        Enum = oldEnum
+        setDrops()
+        engine = new()
+        engine:Start()
+        local vote = roll("Priest", "PRIEST", 3, 81)
+        setDrops(drop(3982, clock, {vote}, vote))
+        emitDrop(engine, 3982)
+        advance(0.25)
+        startedAt, active, unreadableCountdown = GetTime(), {rollID}, false
+        links[rollID] = nil
+        engine:HandleEvent("START_LOOT_ROLL", rollID, duration)
+        links[rollID] = link
+        advance(0.25)
+        time = originalTime
+        assert(#row == 2 and row[1].done and row[2].capture == "chat" and not row[2].done,
+            "an earlier native winner in the same wall-clock second must not suppress a later roll")
+    end
+
+    for _, abort in ipairs({"CANCEL_LOOT_ROLL", "CANCEL_ALL_LOOT_ROLLS", "reset", "leave", "new START",
+        "recycled timer", "masked timer", "masked IDs", "unlisted ID", "elapsed retry window"}) do
+        startCold(nil)
+        if abort == "reset" then
+            engine:Reset()
+        elseif abort == "leave" then
+            engine:CancelPendingReads()
+        elseif abort == "new START" then
+            start(rollID, otherLink)
+        elseif abort == "recycled timer" then
+            startedAt = GetTime() + 1
+        elseif abort == "masked timer" then
+            unreadableCountdown = true
+        elseif abort == "masked IDs" then
+            active = { rollID, secret }
+        elseif abort == "unlisted ID" then
+            active = {}
+        elseif abort ~= "elapsed retry window" then
+            engine:HandleEvent(abort, rollID)
+        end
+        links[rollID] = link
+        advance(abort == "elapsed retry window" and 2 or 0.5)
+        if abort == "new START" then
+            assert(#row == 1 and row[1].link == otherLink, "an older retry must never replace a fresh START")
+        else
+            assert(#row == 0, "a delayed link must not open a roll after " .. abort)
+        end
+        advance(1.25)
+    end
+
+    startCold(nil)
+    for _ = 1, 6 do advance(0.25) end
+    assert(reads == 5, "a missing link must stop polling after four retries")
+    links[rollID] = link
+    advance(0.25)
+    assert(#row == 0, "a link becoming readable after the retry window must stay unassigned")
+
+    startCold(nil, true)
+    unreadableCountdown, links[rollID] = false, link
+    advance(0.5)
+    assert(#row == 0 and reads == 1, "without the original countdown no later link can prove the generation")
+
+    GetActiveLootRollIDs = nil
+    startCold(nil)
+    links[rollID] = link
+    advance(0.5)
+    assert(#row == 0 and reads == 1, "without the active-ID capability a cold link remains unproven")
+    GetLootRollItemLink, C_Loot, GetLootRollTimeLeft, Enum, GetActiveLootRollIDs =
+        originalLink, oldLoot, oldTimer, oldEnum, oldActive
+end
 
 print("Capture tests passed")
