@@ -12,6 +12,7 @@ local MIN_WINDOW_HEIGHT, MAX_WINDOW_HEIGHT = 153, WINDOW_PADDING + MAX_VISIBLE *
 local db    -- LootRollsPlusDB: ajustes de la cuenta (posicion, opciones)
 local days  -- LootRollsPlusCharDB.days: historial de este personaje
 local charDB, visits, capture
+local QueueDropInspections, ResetDropInspections
 local refresh, queueRefresh, toggleDetails, UpdateVisibility, HideAttachedDetails
 local RenderLiveRolls, PlaceComparison
 local hoverRow
@@ -724,6 +725,7 @@ StaticPopupDialogs["LOOTROLLSPLUS_CLEAR"] = {
         wipe(days)
         wipe(dayKeys)
         wipe(activeEntries)
+        ResetDropInspections()
         if capture then capture:Reset() end
         charDB.importedInspector = true
         refresh()
@@ -2219,7 +2221,6 @@ local function TryImport()
     if imported or recovered > 0 then refresh() end
 end
 
-local QueueDropInspections, ResetDropInspections
 do
     local jobs, seen, timer = {}, setmetatable({}, { __mode = "k" }), nil
     local function Schedule()

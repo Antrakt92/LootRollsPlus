@@ -2541,4 +2541,29 @@ do
     assert(LootRollsPlusCharDB.currentVisit.id > archived.visit.id,
         "archived visit IDs must seed the allocator during normal addon load")
 end
+do
+    LootRollsPlusCharDB.days = {}
+    LootRollsPlusDB.hidden, LootRollsPlusDB.hideSolo = false, false
+    C_LootHistory.GetSortedDropsForEncounter = function() return {} end
+    C_Item.GetItemInfoInstant = function() return 123, "Armor", "Cloth", "INVTYPE_CHEST", 84, 4, 1 end
+    function GetNumGroupMembers() return 2 end
+    function CanInspect() return true end
+    function InCombatLockdown() return false end
+    function NotifyInspect(unit) inspectedUnit = unit end
+    loadAddon(true)
+    inspectedUnit = nil
+    local mage = {playerName = "Other Mage", playerClass = "MAGE", playerGUID = "Player-Mage", state = 0}
+    local function need(key)
+        historyTime = historyTime + 1
+        drops[key] = {lootListKey = key, itemHyperlink = cloth, startTime = historyTime, rollInfos = {mage}}
+        fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+    end
+    for key = 4001, 4040 do need(key) end
+    StaticPopupDialogs.LOOTROLLSPLUS_CLEAR.OnAccept()
+    need(4041)
+    timerNow = timerNow + 0.5
+    flushTimers()
+    assert(inspectedUnit == "party1", "discarded history must free the queue for the next drop")
+end
+
 print("Addon TOC, event, and UI integration tests passed")
