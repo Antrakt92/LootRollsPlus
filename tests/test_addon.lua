@@ -2310,6 +2310,103 @@ do
         "an in-flight inspection must finish on the verified native replacement")
 end
 do
+    local ring = "|cnIQ2:|Hitem:2011::::::::|h[Dropped ring]|h|r"
+    local first = "|cnIQ2:|Hitem:2012::::::::|h[Earlier ring]|h|r"
+    local second = "|cnIQ2:|Hitem:2013::::::::|h[Second ring]|h|r"
+    local changedRing = "|cnIQ2:|Hitem:2014::::::::|h[Changed ring]|h|r"
+    local normalInstant, normalSlot = C_Item.GetItemInfoInstant, GetInventorySlotInfo
+    local normalLink, inventoryID = GetInventoryItemLink, GetInventoryItemID
+    local groupCount, remaining = GetNumGroupMembers, GetLootRollTimeLeft
+    local rollLink, rollIDs = GetLootRollItemLink, GetActiveLootRollIDs
+    C_LootHistory.GetSortedDropsForEncounter = function() return {} end
+    C_Item.GetItemInfoInstant = function(link)
+        if link == ring then return 2011, "Armor", "Miscellaneous", "INVTYPE_FINGER", 84, 4, 0 end
+        return normalInstant(link)
+    end
+    function GetLootRollItemLink() return ring end
+    function GetActiveLootRollIDs() return {4990} end
+    function GetNumGroupMembers() return 1 end
+    GetLootRollTimeLeft, GetInventoryItemID = nil, nil
+    function GetInventorySlotInfo(name)
+        if name == "Finger0Slot" then return 11 end
+        if name == "Finger1Slot" then return 12 end
+        return normalSlot(name)
+    end
+    for _, scenario in ipairs({{}, {changed = true}, {sameSecond = true}, {changed = true, sameSecond = true}}) do
+        LootRollsPlusCharDB.days = {}
+        local currentFirst, currentSecond = first, nil
+        function GetInventoryItemLink(_, slot)
+            if slot == 11 then return currentFirst end
+            if slot == 12 then return currentSecond end
+        end
+        loadAddon(true)
+        wallTime, historyTime = wallTime + 1, historyTime + 1
+        fire("START_LOOT_ROLL", 4990, 30000)
+        fire("CHAT_MSG_LOOT", "You have selected Need for: " .. ring)
+        local provisional = nextVisibleRow(LootRollsPlusFrame).entry
+        timerNow = timerNow + 0.5
+        flushTimers()
+        local partial = provisional.inspections.Self
+        assert(partial.links[1] == first and not partial.links[2])
+
+        if not scenario.sameSecond then wallTime = wallTime + 1 end
+        currentFirst, currentSecond = scenario.changed and changedRing or first, second
+        local self = { playerName = "Self", playerClass = "PALADIN", state = 0, roll = 97 }
+        drops[4991] = { lootListKey = 4991, itemHyperlink = ring, startTime = historyTime, rollInfos = {self}, winner = self }
+        fire("LOOT_HISTORY_UPDATE_DROP", 20, 4991)
+        timerNow = timerNow + 0.5
+        flushTimers()
+        local replacement = nextVisibleRow(LootRollsPlusFrame).entry
+        assert(replacement ~= provisional and replacement.inspections.Self.links[2] == second)
+
+        self.playerGUID = "Player-Test"
+        fire("LOOT_HISTORY_UPDATE_DROP", 20, 4991)
+        local saved = replacement.inspections.Self
+        assert(saved.links[1] == first and saved.links[2] == (not scenario.changed and second or nil),
+            "a late transfer must retain a compatible completion but keep the earlier snapshot when gear changed")
+    end
+
+    local needText, wonText = LOOT_ROLL_NEED, LOOT_ROLL_WON
+    LOOT_ROLL_NEED, LOOT_ROLL_WON = "%s need %s", "%s won %s"
+    function GetNumGroupMembers() return 2 end
+    local showSecond = false
+    function GetInventoryItemLink(_, slot)
+        if slot == 11 then return first end
+        if slot == 12 and showSecond then return second end
+    end
+    LootRollsPlusCharDB.days = {}
+    loadAddon(true)
+    wallTime, historyTime = wallTime + 1, historyTime + 1
+    fire("START_LOOT_ROLL", 4990, 30000)
+    fire("CHAT_MSG_LOOT", "Other Mage need " .. ring)
+    local provisional = nextVisibleRow(LootRollsPlusFrame).entry
+    timerNow = timerNow + 0.5
+    flushTimers()
+    fire("INSPECT_READY", "Player-Mage")
+    assert(provisional.inspections["Other Mage"].links[1] == first and not provisional.inspections["Other Mage"].links[2])
+    fire("CHAT_MSG_LOOT", "Other Mage won " .. ring)
+    inspectedUnit = nil
+    for _ = 1, 5 do timerNow = timerNow + 0.5; flushTimers() end
+    assert(inspectedUnit == "party1", "the provisional winner must be re-inspected")
+
+    showSecond = true
+    local mage = {playerName = "Other Mage", playerClass = "MAGE", state = 0, roll = 97}
+    drops[4992] = {lootListKey = 4992, itemHyperlink = ring, startTime = historyTime, rollInfos = {mage}, winner = mage}
+    fire("LOOT_HISTORY_UPDATE_DROP", 20, 4992)
+    local replacement = nextVisibleRow(LootRollsPlusFrame).entry
+    assert(replacement ~= provisional and not replacement.inspections)
+    fire("INSPECT_READY", "Player-Mage")
+    assert(not replacement.inspections, "a pending pair needs the corresponding native GUID")
+    mage.playerGUID = "Player-Mage"
+    fire("LOOT_HISTORY_UPDATE_DROP", 20, 4992)
+    assert(replacement.inspections["Other Mage"].links[2] == second, "a late callback can complete a pending pair")
+    LOOT_ROLL_NEED, LOOT_ROLL_WON = needText, wonText
+    C_Item.GetItemInfoInstant, GetInventorySlotInfo = normalInstant, normalSlot
+    GetInventoryItemLink, GetInventoryItemID = normalLink, inventoryID
+    GetNumGroupMembers, GetLootRollTimeLeft = groupCount, remaining
+    GetLootRollItemLink, GetActiveLootRollIDs = rollLink, rollIDs
+end
+do
     local timestamp = wallTime
     local entries = {}
     for i = 1, 7 do

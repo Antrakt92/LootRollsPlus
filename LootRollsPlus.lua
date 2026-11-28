@@ -1323,7 +1323,8 @@ comparisonNeedsItem = function(link, request)
         or droppedTooltip.requestedLink == link or equippedTooltip.requestedLink == link
         or (inspectionState == "itemPending" and detailEntry and detailEntry.link == link)
 end
-local inspectedGUIDs = setmetatable({}, { __mode = "k" })
+local inspectionObservations = setmetatable({}, { __mode = "k" })
+local nextInspectionOrder = 0
 local inspectionReplacements = setmetatable({}, {__mode = "k"})
 local StageInspectionTransfer
 details:SetScript("OnShow", function(self)
@@ -1575,8 +1576,9 @@ end
 
 local function SavedInspection(entry, name, class, guid)
     local snapshot = entry.inspections and entry.inspections[name]
+    local observation = snapshot and inspectionObservations[snapshot]
     if snapshot and snapshot.class == class and guid ~= false
-        and (not guid or guid == (inspectedGUIDs[snapshot] or snapshot.guid)) then return snapshot end
+        and (not guid or guid == ((observation and observation.guid) or snapshot.guid)) then return snapshot end
 end
 
 local function SnapshotSlot(snapshot, slot)
@@ -1611,7 +1613,8 @@ local function SaveInspection(entry, name, class, expectedGUID, snapshot, inspec
     if snapshot and matches then
         snapshot.class, snapshot.atDrop = class, atDrop
         snapshot.guid = atDrop and inspectedGUID or nil
-        inspectedGUIDs[snapshot] = inspectedGUID
+        nextInspectionOrder = nextInspectionOrder + 1
+        inspectionObservations[snapshot] = {guid = inspectedGUID, order = nextInspectionOrder}
         if HasRoll(entry) then
             local existing = SavedInspection(entry, name, class, currentGUID)
             if not existing or not existing.atDrop or CompletesDropInspection(existing, snapshot) then
@@ -2325,39 +2328,58 @@ do
     end
 end
 
-local pendingInspectionTransfers = setmetatable({}, {__mode = "k"})
-local function TransferConfirmedInspections(entry)
-    local candidates = pendingInspectionTransfers[entry]
-    if not candidates then return end
-    for name, snapshot in pairs(candidates) do
-        local guid = capture:GetParticipantGUID(entry, name)
-        if type(guid) == "string" then
-            local unique, class = ComparisonParticipant(entry, name)
-            if guid == snapshot.guid and unique and class == snapshot.class then
-                local existing = SavedInspection(entry, name, class, guid)
-                if not existing or not existing.atDrop or (snapshot.at and existing.at and snapshot.at < existing.at) then
-                    entry.inspections = entry.inspections or {}
-                    entry.inspections[name] = snapshot
-                end
-            end
-            if guid ~= snapshot.guid or (unique and class) then candidates[name] = nil end
-        end
-    end
-    if not next(candidates) then pendingInspectionTransfers[entry] = nil end
-end
+local TransferConfirmedInspections
+do
+    local pendingInspectionTransfers = setmetatable({}, {__mode = "k"})
 
-StageInspectionTransfer = function(entry, name, snapshot)
-    if not snapshot.atDrop or not snapshot.guid then return end
-    local pending = pendingInspectionTransfers[entry]
-    local candidates = pending or {}
-    local previous = candidates[name]
-    if not previous or (snapshot.at and previous.at and snapshot.at < previous.at) then candidates[name] = snapshot end
-    pendingInspectionTransfers[entry] = candidates
-    TransferConfirmedInspections(entry)
-    if not pending and pendingInspectionTransfers[entry] then
-        C_Timer.After(180, function()
-            if pendingInspectionTransfers[entry] == candidates then pendingInspectionTransfers[entry] = nil end
-        end)
+    local function PreferDropInspection(existing, snapshot)
+        if not existing or not existing.atDrop then return snapshot end
+        local oldObservation, newObservation = inspectionObservations[existing], inspectionObservations[snapshot]
+        local earlier, later = existing, snapshot
+        -- Saved timestamps resolve to whole seconds. Break ties only for observations from this session.
+        if existing.at and snapshot.at and (snapshot.at < existing.at
+            or (snapshot.at == existing.at and oldObservation and newObservation and newObservation.order < oldObservation.order)) then
+            earlier, later = snapshot, existing
+        end
+        if earlier.guid == later.guid and earlier.class == later.class and CompletesDropInspection(earlier, later) then
+            return later
+        end
+        return earlier
+    end
+
+    TransferConfirmedInspections = function(entry)
+        local candidates = pendingInspectionTransfers[entry]
+        if not candidates then return end
+        for name, snapshot in pairs(candidates) do
+            local guid = capture:GetParticipantGUID(entry, name)
+            if type(guid) == "string" then
+                local unique, class = ComparisonParticipant(entry, name)
+                if guid == snapshot.guid and unique and class == snapshot.class then
+                    local existing = SavedInspection(entry, name, class, guid)
+                    local preferred = PreferDropInspection(existing, snapshot)
+                    if preferred ~= existing then
+                        entry.inspections = entry.inspections or {}
+                        entry.inspections[name] = preferred
+                    end
+                end
+                if guid ~= snapshot.guid or (unique and class) then candidates[name] = nil end
+            end
+        end
+        if not next(candidates) then pendingInspectionTransfers[entry] = nil end
+    end
+
+    StageInspectionTransfer = function(entry, name, snapshot)
+        if not snapshot.atDrop or not snapshot.guid then return end
+        local pending = pendingInspectionTransfers[entry]
+        local candidates = pending or {}
+        candidates[name] = PreferDropInspection(candidates[name], snapshot)
+        pendingInspectionTransfers[entry] = candidates
+        TransferConfirmedInspections(entry)
+        if not pending and pendingInspectionTransfers[entry] then
+            C_Timer.After(180, function()
+                if pendingInspectionTransfers[entry] == candidates then pendingInspectionTransfers[entry] = nil end
+            end)
+        end
     end
 end
 
