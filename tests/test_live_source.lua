@@ -617,6 +617,208 @@ for _, ordering in ipairs({
     end
 end
 
+for _, cancelEvent in ipairs({"CANCEL_LOOT_ROLL", "CANCEL_ALL_LOOT_ROLLS"}) do
+    for _, finished in ipairs({false, true}) do
+        reset()
+        local reusedID = 4950
+        popup(reusedID, 1, link)
+        local old = drop(4951, clock, link, {need})
+        drops[77] = {old}
+        source = newSource()
+        assert(expect(source, reusedID).rolls[1].name == "Mage")
+        if finished then
+            old.winner = need
+            emit("LOOT_HISTORY_UPDATE_DROP", 77, old.lootListKey)
+            advance()
+            assert(expect(source, reusedID).winner)
+        end
+        emit(cancelEvent, reusedID)
+        popup(reusedID, 1, link)
+        drops[77][2] = drop(4952, clock, separate, {offspec})
+        emit("START_LOOT_ROLL", reusedID, 60000)
+        emit("LOOT_HISTORY_UPDATE_DROP", 77, 4952)
+        advance()
+        local firstRead = expect(source, reusedID)
+        assert(not firstRead.winner and #firstRead.rolls == 0, "a cached link cannot show the old votes")
+        rolls[reusedID].link = separate
+        advance()
+        local resolved = expect(source, reusedID)
+        assert(resolved.link == separate and resolved.rolls[1].name == "Paladin",
+            "the same popup ID must reread its cached link after cancellation")
+    end
+end
+
+for _, cancel in ipairs({"CANCEL_LOOT_ROLL", "CANCEL_ALL_LOOT_ROLLS"}) do
+    for _, ordering in ipairs({"cancel-disabled-start", "disabled-cancel-start", "disabled-cancel-enable-start",
+        "cancel-disabled-start-late", "disabled-cancel-start-late", "disabled-cancel-start-masked-clock"}) do
+        reset()
+        local id = 4955
+        popup(id, 1, link)
+        drops[77] = {drop(4956, clock, link, {need})}
+        source = newSource()
+        assert(expect(source, id).rolls[1].name == "Mage")
+        local getLink, getHistoryTime = GetLootRollItemLink, C_LootHistory.GetLootHistoryTime
+        local readsWhileDisabled = 0
+        GetLootRollItemLink = function(...)
+            if not source.enabled then readsWhileDisabled = readsWhileDisabled + 1 end
+            return getLink(...)
+        end
+        C_LootHistory.GetLootHistoryTime = function(...)
+            if not source.enabled then readsWhileDisabled = readsWhileDisabled + 1 end
+            return getHistoryTime(...)
+        end
+        if ordering:find("^cancel%-disabled%-start") then
+            emit(cancel, id)
+            source:SetEnabled(false)
+        else
+            source:SetEnabled(false)
+            emit(cancel, id)
+        end
+        popup(id, 1, link)
+        drops[77][2] = drop(4957, clock, separate, {offspec})
+        if ordering == "disabled-cancel-enable-start" then source:SetEnabled(true) end
+        local getTime = GetTime
+        if ordering:find("masked-clock", 1, true) then GetTime = function() return secret end end
+        emit("START_LOOT_ROLL", id, 60000, 8675309)
+        GetTime = getTime
+        if ordering:find("late", 1, true) or ordering:find("masked-clock", 1, true) then advance(2.25) end
+        if not source.enabled then source:SetEnabled(true) end
+        assert(readsWhileDisabled == 0, "disabled lifecycle handling must not read item or history data")
+        GetLootRollItemLink, C_LootHistory.GetLootHistoryTime = getLink, getHistoryTime
+        emit("LOOT_HISTORY_UPDATE_DROP", 77, 4957)
+        advance()
+        assert(#expect(source, id).rolls == 0, ordering .. " must not display votes from before cancellation")
+        rolls[id].link = separate
+        advance()
+        local resolved = expect(source, id)
+        assert(resolved.link == separate and resolved.rolls[1].name == "Paladin")
+    end
+    for _, firstMasked in ipairs({false, true}) do
+        reset()
+        local id = 4958
+        source = newSource()
+        source:SetEnabled(false)
+        popup(id, 1, link)
+        drops[77] = {drop(4956, clock, link, {need})}
+        emit("START_LOOT_ROLL", id, 60000)
+        emit(cancel, id)
+        popup(id, 1, firstMasked and secret or link)
+        drops[77][2] = drop(4957, clock, separate, {offspec})
+        emit("START_LOOT_ROLL", id, 60000)
+        source:SetEnabled(true)
+        if firstMasked then
+            advance()
+            assert(not lookup(source, id), "the first masked link cannot produce a sidecar")
+            rolls[id].link = link
+        end
+        advance()
+        assert(#expect(source, id).rolls == 0, "the first readable link is provisional after a wholly disabled reuse")
+        rolls[id].link = separate
+        advance()
+        assert(expect(source, id).rolls[1].name == "Paladin")
+    end
+end
+
+do
+    reset()
+    local id, laterID = 4955, 4958
+    popup(id, 1, link)
+    popup(laterID, 2, different)
+    drops[77] = {drop(4956, clock, link, {need}), drop(4958, clock, different, {need})}
+    source = newSource()
+    assert(expect(source, id).rolls[1].name == "Mage")
+    source:SetEnabled(false)
+    emit("CANCEL_LOOT_ROLL", id)
+    popup(id, 1, link)
+    drops[77][3] = drop(4957, clock, separate, {offspec})
+    emit("START_LOOT_ROLL", id, 60000)
+    advance(2.25)
+    emit("CANCEL_LOOT_ROLL", laterID)
+    source:SetEnabled(true)
+    advance()
+    assert(#expect(source, id).rolls == 0, "another cancellation must not prune a pending restart's proof")
+    rolls[id].link = separate
+    advance()
+    assert(expect(source, id).rolls[1].name == "Paladin")
+end
+
+do
+    reset()
+    local id = 4960
+    local oldStart = clock
+    popup(id, 1, link)
+    source = newSource()
+    assert(#expect(source, id).rolls == 0, "the old roll was never bound to native history")
+    emit("CANCEL_LOOT_ROLL", id)
+    popup(id, 1, link)
+    drops[77] = {drop(4961, oldStart, link, {need}), drop(4962, clock, separate, {offspec})}
+    emit("START_LOOT_ROLL", id, 60000)
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, 4962)
+    advance()
+    assert(#expect(source, id).rolls == 0, "a delayed old vote can only belong to the cancelled popup")
+    source:SetEnabled(false)
+    source:SetEnabled(true)
+    advance(2.3)
+    assert(#expect(source, id).rolls == 0, "an unresolved old vote remains withheld after re-enabling and waiting")
+    rolls[id].link = separate
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, 4962)
+    advance()
+    assert(expect(source, id).rolls[1].name == "Paladin", "a history update can resolve a late distinct link")
+
+    reset()
+    oldStart = clock
+    popup(id, 1, link)
+    source = newSource()
+    advance(8)
+    emit("CANCEL_LOOT_ROLL", id)
+    popup(id, 1, link)
+    drops[77] = {drop(4961, oldStart, link, {need}), drop(4962, clock, link, {offspec})}
+    emit("START_LOOT_ROLL", id, 60000)
+    advance()
+    assert(#expect(source, id).rolls == 0, "an unbound old link must settle before displaying a same-item roll")
+    advance(2)
+    assert(expect(source, id).rolls[1].name == "Paladin", "a confirmed later start resolves after the bounded wait")
+
+    reset()
+    oldStart = clock
+    popup(id, 1, link)
+    source = newSource()
+    emit("CANCEL_LOOT_ROLL", id)
+    popup(id, 1, separate)
+    emit("START_LOOT_ROLL", id, 60000)
+    advance()
+    emit("CANCEL_LOOT_ROLL", id)
+    popup(id, 1, link)
+    drops[77] = {drop(4963, oldStart, link, {need})}
+    emit("START_LOOT_ROLL", id, 60000)
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, 4963)
+    advance()
+    assert(#expect(source, id).rolls == 0, "an intervening different roll cannot restore an older unbound vote")
+
+    reset()
+    popup(id, 1, link)
+    drops[77] = {drop(4963, clock, link, {need})}
+    source = newSource()
+    assert(expect(source, id).rolls[1].name == "Mage")
+    emit("CANCEL_LOOT_ROLL", id)
+    popup(id, 1, separate)
+    emit("START_LOOT_ROLL", id, 60000)
+    advance()
+    emit("CANCEL_LOOT_ROLL", id)
+    local newStart = clock
+    popup(id, 1, separate)
+    emit("START_LOOT_ROLL", id, 60000)
+    advance()
+    rolls[id].link = link
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, 4963)
+    advance()
+    assert(#expect(source, id).rolls == 0, "a recently retired exact binding should survive a cached link change")
+    drops[77][2] = drop(4964, newStart, link, {offspec})
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, 4964)
+    advance()
+    assert(expect(source, id).rolls[1].name == "Paladin", "the new exact binding still accepts new votes")
+end
+
 do
     reset()
     local rapidID = 3911
