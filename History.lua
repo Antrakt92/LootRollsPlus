@@ -367,9 +367,14 @@ end
 local searchLower = {}
 do
     local letters = "[\194-\223][\128-\191]"
-    local lower = ("àáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿœšž" ..
+    -- Pair the single-code-point lowercase forms in Latin-1, Latin Extended-A and Cyrillic.
+    local lower = ("àáâãäåæçèéêëìíîïðñòóôõöøùúûüýþ" ..
+        "āăąćĉċčďđēĕėęěĝğġģĥħĩīĭįĳĵķĺļľŀłńņňŋōŏőœ" ..
+        "ŕŗřśŝşšţťŧũūŭůűųŵŷÿźżž" ..
         "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"):gmatch(letters)
-    for upper in ("ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞŸŒŠŽ" ..
+    for upper in ("ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞ" ..
+        "ĀĂĄĆĈĊČĎĐĒĔĖĘĚĜĞĠĢĤĦĨĪĬĮĲĴĶĹĻĽĿŁŃŅŇŊŌŎŐŒ" ..
+        "ŔŖŘŚŜŞŠŢŤŦŨŪŬŮŰŲŴŶŸŹŻŽ" ..
         "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ"):gmatch(letters) do
         searchLower[upper] = lower()
     end

@@ -48,6 +48,12 @@ do
     assert(search("renault СТРАТ")[1].entry == localized)
     localized.link = link
     assert(#search("épée") == 0 and search("pouch updated")[1].entry == localized)
+    localized.winner = "Łukasz"
+    localized.visit.name = "Góra Żółci"
+    localized.link = "|Hitem:998|h[Červený meč]|h"
+    local result = search("łukasz gÓra żÓŁCI červený MEČ")
+    assert(#result == 1 and result[1].entry == localized, "search folds Latin Extended-A letters across names and items")
+    assert(#search("lukasz") == 0 and #search("cerVeny") == 0, "case-insensitive search must preserve accents")
 end
 
 local live = {link = link, t = 20, rolls = {}, done = false}
