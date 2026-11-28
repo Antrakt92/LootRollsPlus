@@ -155,7 +155,7 @@ function ns.NewInspect()
         local now = GetTime()
         if lastRequest and now - lastRequest < 2 then return "busy" end
         if read(UnitGUID, unit) ~= guid then return "unavailable" end
-        local request = { unit = unit, guid = guid, slots = names, onResult = onResult,
+        local request = { unit = unit, guid = guid, name = name, class = class, slots = names, onResult = onResult,
             deadline = now + INSPECT_TIMEOUT }
         pending, lastRequest = request, now
         local sent = pcall(NotifyInspect, unit)
@@ -180,11 +180,15 @@ function ns.NewInspect()
             request.onResult("timeout")
             return
         end
-        if read(UnitGUID, request.unit) ~= guid or blizzardInspectActive() then
+        local unit = request.unit
+        if read(UnitGUID, unit) ~= guid then
+            unit = findMember(request.name, request.class, guid)
+        end
+        if not unit or read(UnitGUID, unit) ~= guid or blizzardInspectActive() then
             request.onResult("unavailable")
             return
         end
-        local result = equipment(request.unit, request.slots)
+        local result = equipment(unit, request.slots)
         request.onResult(result and "ready" or "noData", result, result and guid)
     end
 

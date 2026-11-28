@@ -249,4 +249,21 @@ assert(inspect:Request(drop, "Self", "MAGE", receive, "P") == nil and status == 
     "the verified GUID disambiguates the match even when another surname is unreadable")
 NameUtil, UnitNameUnmodified = standardNameUtil, nil
 
+do
+    local moved = ns.NewInspect()
+    members.party1 = {"Other Mage", "B", "MAGE"}
+    members.party2 = {"Second Mage", "C", "MAGE"}
+    GetNumGroupMembers = function() return 3 end
+    local inspectedUnit
+    GetInventoryItemLink = function(unit, slot)
+        inspectedUnit = unit
+        if slot == 16 then return weapon end
+    end
+    assert(moved:Request(drop, "Other Mage", "MAGE", receive) == "loading")
+    members.party1, members.party2 = members.party2, members.party1
+    moved:Ready("B")
+    assert(status == "ready" and resultGUID == "B" and inspectedUnit == "party2",
+        "an in-flight inspect survives a roster reorder of the same player")
+end
+
 print("Inspect tests passed")
