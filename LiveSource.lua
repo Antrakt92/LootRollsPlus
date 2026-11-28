@@ -5,6 +5,7 @@ ns.LiveSource = Source
 
 local REFRESH_INTERVAL = 0.12
 local START_TOLERANCE = 2
+local MAX_RECENT_RETIREMENTS = 40
 local LINK_RECHECK_WINDOW = 2
 local HISTORY_RETRY_INTERVAL = 0.5
 local HISTORY_RETRY_WINDOW = 2
@@ -240,13 +241,21 @@ local function readHistory(api, interests, bindings, updates, previous, retries,
     return drops
 end
 
+local function isRetired(history, candidate)
+    if not history then return false end
+    for _, prior in ipairs(history) do
+        if prior.key == candidate.key and prior.start == candidate.start then return true end
+    end
+    return false
+end
+
 local function matchHistory(observation, choices)
     local start = confirmedStart(observation)
     if not choices or not start then return end
     local match
     for _, candidate in pairs(choices) do
-        local retired = observation.retiredHistory and observation.retiredHistory[candidate.key] == candidate.start
-        if not retired and math.abs(candidate.start - start) <= START_TOLERANCE then
+        if math.abs(candidate.start - start) <= START_TOLERANCE
+            and not isRetired(observation.retiredHistory, candidate) then
             if match then
                 observation.ambiguous = true
                 return
@@ -279,10 +288,48 @@ local function preserveUnresolvedOverlap(observations, departing)
     end
 end
 
+local function addRetirement(list, prior)
+    for _, existing in ipairs(list) do
+        if existing == prior then return end
+    end
+    if #list >= MAX_RECENT_RETIREMENTS then table.remove(list, 1) end
+    list[#list + 1] = prior
+end
+
+local function pruneRetirements(retired, now, excludedID)
+    for index = #retired, 1, -1 do
+        local prior = retired[index]
+        if prior.id == excludedID or (now and now - prior.at > START_TOLERANCE) then
+            table.remove(retired, index)
+        end
+    end
+end
+
 local function retireFinished(retired, id, observation, now)
     local prior = observation and observation.renderedFrom
     if prior and prior.finished and now then
-        retired[id] = { identity = observation.identity, key = prior.key, start = prior.start, at = now }
+        pruneRetirements(retired, now)
+        addRetirement(retired, {id = id, identity = observation.identity, key = prior.key, start = prior.start, at = now})
+    end
+end
+
+local function rememberRetiredBinding(source, id, observation, prior)
+    local retired = observation.retiredHistory or {}
+    observation.retiredHistory = retired
+    addRetirement(retired, prior)
+    if prior.id ~= id then source.cancelled[prior.id] = true end
+end
+
+local function resolveMaskedRetirements(source, id, observation)
+    local pending = observation.maskedRetirements
+    if not pending then return end
+    observation.maskedRetirements = nil
+    local active = readActiveRollSet()
+    if not active or not active[id] then return end
+    for _, prior in ipairs(pending) do
+        if prior.identity == observation.identity and (prior.id == id or not active[prior.id]) then
+            rememberRetiredBinding(source, id, observation, prior)
+        end
     end
 end
 
@@ -376,6 +423,7 @@ function Source:Refresh(scanHistory)
             end
         end
         if observation.identity then
+            if not observation.linkUnconfirmed then resolveMaskedRetirements(self, id, observation) end
             local other = owners[observation.identity]
             if other then
                 if observation.recheckLinkUntil or other.recheckLinkUntil then
@@ -572,7 +620,8 @@ function Source:OnEvent(event, first, second)
         -- Keep lifecycle events only. Gathering item and history data stays disabled.
         if event == "START_LOOT_ROLL" and id then
             if self.cancelled[id] and self.disabledRollHints then self.disabledRollHints[id] = nil end
-            self.cancelled[id], self.retired[id] = nil, nil
+            self.cancelled[id] = nil
+            pruneRetirements(self.retired, nil, id)
             self.disabledKnownRolls = known or {}
             self.disabledKnownRolls[id] = true
         elseif event == "CANCEL_LOOT_ROLL" and known and id and known[id] then
@@ -606,13 +655,14 @@ function Source:OnEvent(event, first, second)
                 if timing.start and timing.start - observation.start > START_TOLERANCE then
                     preserveUnresolvedOverlap(self.observations, observation)
                     if observation.historyKey then
-                        timing.retiredHistory = { [observation.historyKey] = observation.historyStart }
+                        timing.retiredHistory = {{ key = observation.historyKey, start = observation.historyStart }}
                     end
                     observation = timing
                 end
             end
             updateObservationStart(observation, id, historyTime, second, true)
             observation.seenAt = number(read(_G.GetTime))
+            if not identity then observation.maskedStartAt = observation.maskedStartAt or observation.seenAt end
             if identity then
                 observation.link = observation.link or link
                 observation.identity, observation.linkUnconfirmed = identity, nil
@@ -623,9 +673,8 @@ function Source:OnEvent(event, first, second)
                 observation.recheckLinkUntil = (observation.seenAt or 0) + LINK_RECHECK_WINDOW
                 observation.linkUnconfirmed = not identity or nil
             end
-            self.retired[id] = nil
+            local active
             if identity then
-                local active
                 for otherID, other in pairs(self.observations) do
                     if otherID ~= id and other.identity == identity then
                         local prior = other.renderedFrom
@@ -640,16 +689,22 @@ function Source:OnEvent(event, first, second)
                         end
                     end
                 end
-                for otherID, prior in pairs(self.retired) do
-                    if not observation.seenAt or observation.seenAt - prior.at > START_TOLERANCE then
-                        self.retired[otherID] = nil
-                    elseif prior.identity == identity then
-                        if active == nil then active = readActiveRollSet() or false end
-                        if active and active[id] and not active[otherID] then
-                            local retired = observation.retiredHistory or {}
-                            observation.retiredHistory = retired
-                            retired[prior.key] = prior.start
-                            self.cancelled[otherID] = true
+            end
+            local retirementAt = observation.maskedStartAt or observation.seenAt
+            pruneRetirements(self.retired, observation.seenAt)
+            for _, prior in ipairs(self.retired) do
+                if retirementAt and retirementAt >= prior.at and retirementAt - prior.at <= START_TOLERANCE
+                    and (not identity or prior.identity == identity) then
+                    if active == nil then active = readActiveRollSet() or false end
+                    if active and active[id] and (prior.id == id or not active[prior.id]) then
+                        if identity then
+                            rememberRetiredBinding(self, id, observation, prior)
+                        else
+                            -- Preserve only recent retirements visible at START. The
+                            -- item and active IDs must still match when the link loads.
+                            local pending = observation.maskedRetirements or {}
+                            addRetirement(pending, prior)
+                            observation.maskedRetirements = pending
                         end
                     end
                 end
@@ -668,8 +723,12 @@ function Source:OnEvent(event, first, second)
         end
     elseif event == "CANCEL_ALL_LOOT_ROLLS" then
         local previous, cancelled = self.observations, self.cancelled
+        local retired, now = self.retired, number(read(_G.GetTime))
         self:Reset()
-        for id in pairs(previous) do cancelled[id] = true end
+        for id, observation in pairs(previous) do
+            cancelled[id] = true
+            retireFinished(retired, id, observation, now)
+        end
         for id in pairs(readActiveRollSet() or {}) do cancelled[id] = true end
         local container = clean(_G.GroupLootContainer, "table") or {}
         local function cancelReportedRolls(rolls)
@@ -680,12 +739,14 @@ function Source:OnEvent(event, first, second)
         end
         cancelReportedRolls(container.rollFrames)
         cancelReportedRolls(container.waitingRolls)
-        self.cancelled = cancelled
+        self.cancelled, self.retired = cancelled, retired
         self:Publish({})
     elseif event == "LOOT_HISTORY_CLEAR_HISTORY" then
         self.history, self.updates, self.historyRetries, self.retired = {}, {}, {}, {}
         for _, observation in pairs(self.observations) do
-            observation.historyKey, observation.historyStart, observation.retiredHistory = nil, nil, nil
+            observation.historyKey, observation.historyStart = nil, nil
+            observation.retiredHistory, observation.maskedRetirements = nil, nil
+            observation.maskedStartAt = nil
         end
         self:Publish({})
     elseif event == "LOOT_HISTORY_UPDATE_DROP" or event == "LOOT_HISTORY_UPDATE_ENCOUNTER" then

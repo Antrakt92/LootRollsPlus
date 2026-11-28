@@ -544,7 +544,14 @@ GetLootRollTimeLeft = readTimeLeft
 advance()
 assert(expect(source, 902).rolls[1].name == "Mage", "a readable timer must bind the actual earlier drop")
 
-for _, ordering in ipairs({"start", "cancel", "prune", "restricted", "restrictedCancel"}) do
+for _, ordering in ipairs({
+    "start", "cancel", "prune", "restricted", "restrictedCancel",
+    "crossIDMaskedCancel", "crossIDMaskedRestricted",
+    "crossIDMaskedRestrictedAtResolve", "crossIDMaskedConcurrentAtResolve",
+    "sameIDMasked", "sameIDCancelAllMasked", "sameIDMaskedRepeated",
+    "sameIDMaskedOtherItem", "sameIDMaskedHistoryClear", "sameIDMaskedRestricted",
+    "sameID", "sameIDCancelAll",
+}) do
     reset()
     local recycled = popup(903, 1, link)
     local oldDrop = drop(27, clock, link, {need})
@@ -556,34 +563,85 @@ for _, ordering in ipairs({"start", "cancel", "prune", "restricted", "restricted
     advance()
     assert(expect(source, 903).winner and expect(source, 903).winner.name == "Old winner")
     rolls[903] = nil
-    if ordering == "cancel" or ordering == "restrictedCancel" then
-        emit("CANCEL_LOOT_ROLL", 903)
+    local reusedID = ordering:find("^sameID") ~= nil
+    if ordering == "cancel" or ordering == "restrictedCancel" or ordering:find("^crossID") or reusedID then
+        emit(ordering:find("CancelAll", 1, true) and "CANCEL_ALL_LOOT_ROLLS" or "CANCEL_LOOT_ROLL", 903)
         recycled:Hide()
         advance()
     elseif ordering == "prune" then
         GroupLootContainer.rollFrames[1] = nil
         advance()
     end
-    recycled.rollID = 904
+    local nextID = reusedID and 903 or 904
+    recycled.rollID = nextID
     recycled:Show()
     GroupLootContainer.rollFrames[1] = recycled
-    rolls[904] = {link = link, finish = clock + 60}
-    drops[77][2] = drop(28, clock, link, {offspec})
+    local otherItem = ordering == "sameIDMaskedOtherItem"
+    local historyClear = ordering == "sameIDMaskedHistoryClear"
+    local newLink = otherItem and different or link
+    local reuseHistoryKey = otherItem or historyClear
+    local newKey = reuseHistoryKey and oldDrop.lootListKey or 28
+    rolls[nextID] = {link = newLink, finish = clock + 60}
     local getActive = GetActiveLootRollIDs
-    local restricted = ordering == "restricted" or ordering == "restrictedCancel"
-    if restricted then GetActiveLootRollIDs = function() return secret end end
-    emit("START_LOOT_ROLL", 904, 60000)
-    emit("LOOT_HISTORY_UPDATE_DROP", 77, 28)
+    local restricted = ordering:find("[Rr]estricted") ~= nil
+    local restrictedAtResolve = ordering == "crossIDMaskedRestrictedAtResolve"
+    local concurrentAtResolve = ordering == "crossIDMaskedConcurrentAtResolve"
+    if restricted and not restrictedAtResolve then GetActiveLootRollIDs = function() return secret end end
+    if ordering:find("Masked", 1, true) then rolls[nextID].link = secret end
+    emit("START_LOOT_ROLL", nextID, 60000)
+    if restrictedAtResolve then GetActiveLootRollIDs = function() return secret end end
+    if concurrentAtResolve then rolls[903] = {link = link, finish = clock + 60} end
+    if historyClear then
+        drops[77] = {}
+        emit("LOOT_HISTORY_CLEAR_HISTORY")
+    end
+    if reuseHistoryKey then
+        drops[77][1] = drop(newKey, oldDrop.startTime, newLink, {offspec})
+    else
+        drops[77][2] = drop(newKey, clock, newLink, {offspec})
+    end
+    rolls[nextID].link = newLink
+    if ordering == "sameIDMaskedRepeated" then emit("START_LOOT_ROLL", nextID, 60000) end
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, newKey)
     advance()
     GetActiveLootRollIDs = getActive
-    local latest = expect(source, 904)
-    assert(not lookup(source, 903))
-    if not restricted then
+    local latest = expect(source, nextID)
+    assert(latest.link == newLink, "the replacement popup must use its own item link")
+    if not reusedID then assert(not lookup(source, 903)) end
+    if not restricted and not concurrentAtResolve then
         assert(not latest.ambiguous and not latest.winner and #latest.rolls == 1 and latest.rolls[1].name == "Paladin",
             "the finished popup must not taint or supply the next same-item roll")
     else
         assert(latest.ambiguous and #latest.rolls == 0,
-            "a restricted active roll list cannot prove the old popup is gone")
+            "the old popup must not be retired without a clean active roll set showing its absence")
+    end
+end
+
+do
+    reset()
+    local rapidID = 3911
+    local contenders = {need, offspec, player("Third bidder", "MAGE", 0, 88)}
+    popup(rapidID, 1, link)
+    drops[77] = {drop(411, clock, link, {contenders[1]})}
+    source = newSource()
+    for n = 1, 3 do
+        local current = drops[77][n]
+        local row = expect(source, rapidID)
+        assert(not row.ambiguous and #row.rolls == 1 and row.rolls[1].name == contenders[n].playerName,
+            "a recycled popup must exclude every confirmed prior generation: " .. n)
+        if n == 3 then break end
+        current.winner = contenders[n]
+        emit("LOOT_HISTORY_UPDATE_DROP", 77, current.lootListKey)
+        advance(0.15)
+        assert(expect(source, rapidID).winner)
+        rolls[rapidID] = nil
+        emit("CANCEL_LOOT_ROLL", rapidID)
+        popup(rapidID, 1, link)
+        local nextKey = current.lootListKey + 1
+        drops[77][n + 1] = drop(nextKey, clock, link, {contenders[n + 1]})
+        emit("START_LOOT_ROLL", rapidID, 60000)
+        emit("LOOT_HISTORY_UPDATE_DROP", 77, nextKey)
+        advance(0.15)
     end
 end
 
