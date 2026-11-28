@@ -1134,6 +1134,27 @@ local _, _, restoredResults = openHistory()
 checkResultColumns(restoredResults.scrollChild)
 SlashCmdList.LOOTROLLSPLUS("history")
 checkResultColumns(LootRollsPlusFrame)
+do
+    local previousGreed = GREED
+    GREED = "Cupidité"
+    local localized = savedResult(shield, -1, "Localized Player", "MAGE", "greed")
+    localized.winnerValue = 100
+    LootRollsPlusCharDB.days = {[dayKey] = {localized}}
+    loadAddon(true)
+    local function checkLocalizedStatus(row)
+        contains(row.right.value, "Cupidité 100")
+        assert(row.right:GetWidth() >= row.right:GetUnboundedStringWidthForText(row.right.value),
+            "the localized winner choice and score must fit")
+        assert(row.right.lastPoint[2] == row.classIcon and row.player:GetWidth() == 60,
+            "a longer choice must keep the winner aligned")
+        assert(row.left.lastPoint[2] == row and row.left.lastPoint[4] < -142,
+            "the item label must yield space to the localized choice")
+    end
+    checkLocalizedStatus(nextVisibleRow(LootRollsPlusFrame))
+    local _, _, localizedHistory = openHistory()
+    checkLocalizedStatus(nextVisibleRow(localizedHistory.scrollChild))
+    GREED = previousGreed
+end
 LootRollsPlusCharDB.days = {[shortDate] = shortEntries, [longDate] = longEntries}
 LootRollsPlusDB.windowHeight = nil
 loadAddon(true)

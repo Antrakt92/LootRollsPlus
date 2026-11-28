@@ -436,19 +436,22 @@ local function StatusText(e)
     return #parts > 0 and table.concat(parts, "  ") or L.rolling
 end
 
-local function SetResult(row, status, name, class)
+local function SetResult(row, name, class, measuredWidth)
+    local width, itemInset = STATUS_WIDTH, STATUS_WIDTH + 5
     row.right:ClearAllPoints()
     if name then
         row.right:SetPoint("RIGHT", row.classIcon, "LEFT", -4, 0)
-        row.right:SetWidth(STATUS_WIDTH - 81)
+        local minimum = STATUS_WIDTH - 81
+        width = finite(measuredWidth) and math.max(minimum, math.min(STATUS_WIDTH, math.ceil(measuredWidth))) or minimum
+        itemInset = itemInset + width - minimum
         row.player:SetText(display.ColoredName(display.ShortName(name), class))
     else
         row.right:SetPoint("RIGHT", -2, 0)
-        row.right:SetWidth(STATUS_WIDTH)
     end
+    row.right:SetWidth(width)
     display.SetClassIcon(row.classIcon, row.classUnknown, name, class)
     row.player:SetShown(name ~= nil)
-    row.right:SetText(status)
+    return itemInset
 end
 
 local function ItemIcon(link)
@@ -466,13 +469,17 @@ local function FillRow(row, e)
     row.icon:Show()
     row.left:SetText(e.link)
     local status, warning, name, class = StatusText(e)
-    SetResult(row, status, name, class)
     local alertColor = ALERT_COLORS[warning]
-    if alertColor then
-        local width = row.right.GetUnboundedStringWidthForText
+    row.right:SetText(status)
+    local measuredWidth
+    if name or alertColor then
+        measuredWidth = row.right.GetUnboundedStringWidthForText
             and row.right:GetUnboundedStringWidthForText(status) or row.right:GetStringWidth()
+    end
+    local itemInset = SetResult(row, name, class, measuredWidth)
+    if alertColor then
         local available = row.right:GetWidth()
-        local offset = (finite(width) and width > 0 and math.min(math.ceil(width), available) or available)
+        local offset = (finite(measuredWidth) and measuredWidth > 0 and math.min(math.ceil(measuredWidth), available) or available)
             + ALERT_STATUS_GAP
         if row.alertOffset ~= offset then
             row.alertOffset = offset
@@ -481,17 +488,17 @@ local function FillRow(row, e)
         end
         row.alert:SetVertexColor(unpack(alertColor))
     end
-    local showAlert = alertColor ~= nil
-    if row.showAlert ~= showAlert then
-        row.showAlert = showAlert
+    if alertColor then itemInset = false end
+    if row.itemInset ~= itemInset then
+        row.itemInset = itemInset
         row.left:ClearAllPoints()
         row.left:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
-        if showAlert then
-            row.left:SetPoint("RIGHT", row.alert, "LEFT", -ALERT_GAP, 0)
+        if itemInset then
+            row.left:SetPoint("RIGHT", row, "RIGHT", -itemInset, 0)
         else
-            row.left:SetPoint("RIGHT", row, "RIGHT", -STATUS_WIDTH - 5, 0)
+            row.left:SetPoint("RIGHT", row.alert, "LEFT", -ALERT_GAP, 0)
         end
-        row.alert:SetShown(showAlert)
+        row.alert:SetShown(alertColor ~= nil)
     end
     row:Show()
 end
