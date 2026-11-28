@@ -17,12 +17,13 @@ def main():
 
     root = Path(__file__).resolve().parents[1]
     toc = root / f"{ADDON_NAME}.toc"
-    metadata = toc.read_text(encoding="utf-8")
-    version = re.search(r"^## Version: ([0-9A-Za-z.-]+)$", metadata, re.MULTILINE)
-    if not version:
-        parser.error("The TOC must declare a version.")
+    toc_bytes = toc.read_bytes()
+    metadata = toc_bytes.decode("utf-8")
+    versions = re.findall(r"^##[ \t]+Version:[ \t]*([^\r\n]*)\r?$", metadata, re.MULTILINE)
+    if len(versions) != 1 or not re.fullmatch(r"[0-9A-Za-z.-]+", versions[0]):
+        parser.error("The TOC must declare exactly one valid version.")
     archive = args.output.resolve()
-    expected_name = f"{ADDON_NAME}-{version.group(1)}.zip"
+    expected_name = f"{ADDON_NAME}-{versions[0]}.zip"
     if archive.name != expected_name:
         parser.error(f"Expected {expected_name}.")
     modules = [
@@ -34,11 +35,9 @@ def main():
         re.fullmatch(r"[A-Za-z][A-Za-z0-9]*\.lua", name) for name in modules
     ):
         parser.error("Expected unique Lua modules in the TOC.")
-    names = [
-        toc.name, *modules, "LICENSE", "README.md", "CHANGELOG.md",
-        "media/addon-icon.png",
-    ]
-    expected = {f"{ADDON_NAME}/{name}": (root / name).read_bytes() for name in names}
+    names = [*modules, "LICENSE", "README.md", "CHANGELOG.md", "media/addon-icon.png"]
+    expected = {f"{ADDON_NAME}/{toc.name}": toc_bytes}
+    expected.update((f"{ADDON_NAME}/{name}", (root / name).read_bytes()) for name in names)
     archive.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".loot-rolls-plus-", dir=archive.parent) as staging:
         candidate = Path(staging) / archive.name
