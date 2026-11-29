@@ -1506,6 +1506,14 @@ do
     advance(0.25)
     assert(#row == 0, "a link becoming readable after the retry window must stay unassigned")
 
+    startCold(nil)
+    advance(0.75)
+    engine:HandleEvent("START_LOOT_ROLL", rollID, duration)
+    advance(0.5)
+    links[rollID] = link
+    advance(0.25)
+    assert(#row == 0, "a duplicate START must not extend the original cold-link retry window")
+
     startCold(nil, true)
     unreadableCountdown, links[rollID] = false, link
     advance(0.5)
@@ -1598,6 +1606,90 @@ do
         else
             assert(row[3].link == otherLink and not sibling.ambiguous and #sibling.rolls == 1,
                 "resolving a distinct item must leave the real sibling's votes intact")
+        end
+    end
+
+    for _, proof in ipairs({"clean", "restricted timer", "restricted IDs", "unlisted ID", "shorter countdown", "cold link"}) do
+        Enum = nil
+        setDrops()
+        engine = new()
+        engine:Start()
+        startedAt, active, unreadableCountdown = GetTime(), {rollID}, false
+        start(rollID, link)
+        chat("You need " .. link)
+        local old = assert(row[1])
+        advance(0.5)
+        start(rollID, link)
+        assert(#row == 1 and #old.rolls == 1, "a duplicate START on the same countdown must keep its original row")
+        advance(3)
+        startedAt = proof == "shorter countdown" and startedAt - 0.25 or GetTime()
+        if proof == "restricted IDs" then active = secret end
+        if proof == "unlisted ID" then active = {} end
+        unreadableCountdown = proof == "restricted timer"
+        if proof == "cold link" then
+            links[rollID] = nil
+            engine:HandleEvent("START_LOOT_ROLL", rollID, duration)
+            links[rollID] = link
+            advance(0.25)
+        else
+            start(rollID, link)
+        end
+        if proof == "clean" or proof == "cold link" then
+            assert(#row == 2 and old.closed and #old.rolls == 1 and #row[2].rolls == 0,
+                "a verified new countdown separates same-item occurrences even before CANCEL")
+        else
+            assert(#row == 1 and not old.closed and #old.rolls == 1, "do not split a roll without timing and active-ID proof")
+        end
+    end
+
+    do
+        Enum = oldEnum
+        setDrops()
+        engine = new()
+        engine:Start()
+        startedAt, active, unreadableCountdown = GetTime(), {rollID}, false
+        local native = drop(3983, clock)
+        setDrops(native)
+        emitDrop(engine, 3983)
+        start(rollID, link)
+        assert(#row == 1 and row[1].capture == "history")
+        local vote = roll("Priest", "PRIEST", 3, 81)
+        native.rollInfos, native.winner = {vote}, vote
+        emitDrop(engine, 3983)
+        advance(3)
+        startedAt = GetTime()
+        start(rollID, link)
+        assert(#row == 2 and row[1].winnerValue == 81 and row[2].capture == "chat" and #row[2].rolls == 0,
+            "a finished native roll cannot reserve the reused ID for the original countdown")
+    end
+
+    for _, late in ipairs({"overlapping predecessor", "clear replacement"}) do
+        Enum = oldEnum
+        setDrops()
+        engine = new()
+        engine:Start()
+        startedAt, active, unreadableCountdown = GetTime(), {rollID}, false
+        local oldStart = clock
+        start(rollID, link)
+        local predecessor = assert(row[1])
+        chat("You need " .. link)
+        advance(3)
+        startedAt = GetTime()
+        local newStart = clock
+        start(rollID, link)
+        local replacement = assert(row[2])
+        advance(12.25) -- Expire the 10-second predecessor's chat slot and grace period.
+        local vote = roll("Priest", "PRIEST", 3, 81)
+        local startTime = late == "overlapping predecessor" and oldStart + 1.5 or newStart
+        setDrops(drop(3984, startTime, {vote}, vote))
+        emitDrop(engine, 3984)
+        assert(row[1] == predecessor and row[#row].winnerValue == 81)
+        if late == "overlapping predecessor" then
+            assert(row[2] == replacement and #removed == 0,
+                "an indistinguishable late native result must not erase the replacement after predecessor cleanup")
+        else
+            assert(removed[1] == replacement and #row == 2,
+                "a late native result with a clear replacement start must still reconcile")
         end
     end
 

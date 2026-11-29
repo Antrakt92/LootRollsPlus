@@ -241,10 +241,10 @@ local function readHistory(api, interests, bindings, updates, previous, retries,
     return drops
 end
 
-local function isRetired(history, candidate)
+local function isRetired(history, identity, candidate)
     if not history then return false end
     for _, prior in ipairs(history) do
-        if prior.key == candidate.key and prior.start == candidate.start then return true end
+        if prior.identity == identity and prior.key == candidate.key and prior.start == candidate.start then return true end
     end
     return false
 end
@@ -261,12 +261,12 @@ end
 
 local function matchHistory(observation, choices, now)
     local start = confirmedStart(observation)
-    if not choices or not start then return end
+    if not choices or not start or observation.retirementUnconfirmed then return end
     local match
     for _, candidate in pairs(choices) do
         if math.abs(candidate.start - start) <= START_TOLERANCE
             and not couldBeUnboundRetirement(observation, candidate.start, now)
-            and not isRetired(observation.retiredHistory, candidate) then
+            and not isRetired(observation.retiredHistory, observation.identity, candidate) then
             if match then
                 observation.ambiguous = true
                 return
@@ -326,6 +326,20 @@ local function popupEvidence(id, observation)
     }
 end
 
+local function carryPreviousPopup(id, previous, replacement, retire)
+    replacement.retiredHistory = previous.retiredHistory
+    replacement.unboundRetirements = previous.unboundRetirements
+    local prior = retire and popupEvidence(id, previous)
+    if prior and prior.key then
+        replacement.retiredHistory = replacement.retiredHistory or {}
+        addRetirement(replacement.retiredHistory, prior)
+    elseif prior then
+        replacement.unboundRetirements = replacement.unboundRetirements or {}
+        addRetirement(replacement.unboundRetirements, prior)
+    end
+    return replacement
+end
+
 local function retirePopup(retired, prior, now, cancelled)
     if not (prior and now and (cancelled or prior.finished)) then return end
     pruneRetirements(retired, now)
@@ -355,6 +369,7 @@ local function rememberRetiredBinding(source, id, observation, prior)
 end
 
 local function resolveMaskedRetirements(source, id, observation)
+    observation.retirementUnconfirmed = nil
     local pending = observation.maskedRetirements
     if not pending then return end
     local active
@@ -364,11 +379,18 @@ local function resolveMaskedRetirements(source, id, observation)
             if active == nil then active = readActiveRollSet() or false end
             if active and active[id] and (prior.id == id or not active[prior.id]) then
                 rememberRetiredBinding(source, id, observation, prior)
+                table.remove(pending, index)
+            elseif prior.id == id then
+                -- Withhold votes until the exact cancelled generation can be excluded.
+                observation.retirementUnconfirmed = true
+            else
+                table.remove(pending, index)
             end
-            table.remove(pending, index)
         end
     end
-    if #pending == 0 or not observation.recheckLinkUntil then observation.maskedRetirements = nil end
+    if #pending == 0 or (not observation.recheckLinkUntil and not observation.retirementUnconfirmed) then
+        observation.maskedRetirements = nil
+    end
 end
 
 local function frameVisible(frame)
@@ -441,10 +463,10 @@ function Source:Refresh(scanHistory)
             local identity = itemLink(link)
             if identity then
                 if observation.identity and identity ~= observation.identity then
-                    observation = {
-                        seenAt = observation.seenAt, unboundRetirements = observation.unboundRetirements,
+                    observation = carryPreviousPopup(id, observation, {
+                        seenAt = observation.seenAt,
                         maskedRetirements = observation.maskedRetirements,
-                    }
+                    }, observation.historyKey)
                     self.observations[id] = observation
                 end
                 -- A readable old link can be the first response after a masked
@@ -459,8 +481,32 @@ function Source:Refresh(scanHistory)
             end
         end
         if not observation.linkUnconfirmed then
-            updateObservationStart(observation, id, historyTime, duration)
             local hint = self.disabledRollHints and self.disabledRollHints[id]
+            if hint and hint.recheckStart and observation.identity == hint.identity and not observation.start then
+                observation.start = hint.start
+                observation.historyKey, observation.historyStart = hint.historyKey, hint.historyStart
+                observation.recheckStart, observation.recheckLinkUntil = true, now + LINK_RECHECK_WINDOW
+                observation.retiredHistory, observation.unboundRetirements = hint.retiredHistory, hint.unboundRetirements
+                observation.maskedRetirements = hint.maskedRetirements
+                hint.recheckStart = nil
+            end
+            -- A restricted countdown can outlast the window for rereading a stale item link.
+            if observation.recheckStart then
+                local timing = {}
+                updateObservationStart(timing, id, historyTime, duration)
+                if timing.start then
+                    observation.recheckStart = nil
+                    if timing.start - observation.start > START_TOLERANCE then
+                        preserveUnresolvedOverlap(self.observations, observation)
+                        timing.seenAt, timing.link, timing.identity = observation.seenAt, observation.link, observation.identity
+                        timing.recheckLinkUntil = observation.recheckLinkUntil
+                        timing.maskedRetirements = observation.maskedRetirements
+                        observation = carryPreviousPopup(id, observation, timing, true)
+                        self.observations[id] = observation
+                    end
+                end
+            end
+            updateObservationStart(observation, id, historyTime, duration)
             if hint and observation.identity == hint.identity
                 and (not observation.start or not hint.start
                     or math.abs(observation.start - hint.start) <= START_TOLERANCE) then
@@ -468,6 +514,9 @@ function Source:Refresh(scanHistory)
                 observation.recheckLinkUntil = observation.recheckLinkUntil or hint.recheckLinkUntil
                 observation.retiredHistory = observation.retiredHistory or hint.retiredHistory
                 observation.unboundRetirements = observation.unboundRetirements or hint.unboundRetirements
+                if hint.maskedRetirements and #hint.maskedRetirements > 0 then
+                    observation.maskedRetirements = observation.maskedRetirements or hint.maskedRetirements
+                end
             end
         end
         if observation.identity then
@@ -591,10 +640,11 @@ function Source:Refresh(scanHistory)
         local observation = item.observation
         observation.visible = true
         local candidate
-        if not (observation.ambiguous or observation.provisionalOverlap or missingIdentity) then
+        if not (observation.ambiguous or observation.provisionalOverlap or observation.recheckStart or missingIdentity) then
             candidate = matchHistory(observation, self.history[observation.identity], now)
         end
         local ambiguous = observation.ambiguous == true or observation.provisionalOverlap == true
+            or observation.retirementUnconfirmed == true
         local row = observation.rendered
         if not row or row.anchor ~= item.anchor or row.link ~= observation.link
             or row.ambiguous ~= ambiguous or observation.renderedFrom ~= candidate then
@@ -727,17 +777,16 @@ function Source:OnEvent(event, first, second, replay)
                 if not observation.recheckLinkUntil then
                     preserveUnresolvedOverlap(self.observations, observation)
                 end
-                observation = {}
+                -- A bound history record still proves the earlier item while its link is being rechecked.
+                observation = carryPreviousPopup(id, observation, {}, observation.historyKey or not observation.recheckLinkUntil)
             elseif confirmedStart(observation) then
                 local timing = {}
                 updateObservationStart(timing, id, historyTime, second)
+                observation.recheckStart = previousIdentity and not timing.start or nil
                 -- A clean countdown can prove ID reuse before a cancel reaches us.
                 if timing.start and timing.start - observation.start > START_TOLERANCE then
                     preserveUnresolvedOverlap(self.observations, observation)
-                    if observation.historyKey then
-                        timing.retiredHistory = {{ key = observation.historyKey, start = observation.historyStart }}
-                    end
-                    observation = timing
+                    observation = carryPreviousPopup(id, observation, timing, true)
                 end
             end
             updateObservationStart(observation, id, historyTime, second, true)
@@ -791,16 +840,14 @@ function Source:OnEvent(event, first, second, replay)
                 elseif recent and prior.key and (prior.finished or prior.id == id)
                     and (not identity or prior.identity == identity or observation.recheckLinkUntil) then
                     if active == nil then active = readActiveRollSet() or false end
-                    if active and active[id] and (prior.id == id or not active[prior.id]) then
-                        if identity == prior.identity then
-                            rememberRetiredBinding(self, id, observation, prior)
-                        else
-                            -- Preserve only recent retirements visible at START. The
-                            -- item and active IDs must still match when the link loads.
-                            local pending = observation.maskedRetirements or {}
-                            addRetirement(pending, prior)
-                            observation.maskedRetirements = pending
-                        end
+                    local verified = active and active[id] and (prior.id == id or not active[prior.id])
+                    if verified and identity == prior.identity then
+                        rememberRetiredBinding(self, id, observation, prior)
+                    elseif verified or prior.id == id then
+                        -- A known same-ID retirement also needs a retry when active IDs are masked.
+                        local pending = observation.maskedRetirements or {}
+                        addRetirement(pending, prior)
+                        observation.maskedRetirements = pending
                     end
                 end
             end
@@ -900,11 +947,14 @@ function Source:SetEnabled(enabled)
             known[id] = popupEvidence(id, observation) or true
             local ambiguous = observation.ambiguous or observation.provisionalOverlap
             if observation.identity and (ambiguous or observation.recheckLinkUntil
-                or observation.retiredHistory or observation.unboundRetirements) then
+                or observation.retiredHistory or observation.unboundRetirements or observation.maskedRetirements) then
                 hints[id] = {
                     identity = observation.identity, start = observation.start,
                     ambiguous = ambiguous, recheckLinkUntil = observation.recheckLinkUntil,
+                    recheckStart = observation.recheckStart, historyKey = observation.historyKey,
+                    historyStart = observation.historyStart,
                     retiredHistory = observation.retiredHistory, unboundRetirements = observation.unboundRetirements,
+                    maskedRetirements = observation.maskedRetirements,
                 }
             end
         end

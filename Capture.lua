@@ -536,9 +536,10 @@ function ns.NewCapture(callbacks)
         return false
     end
 
-    local function coverRoll(rollID, nativeSlot, lifetime)
+    local function coverRoll(rollID, nativeSlot, lifetime, deadline, historyStart, observedAt)
         nativeSlot.covered = true
-        local token = { identity = nativeSlot.identity }
+        local token = { identity = nativeSlot.identity, deadline = deadline, historyStart = historyStart,
+            observedAt = observedAt }
         coveredRolls[rollID] = token
         _G.C_Timer.After(lifetime, function()
             if coveredRolls[rollID] == token then coveredRolls[rollID] = nil end
@@ -548,6 +549,11 @@ function ns.NewCapture(callbacks)
     local function sameStart(nativeSlot, historyStart, observedAt)
         if historyStart then return math.abs(nativeSlot.startTime - historyStart) <= START_TOLERANCE end
         return nativeSlot.startedAt and math.abs(nativeSlot.startedAt - observedAt) <= START_TOLERANCE
+    end
+
+    local function couldBePredecessor(nativeSlot, predecessor)
+        return predecessor and nativeSlot.identity == predecessor.identity
+            and sameStart(nativeSlot, predecessor.historyStart, predecessor.observedAt)
     end
 
     local function uniqueNativeStart(nativeSlot, historyStart, observedAt, encounterDrops)
@@ -591,10 +597,11 @@ function ns.NewCapture(callbacks)
                     markAmbiguous(slot)
                 end
             end
-        elseif candidate and not nativeSlot.covered
+        elseif candidate and not nativeSlot.covered and not couldBePredecessor(nativeSlot, candidate.predecessor)
             and uniqueNativeStart(nativeSlot, candidate.historyStart, candidate.entry.t, encounterDrops) then
             if chatByID[candidate.id] == candidate then
-                coverRoll(candidate.id, nativeSlot, math.max(2, candidate.expires - time()))
+                coverRoll(candidate.id, nativeSlot, math.max(2, candidate.expires - time()), candidate.deadline,
+                    candidate.historyStart, candidate.entry.t)
             else
                 nativeSlot.covered = true
             end
@@ -610,7 +617,7 @@ function ns.NewCapture(callbacks)
         end
     end
 
-    local function openChatRoll(rollID, duration, link, identity, observedAt, historyStart, elapsed)
+    local function openChatRoll(rollID, duration, link, identity, observedAt, historyStart, deadline, predecessor, elapsed)
         local previous = chatByID[rollID]
         local covered = coveredRolls[rollID]
         if (previous and previous.identity == identity) or (covered and covered.identity == identity) then return end
@@ -622,20 +629,21 @@ function ns.NewCapture(callbacks)
         local remainingLifetime = lifetime - (elapsed or 0)
         local nativeMatch, multiple
         for nativeSlot in pairs(active or {}) do
-            if not nativeSlot.covered and sameStart(nativeSlot, historyStart, observedAt) then
+            if not nativeSlot.covered and not couldBePredecessor(nativeSlot, predecessor)
+                and sameStart(nativeSlot, historyStart, observedAt) then
                 multiple = nativeMatch ~= nil
                 if multiple then break end
                 nativeMatch = nativeSlot
             end
         end
         if nativeMatch and not multiple and uniqueNativeStart(nativeMatch, historyStart, observedAt) then
-            coverRoll(rollID, nativeMatch, remainingLifetime)
+            coverRoll(rollID, nativeMatch, remainingLifetime, deadline, historyStart, observedAt)
             return
         end
         local entry = { link = link, t = observedAt, rolls = {}, capture = "chat" }
         if active then entry.ambiguous = true end
         local slot = { id = rollID, identity = identity, entry = entry, expires = observedAt + lifetime,
-            historyStart = historyStart }
+            historyStart = historyStart, deadline = deadline, predecessor = predecessor }
         local group = chatByLink[identity] or {}
         chatByLink[identity] = group
         for _, other in pairs(group) do
@@ -696,7 +704,7 @@ function ns.NewCapture(callbacks)
         local deadline = now and remaining and remaining > 0
             and remaining <= math.min(180000, duration + CHAT_COUNTDOWN_TOLERANCE * 1000)
             and type(_G.GetActiveLootRollIDs) == "function" and now + remaining / 1000
-        if pending and pending.cachedIdentity and deadline
+        if pending and (pending.cachedIdentity or not identity) and deadline
             and math.abs(deadline - pending.deadline) <= CHAT_COUNTDOWN_TOLERANCE then
             -- Repeated START for the same countdown must not abandon a recheck.
             pendingChatLinks[rollID] = pending
@@ -705,13 +713,27 @@ function ns.NewCapture(callbacks)
 
         local cancelled = cancelledChatLinks[rollID]
         cancelledChatLinks[rollID] = nil
+        local oldChat = chatByID[rollID]
+        local previous = oldChat or coveredRolls[rollID]
+        local predecessor
+        if previous and (not identity or identity == previous.identity) and previous.deadline and deadline
+            and deadline - previous.deadline > START_TOLERANCE and activeChatRoll(rollID) then
+            -- A restarted countdown can establish reuse before the old CANCEL arrives.
+            predecessor = { identity = previous.identity, historyStart = previous.historyStart,
+                observedAt = oldChat and oldChat.entry.t or previous.observedAt }
+            chatByID[rollID], coveredRolls[rollID] = nil, nil
+            if oldChat then closeChatSlot(oldChat) end
+            cancelled = previous
+        end
         local canRetry = deadline and not chatByID[rollID] and not coveredRolls[rollID]
         local provisional = canRetry and cancelled and identity == cancelled.identity
         -- A cached link must not erase a known sibling's votes before it is verified.
         local deferOverlap = provisional and hasActiveChatSibling(rollID, identity, observedAt)
         local slot
         if identity then
-            if not deferOverlap then slot = openChatRoll(rollID, duration, link, identity, observedAt, historyStart) end
+            if not deferOverlap then
+                slot = openChatRoll(rollID, duration, link, identity, observedAt, historyStart, deadline, predecessor)
+            end
             if not provisional then return end
         elseif not canRetry then
             return
@@ -744,11 +766,13 @@ function ns.NewCapture(callbacks)
                     -- A native result may finish while the item link is still unreadable.
                     for slot in pairs(nativeCompleted[resolvedIdentity] or {}) do
                         if slot.completionOrder > completionOrder
+                            and not couldBePredecessor(slot, predecessor)
                             and (not historyStart or sameStart(slot, historyStart, observedAt)) then
                             return
                         end
                     end
-                    openChatRoll(rollID, duration, resolvedLink, resolvedIdentity, observedAt, historyStart, current - now)
+                    openChatRoll(rollID, duration, resolvedLink, resolvedIdentity, observedAt, historyStart, deadline,
+                        predecessor, current - now)
                     return
                 end
             end

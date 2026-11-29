@@ -617,6 +617,42 @@ for _, ordering in ipairs({
     end
 end
 
+for _, restrictedWhen in ipairs({"START", "link becomes readable", "replacement ID missing"}) do
+    reset()
+    local reusedID = 4960
+    popup(reusedID, 1, link)
+    local old = drop(4961, clock, link, {need})
+    drops[77] = {old}
+    source = newSource()
+    assert(expect(source, reusedID).rolls[1].name == "Mage")
+    emit("CANCEL_LOOT_ROLL", reusedID)
+    local getActive = GetActiveLootRollIDs
+    local maskedAtStart = restrictedWhen == "START"
+    local newStart = clock
+    popup(reusedID, 1, maskedAtStart and link or secret)
+    if maskedAtStart then GetActiveLootRollIDs = function() return secret end end
+    emit("START_LOOT_ROLL", reusedID, 60000)
+    if not maskedAtStart then
+        GetActiveLootRollIDs = function() return restrictedWhen == "replacement ID missing" and {} or secret end
+        rolls[reusedID].link = link
+    end
+    advance()
+    assert(#expect(source, reusedID).rolls == 0, "a known cancelled vote must stay withheld without replacement ID proof")
+    source:SetEnabled(false)
+    source:SetEnabled(true)
+    advance()
+    assert(#expect(source, reusedID).rolls == 0, "toggling the panel must preserve unresolved same-ID evidence")
+    drops[77][2] = drop(4962, newStart, link, {offspec})
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, 4962)
+    advance()
+    assert(#expect(source, reusedID).rolls == 0, "new history cannot bypass unresolved retirement evidence")
+    GetActiveLootRollIDs = getActive
+    advance()
+    local latest = expect(source, reusedID)
+    assert(not latest.ambiguous and #latest.rolls == 1 and latest.rolls[1].name == "Paladin",
+        "restored active ID proof must release only the replacement's votes")
+end
+
 for _, cancelEvent in ipairs({"CANCEL_LOOT_ROLL", "CANCEL_ALL_LOOT_ROLLS"}) do
     for _, finished in ipairs({false, true}) do
         reset()
@@ -919,6 +955,99 @@ drops[77] = {originalHistory, drop(34, reusedStart, link, {offspec})}
 emit("LOOT_HISTORY_UPDATE_DROP", 77, 34)
 advance()
 assert(expect(source, 908).rolls[1].name == "Paladin", "a reused ID can bind the new, timed roll")
+
+do
+    reset()
+    local id, oldStart = 9971, clock
+    popup(id, 1, link)
+    source = newSource()
+    assert(#expect(source, id).rolls == 0)
+    advance(3)
+    local newStart = clock
+    popup(id, 1, link)
+    emit("START_LOOT_ROLL", id, 60000)
+    local delayed = drop(9972, oldStart + 1.5, link, {need})
+    drops[77] = {delayed}
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, delayed.lootListKey)
+    advance()
+    assert(#expect(source, id).rolls == 0, "an unbound earlier popup must not provide votes to its replacement")
+    local fresh = drop(9973, newStart, link, {offspec})
+    drops[77][2] = fresh
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, fresh.lootListKey)
+    advance(2.1)
+    local latest = expect(source, id)
+    assert(not latest.ambiguous and #latest.rolls == 1 and latest.rolls[1].name == "Paladin",
+        "a distinct confirmed start must remain eligible once the old link is checked")
+end
+
+for _, middleLink in ipairs({"immediate", "afterExpiry", "cached"}) do
+    reset()
+    local id, firstStart = 9974, clock
+    popup(id, 1, link)
+    source = newSource()
+    local rechecked = middleLink == "afterExpiry"
+    if rechecked then
+        emit("START_LOOT_ROLL", id, 60000)
+        advance(2.1)
+    end
+    local first = drop(9975, firstStart + (rechecked and 1.9 or 0), link, {need})
+    drops[77] = {first}
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, first.lootListKey)
+    advance()
+    assert(expect(source, id).rolls[1].name == "Mage")
+    advance(0.3)
+    popup(id, 1, middleLink == "cached" and link or separate)
+    emit("START_LOOT_ROLL", id, 60000)
+    rolls[id].link = separate
+    -- An old history tuple can be reused for a different item after its popup changes.
+    drops[77] = {drop(first.lootListKey, first.startTime, separate, {offspec})}
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, first.lootListKey)
+    advance()
+    assert(expect(source, id).rolls[1].name == "Paladin")
+    popup(id, 1, link)
+    emit("START_LOOT_ROLL", id, 60000)
+    drops[77] = {first}
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, first.lootListKey)
+    advance()
+    assert(#expect(source, id).rolls == 0, "A to B to A without CANCEL must retain the first A's retirement")
+    local new = drop(9976, clock, link, {offspec})
+    drops[77][2] = new
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, new.lootListKey)
+    advance()
+    assert(expect(source, id).rolls[1].name == "Paladin")
+end
+
+for _, timerRecovery in ipairs({"nextUpdate", "afterLinkWindow", "afterToggle"}) do
+    reset()
+    local id = 9977
+    popup(id, 1, link)
+    drops[77] = {drop(9978, clock + 1.5, link, {need})}
+    source = newSource()
+    assert(expect(source, id).rolls[1].name == "Mage")
+    advance(3)
+    local newStart = clock
+    popup(id, 1, link)
+    local readCountdown = GetLootRollTimeLeft
+    GetLootRollTimeLeft = function() return secret end
+    emit("START_LOOT_ROLL", id, 60000)
+    drops[77][2] = drop(9979, newStart, link, {offspec})
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, 9979)
+    advance()
+    local withheld = expect(source, id)
+    if timerRecovery == "afterToggle" then
+        source:SetEnabled(false)
+        source:SetEnabled(true)
+        advance()
+        assert(#expect(source, id).rolls == 0, "reenabling the panel must keep waiting for the timer")
+    elseif timerRecovery == "afterLinkWindow" then
+        advance(2.5)
+    end
+    GetLootRollTimeLeft = readCountdown
+    advance()
+    assert(#withheld.rolls == 0, "a temporarily masked replacement countdown must withhold the old vote")
+    local latest = expect(source, id)
+    assert(#latest.rolls == 1 and latest.rolls[1].name == "Paladin", "the next clean countdown can prove the new start")
+end
 
 reset()
 local sharedFrame = popup(909, 1, link)
