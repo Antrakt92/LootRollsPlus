@@ -2663,4 +2663,21 @@ do
     assert(inspectedUnit == "party1", "discarded history must free the queue for the next drop")
 end
 
+do
+    local key = date("%Y-%m-%d", wallTime)
+    local saved = {link = cloth, t = wallTime - 1, winner = "Other Mage", done = true, legacy = true,
+        rolls = {{name = "Other Mage", type = "greed"}, {name = "Self Surname", type = "need"}}}
+    LootRollsPlusCharDB.days = {[key] = {saved}}
+    LootRollsInspectorCharDB = nil
+    DungeonQuestAtlasCharDB = {runLog = {{started = wallTime - 4, last = wallTime,
+        loot = {{who = "Other Mage", link = cloth}}, party = {["Other Mage"] = "MAGE"}}}}
+    local nameUtil, constants, nameMethod = NameUtil, Constants, UnitNameUnmodified
+    NameUtil = {GetUnmodifiedUnitFullName = function() return nil end}
+    Constants = {CharacterNameSeparatorConsts = {CHARACTERNAME_SURNAME_SEPARATOR = " "}}
+    function UnitNameUnmodified(unit) if unit == "player" then return "Self", "Surname" end end
+    loadAddon(true)
+    assert(saved.rolls[2].class == "PALADIN", "imported self class recovery must use the Forever surname fallback")
+    NameUtil, Constants, UnitNameUnmodified = nameUtil, constants, nameMethod
+end
+
 print("Addon TOC, event, and UI integration tests passed")

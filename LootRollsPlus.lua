@@ -2217,8 +2217,7 @@ local function TryImport()
         PruneDays()
     end
     local _, playerClass = UnitClass("player")
-    local playerName = UnitNameUnmodified and UnitNameUnmodified("player") or UnitName("player")
-    local fullName = NameUtil and NameUtil.GetUnmodifiedUnitFullName and NameUtil.GetUnmodifiedUnitFullName("player")
+    local fullName, playerName = ns.GetLootPlayerNames("player")
     local recovered = ns.History.RecoverClasses(days, DungeonQuestAtlasCharDB,
         ns.GetItemLinkIdentity, RAID_CLASS_COLORS, playerName, playerClass, fullName)
     if imported or recovered > 0 then refresh() end
