@@ -379,12 +379,20 @@ local function MakeRow(parent, width, compact)
         if hoverRow == self then hoverRow = nil end
         ReleaseTooltip(self)
     end)
-    b:SetScript("OnClick", function(self)
+    display.TrackLeftPress(b, function(self)
+        return {entry = self.entry, link = self.entry and self.entry.link,
+            player = self.displayedPlayer, class = self.displayedClass, guid = self.displayedGUID}
+    end)
+    b:SetScript("OnClick", function(self, button)
+        local press = display.TakeLeftPress(self, button)
         if not self.entry then return end
+        local target = press and press.target
+        if press and (press.cancelled or self.entry ~= target.entry or self.entry.link ~= target.link) then return end
         if IsShiftKeyDown() then
             ChatEdit_InsertLink(self.entry.link)
         else
-            toggleDetails(self.entry, self.compact, self)
+            if target and (self.displayedPlayer ~= target.player or self.displayedClass ~= target.class) then return end
+            toggleDetails(self.entry, self.compact, self, target)
         end
     end)
     return b
@@ -470,6 +478,8 @@ local function FillRow(row, e)
     row.icon:Show()
     row.left:SetText(e.link)
     local status, warning, name, class = StatusText(e)
+    row.displayedPlayer, row.displayedClass = name, class
+    row.displayedGUID = name and capture:GetParticipantGUID(e, name)
     local alertColor = ALERT_COLORS[warning]
     row.right:SetText(status)
     local measuredWidth
@@ -1738,7 +1748,10 @@ local function ComparePlayer(name, class, attempt)
     DrawComparison()
 end
 
-toggleDetails = function(entry, fromMain, owner)
+toggleDetails = function(entry, fromMain, owner, target)
+    local _, _, name, class = StatusText(entry)
+    if target and (name ~= target.player or class ~= target.class
+        or (name and capture:GetParticipantGUID(entry, name)) ~= target.guid) then return end
     local anchor = fromMain and main or hist
     if details:IsShown() and detailEntry == entry and detailAnchor == anchor then
         details:Hide()
@@ -1758,7 +1771,6 @@ toggleDetails = function(entry, fromMain, owner)
         ReleaseTooltip(owner)
         details:Show()
         if hoverRow then ReleaseTooltip(hoverRow) end
-        local _, _, name, class = StatusText(entry)
         if name then ComparePlayer(name, class) else DrawComparison() end
     end
 end

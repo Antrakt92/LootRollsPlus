@@ -1873,6 +1873,71 @@ mouseDown("LeftButton", UIParent)
 UIParent:SetSize(535, 800)
 auditAnchor.mockLeft, auditAnchor.mockRight = 122, 411
 auditView:Render({auditEntry(shield)}, false, false)
+do
+    local onPlayerClick, clicked = auditView.OnPlayerClick
+    auditView.OnPlayerClick = function(_, _, player) clicked = player.name end
+    local function freshEntry(link)
+        local entry, player = auditEntry(link), {}
+        for key, value in pairs(auditPlayer) do player[key] = value end
+        entry.players, entry.leaders = {player}, {player}
+        return entry
+    end
+    local function pointer(row, script)
+        local handler = row:GetScript(script)
+        if handler then handler(row, "LeftButton") end
+    end
+    for _, changed in ipairs({"name", "class", "guid", "generation", "link"}) do
+        local initial = freshEntry(shield)
+        initial.generation = {}
+        initial.players[1].guid = "Player-Initial"
+        auditView:Render({initial}, false, false)
+        local pressed = auditCard.rows[1]
+        pointer(pressed, "OnMouseDown")
+        local updated = freshEntry(changed == "link" and cloth or shield)
+        updated.generation = changed == "generation" and {} or initial.generation
+        updated.players[1].guid = "Player-Initial"
+        if changed == "name" then updated.players[1].name = "Replacement" end
+        if changed == "class" then updated.players[1].class = "ROGUE" end
+        if changed == "guid" then updated.players[1].guid = "Player-Other" end
+        -- Either event order must reject the new target.
+        if changed ~= "guid" then pointer(pressed, "OnMouseUp") end
+        auditView:Render({updated}, false, false)
+        assert(pressed == auditCard.rows[1])
+        pointer(pressed, "OnClick")
+        assert(not clicked, "a held press must not follow a changed " .. changed)
+    end
+
+    local stable = freshEntry(shield)
+    auditView:Render({stable}, false, false)
+    local row = auditCard.rows[1]
+    pointer(row, "OnMouseDown")
+    pointer(row, "OnMouseUp") -- A release outside the row has no OnClick.
+    pointer(row, "OnMouseDown")
+    flushTimers()
+    local updated = freshEntry(shield)
+    updated.players[1].name = "Replacement"
+    auditView:Render({updated}, false, false)
+    pointer(row, "OnClick")
+    assert(not clicked, "a previous release must not clear a newer press")
+    pointer(row, "OnMouseDown")
+    pointer(row, "OnMouseUp")
+    flushTimers()
+    pointer(row, "OnClick")
+    assert(clicked == "Replacement", "a canceled release must not block a later click without a press")
+    clicked = nil
+    pointer(row, "OnMouseDown")
+    auditView:Render({updated}, false, false)
+    pointer(row, "OnClick")
+    assert(clicked == "Replacement", "a stable target still receives its click")
+    clicked = nil
+    pointer(row, "OnMouseDown")
+    row:Hide()
+    auditView:Render({updated}, false, false)
+    pointer(row, "OnClick")
+    assert(not clicked, "a hidden and reused row must not revive a held press")
+    auditView.OnPlayerClick = onPlayerClick
+    auditView:Render({auditEntry(shield)}, false, false)
+end
 local auditResult = auditCard.rows[1].result
 contains(auditResult.value, "100")
 contains(auditResult.value, "common-radiobutton-dot")
@@ -2708,6 +2773,58 @@ do
     loadAddon(true)
     assert(saved.rolls[2].class == "PALADIN", "imported self class recovery must use the Forever surname fallback")
     NameUtil, Constants, UnitNameUnmodified = nameUtil, constants, nameMethod
+end
+
+do
+    for _, fromHistory in ipairs({false, true}) do
+        LootRollsPlusCharDB.days = {[date("%Y-%m-%d", wallTime)] = {savedResult(cloth, -1, "First", "MAGE", "greed")}}
+        C_LootHistory.GetSortedDropsForEncounter = function() return {} end
+        loadAddon(true)
+        local host = LootRollsPlusFrame
+        if fromHistory then
+            local _, _, list = openHistory()
+            host = list.scrollChild
+        end
+        local row = nextVisibleRow(host)
+        local function pointer(script)
+            local handler = row:GetScript(script)
+            if handler then handler(row, "LeftButton") end
+        end
+        shift, insertedLink = true, nil
+        pointer("OnMouseDown")
+        wallTime, historyTime = wallTime + 1, historyTime + 1
+        local first = {playerName = "Other Mage", playerClass = "MAGE", playerGUID = "Player-Mage", state = 0, roll = 98}
+        local key = fromHistory and 4301 or 4302
+        local drop = {lootListKey = key, itemHyperlink = shield, startTime = historyTime, rollInfos = {first}}
+        drops[key] = drop
+        fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+        assert(nextVisibleRow(host) == row and row.entry.link == shield)
+        pointer("OnClick")
+        assert(not insertedLink, "a recycled loot row must not link the new item under a held press")
+        pointer("OnClick")
+        assert(insertedLink == shield, "a new click can link the current entry")
+        shift = nil
+        first.playerGUID = "Player-Replacement"
+        dispatch("LOOT_HISTORY_UPDATE_DROP", 20, key)
+        assert(row.displayedPlayer == "Other Mage")
+        pointer("OnMouseDown")
+        pointer("OnClick")
+        assert(not LootRollsPlusDetails:IsShown(), "a click before redraw must not use a replacement GUID with the same name")
+        first.playerGUID = "Player-Mage"
+        fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+        pointer("OnMouseDown")
+        local other = {playerName = "Self", playerClass = "PALADIN", playerGUID = "Player-Test", state = 0, roll = 99}
+        drop.rollInfos, drop.winner = {first, other}, other
+        dispatch("LOOT_HISTORY_UPDATE_DROP", 20, key)
+        assert(nextVisibleRow(host) == row and row.entry.winner == "Self" and row.displayedPlayer == "Other Mage")
+        pointer("OnClick")
+        assert(not LootRollsPlusDetails:IsShown(), "a held comparison must not switch to a winner before redraw")
+        flushTimers()
+        assert(row.displayedPlayer == "Self")
+        pointer("OnMouseDown")
+        pointer("OnClick")
+        assert(LootRollsPlusDetails:IsShown(), "a press can inspect the displayed winner after redraw")
+    end
 end
 
 print("Addon TOC, event, and UI integration tests passed")

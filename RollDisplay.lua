@@ -122,6 +122,30 @@ function display.WarningDot(kind)
     return warningMarkers[kind]
 end
 
+function display.TrackLeftPress(button, target)
+    button:HookScript("OnMouseDown", function(self, click)
+        if click == "LeftButton" then self.leftPress = {target = target(self)} end
+    end)
+    button:HookScript("OnMouseUp", function(self, click)
+        local press = self.leftPress
+        if click ~= "LeftButton" or not press then return end
+        -- Keep it until OnClick has had a chance to consume this release.
+        C_Timer.After(0, function()
+            if self.leftPress == press then self.leftPress = nil end
+        end)
+    end)
+    button:HookScript("OnHide", function(self)
+        if self.leftPress then self.leftPress.cancelled = true end
+    end)
+end
+
+function display.TakeLeftPress(button, click)
+    if click and click ~= "LeftButton" then return end
+    local press = button.leftPress
+    button.leftPress = nil
+    return press
+end
+
 function display.NewPanel(name, parent, width, height, opacity)
     local frame = CreateFrame("Frame", name, parent or UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
     if width and height then frame:SetSize(width, height) end

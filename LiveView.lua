@@ -121,10 +121,22 @@ local function playerButton(row)
     row:RegisterForClicks("LeftButtonUp")
     row:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
     row:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.08)
-    row:SetScript("OnClick", function(self)
+    display.TrackLeftPress(row, function(self)
+        local entry = self.liveCard and self.liveCard.entry
+        local player = self.livePlayer
+        if not entry or not entry.canInspect or not player then return end
+        return {id = entry.id, link = entry.link, generation = entry.generation, demo = entry.demo,
+            name = player.name, class = player.class, guid = player.guid}
+    end)
+    row:SetScript("OnClick", function(self, button)
+        local press = display.TakeLeftPress(self, button)
         local card, player = self.liveCard, self.livePlayer
         if card and card.entry and card.entry.canInspect and player and view.OnPlayerClick then
-            view.OnPlayerClick(card, card.entry, player, self)
+            local entry, target = card.entry, press and press.target
+            if press and (press.cancelled or not target or target.id ~= entry.id or target.link ~= entry.link
+                or target.generation ~= entry.generation or target.demo ~= entry.demo or target.name ~= player.name
+                or target.class ~= player.class or target.guid ~= player.guid) then return end
+            view.OnPlayerClick(card, entry, player, self)
         end
     end)
 end
