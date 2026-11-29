@@ -1411,8 +1411,11 @@ local function PlaceLiveEquipped(anchor, card, roster)
     Extend(roster)
     if left and Try(left - gap - width, rightTop) then return true end
     local x = math.max(gap, math.min(right + gap, screenWidth - width - gap))
-    if bottom and Try(x, bottom - gap) then return true end
-    if Try(x, highest + gap + height) then return true end
+    local belowCluster, aboveCluster = bottom and bottom - gap, highest + gap + height
+    local function TryClusterColumn(column)
+        return (belowCluster and Try(column, belowCluster)) or Try(column, aboveCluster)
+    end
+    if TryClusterColumn(x) then return true end
 
     local beyond = right + gap
     for _, obstacle in ipairs(obstacles) do
@@ -1427,7 +1430,12 @@ local function PlaceLiveEquipped(anchor, card, roster)
             bottom = bottom and math.min(bottom, rect.bottom) or rect.bottom
         end
     end
-    return Try(x, highest + gap + height) or (bottom and Try(x, bottom - gap))
+    if Try(x, highest + gap + height) or (bottom and Try(x, bottom - gap)) then return true end
+
+    -- The blocked right column can still leave space above or below the left edge.
+    local leftColumn = left and math.max(gap, math.min(left, screenWidth - width - gap))
+    if leftColumn and leftColumn ~= x and TryClusterColumn(leftColumn) then return true end
+    return x ~= gap and leftColumn ~= gap and TryClusterColumn(gap)
 end
 
 PlaceComparison = function(anchor)

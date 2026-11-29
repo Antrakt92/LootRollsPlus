@@ -1689,6 +1689,36 @@ assert(liveGear.lastPoint[2] == UIParent and liveGear.lastPoint[3] == "BOTTOMLEF
 assert(not latestNS.LiveView.RectOverlaps({left = gearX, right = gearX + liveGear:GetWidth(),
     top = gearY, bottom = gearY - liveGear:GetHeight()}, latestNS.LiveView.VisiblePawnRects()),
     "the already-open equipment must move away when Pawn appears")
+do
+    UIParent:SetSize(700, 420)
+    liveGear:SetSize(280, 200)
+    nativeLootFrame.mockLeft, nativeLootFrame.mockRight = 280, 490
+    live.mockLeft, live.mockRight = 100, 275
+    pawnAdvisor.mockRight = 650
+    for _, pawnLeft in ipairs({430, 320}) do
+        pawnAdvisor.mockLeft = pawnLeft
+        for _, above in ipairs({false, true}) do
+            nativeLootFrame.mockBottom, nativeLootFrame.mockTop = above and 20 or 310, above and 110 or 400
+            live.mockBottom, live.mockTop = above and 10 or 300, above and 120 or 410
+            pawnAdvisor.mockBottom, pawnAdvisor.mockTop = above and 100 or 80, above and 340 or 320
+            geometry:GetScript("OnUpdate")(geometry, 0.2)
+            flushTimers()
+            local point, relative = unpack(liveGear.lastPoint)
+            assert(point == "TOPLEFT" and relative == UIParent,
+                "the comparison must use free left-side space on a compact display")
+            local x, top = liveGear.lastPoint[4], liveGear.lastPoint[5]
+            local rect = {left = x, right = x + 280, bottom = top - 200, top = top}
+            local view = latestNS.LiveView
+            assert(rect.left >= 0 and rect.right <= 700 and rect.bottom >= 0 and rect.top <= 420)
+            assert(not view.RectOverlaps(rect, view.VisiblePawnRects()) and not view.RectOverlaps(rect, view.VisiblePromptRects()),
+                "the compact comparison must leave Pawn and the native prompt unobstructed")
+            assert(nativeLootFrame.lastPoint == nil and pawnAdvisor.lastPoint == nil)
+        end
+    end
+    nativeLootFrame.mockLeft, nativeLootFrame.mockRight, nativeLootFrame.mockBottom, nativeLootFrame.mockTop = 350, 627, 400, 500
+    live.mockLeft, live.mockRight, live.mockBottom, live.mockTop = 180, 345, 395, 505
+    pawnAdvisor.mockLeft, pawnAdvisor.mockRight, pawnAdvisor.mockBottom, pawnAdvisor.mockTop = 640, 900, 425, 550
+end
 UIParent:SetSize(1000, 800)
 liveGear:SetSize(390, 150)
 local secondPrompt = newWidget("Frame", UIParent)
