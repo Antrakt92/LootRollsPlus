@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.3 — 29-Nov-2026 — Roll tracking and comparison fixes
+
+- Keep votes with the right roll when the game reuses an ID, restarts the countdown, or reports an old result late.
+- Keep clicks tied to the item or player you pressed, even if the list changes before you release the mouse.
+- Place the equipment comparison in free space when Pawn or the loot window blocks the usual position on a narrow screen.
+- Restore your character’s class in imported history when Forever supplies the surname separately.
+
 ## 1.4.2 — 28-Nov-2026 — Loot roll and history fixes
 
 - Keep votes with the right item when the game reuses a roll ID, briefly reports the previous item, or the live panel is turned back on after a roll starts.
