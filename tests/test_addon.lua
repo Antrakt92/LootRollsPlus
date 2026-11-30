@@ -23,11 +23,25 @@ function widget:SetHeight(h) self.height = h end
 function widget:SetSize(w, h) self.width, self.height = w, h end
 function widget:GetWidth() return self.width end
 function widget:GetHeight() return self.height end
-function widget:GetBottom() return self.mockBottom end
-function widget:GetTop() return self.mockTop end
+function widget:BottomLeftOffset(index)
+    local point = self.lastPoint
+    if point and point[1] == "BOTTOMLEFT" and point[2] == UIParent and point[3] == "BOTTOMLEFT" then
+        return point[index]
+    end
+end
+function widget:GetBottom() return self.mockBottom or self:BottomLeftOffset(5) end
+function widget:GetTop()
+    local bottom = self:BottomLeftOffset(5)
+    return self.mockTop or (bottom and self.height and bottom + self.height)
+end
 function widget:GetCenter() return self.mockCenter end
-function widget:GetLeft() return self.mockLeft or (self:GetName() or ""):match("^LootRollsPlusLive") and 500 end
-function widget:GetRight() return self.mockRight or (self:GetName() or ""):match("^LootRollsPlusLive") and 777 end
+function widget:GetLeft()
+    return self.mockLeft or self:BottomLeftOffset(4) or ((self:GetName() or ""):match("^LootRollsPlusLive") and 500)
+end
+function widget:GetRight()
+    local left = self:BottomLeftOffset(4)
+    return self.mockRight or (left and self.width and left + self.width) or ((self:GetName() or ""):match("^LootRollsPlusLive") and 777)
+end
 function widget:GetEffectiveScale() return self.mockScale or 1 end
 function widget:GetName() return self.name end
 function widget:GetParent() return self.parent end
@@ -1833,6 +1847,19 @@ local auditPlayer = {name = "Longlongname", choice = "need", roll = 100, warning
 local function auditEntry(link)
     return {id = 456, link = link, anchor = auditAnchor, players = {auditPlayer}, leaders = {auditPlayer},
         counts = {need = 1}, more = 0, canInspect = true}
+end
+do
+    local entry = auditEntry(cloth)
+    entry.anchor = nil
+    entry.detached = {left = 300, right = 577, bottom = 400, top = 450, scale = 1}
+    auditView:Render({entry}, false, false)
+    local card = LootRollsPlusLiveRoll1
+    assert(card:IsVisible(), "the live card renders even after the native prompt disappears")
+    local anchor = card.lastPoint[2]
+    assert(anchor ~= auditAnchor and anchor.lastPoint[2] == UIParent, "the retained card uses its own screen anchor")
+    contains(card.rows[1].result.value, "Need 100")
+    auditView:Render({}, false, false)
+    assert(not card:IsVisible(), "removing the resolved roll hides the retained card")
 end
 auditView:Render({auditEntry(cloth)}, true, false)
 local auditCard = LootRollsPlusLiveRoll1

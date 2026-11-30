@@ -782,13 +782,32 @@ local function demoAnchor(index, entry)
     return anchor
 end
 
+local detachedAnchors = {}
+local function detachedAnchor(index, bounds)
+    local scale = UIParent:GetEffectiveScale()
+    if not finite(scale) or scale <= 0 or bounds.right <= bounds.left or bounds.top <= bounds.bottom then return end
+    local frame = detachedAnchors[index]
+    if not frame then
+        frame = CreateFrame("Frame", nil, UIParent)
+        detachedAnchors[index] = frame
+    end
+    if frame.savedBounds ~= bounds or frame.parentScale ~= scale then
+        local ratio = bounds.scale / scale
+        frame:ClearAllPoints()
+        frame:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", bounds.left * ratio, bounds.bottom * ratio)
+        frame:SetSize((bounds.right - bounds.left) * ratio, (bounds.top - bounds.bottom) * ratio)
+        frame.savedBounds, frame.parentScale = bounds, scale
+    end
+    return frame
+end
+
 local function render(entries, raid, demo, pawnRects, promptRects)
     local anchors = {}
     layoutObstacles = {}
     for _, obstacle in ipairs(pawnRects) do layoutObstacles[#layoutObstacles + 1] = obstacle end
     for _, obstacle in ipairs(promptRects) do layoutObstacles[#layoutObstacles + 1] = obstacle end
     for i, entry in ipairs(entries) do
-        local anchor = demo and demoAnchor(i, entry) or entry.anchor
+        local anchor = demo and demoAnchor(i, entry) or entry.anchor or (entry.detached and detachedAnchor(i, entry.detached))
         if anchor and anchor:IsVisible() then
             anchors[i] = anchor
             if demo then

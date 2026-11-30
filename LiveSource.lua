@@ -9,6 +9,7 @@ local MAX_RECENT_RETIREMENTS = 40
 local LINK_RECHECK_WINDOW = 2
 local HISTORY_RETRY_INTERVAL = 0.5
 local HISTORY_RETRY_WINDOW = 2
+local CHOICE_CONFIRM_WINDOW = 2
 local LIFECYCLE_EVENTS = {
     "PLAYER_ENTERING_WORLD", "PLAYER_LEAVING_WORLD", "START_LOOT_ROLL", "CANCEL_LOOT_ROLL", "CANCEL_ALL_LOOT_ROLLS",
 }
@@ -112,7 +113,7 @@ local function sameSnapshot(a, b)
     if #a ~= #b then return false end
     for i, old in ipairs(a) do
         local new = b[i]
-        if old.id ~= new.id or old.generation ~= new.generation or old.anchor ~= new.anchor or old.link ~= new.link
+        if old.id ~= new.id or old.generation ~= new.generation or old.anchor ~= new.anchor or old.detached ~= new.detached or old.link ~= new.link
             or old.ambiguous ~= new.ambiguous or old.allPassed ~= new.allPassed
             or old.hasHistory ~= new.hasHistory or not samePlayer(old.winner, new.winner)
             or #old.rolls ~= #new.rolls then return false end
@@ -407,6 +408,12 @@ local function geometryChanged(observation, anchor)
     return changed
 end
 
+local function keepAfterChoice(observation, now)
+    return observation.promptDeadline and now < observation.promptDeadline
+        and (observation.detached or observation.confirmedChoice
+            or (observation.selectionUntil and now <= observation.selectionUntil))
+end
+
 function Source:GetRolls()
     return self.snapshot or {}
 end
@@ -554,7 +561,7 @@ function Source:Refresh(scanHistory)
         if key(slot) and clean(anchor, "table") then slots[#slots + 1] = slot end
     end
     table.sort(slots)
-    local active, hasRollFrame = {}, false
+    local active, anchored, hasRollFrame = {}, {}, false
     for _, slot in ipairs(slots) do
         local anchor = frames[slot]
         -- Bonus-roll frames also use the container but do not have a rollID.
@@ -568,6 +575,13 @@ function Source:Refresh(scanHistory)
             local observation = observe(id, visible and anchor, number(anchor.rollTime))
             if observation then
                 active[#active + 1] = { id = id, anchor = anchor, observation = observation }
+                anchored[id] = true
+                if not observation.promptDeadline then
+                    local remaining = number(read(_G.GetLootRollTimeLeft, id))
+                    if remaining and remaining > 0 and remaining <= 180000 then
+                        observation.promptDeadline = now + remaining / 1000
+                    end
+                end
             end
         end
     end
@@ -579,7 +593,8 @@ function Source:Refresh(scanHistory)
         for _, id in ipairs(rollIDs) do observe(key(id)) end
         for id, observation in pairs(self.observations) do
             if not ids[id] then
-                if observation.seenAt and now - observation.seenAt < 1 and not self.cancelled[id] then
+                if keepAfterChoice(observation, now)
+                    or (observation.seenAt and now - observation.seenAt < 1 and not self.cancelled[id]) then
                     observe(id)
                 else
                     preserveUnresolvedOverlap(self.observations, observation)
@@ -590,12 +605,30 @@ function Source:Refresh(scanHistory)
         end
     end
 
+    local retained = {}
+    for id, observation in pairs(self.observations) do
+        if not anchored[id] and not self.cancelled[id] and not observation.linkUnconfirmed
+            and observation.link and keepAfterChoice(observation, now) and observation.left and observation.right
+            and observation.bottom and observation.top and observation.scale and observation.scale > 0 then
+            retained[#retained + 1] = id
+        end
+    end
+    table.sort(retained)
+    for _, id in ipairs(retained) do
+        local observation = self.observations[id]
+        observation.detached = observation.detached or {left = observation.left, right = observation.right,
+            bottom = observation.bottom, top = observation.top, scale = observation.scale}
+        active[#active + 1] = {id = id, detached = observation.detached, observation = observation}
+        local start = confirmedStart(observation)
+        if start then interests[observation.identity] = start end
+    end
+
     local identityChanged, layoutChanged = false, false
     for _, item in ipairs(active) do
         local observation = item.observation
         local start = confirmedStart(observation)
         if not observation.visible or observation.lookupStart ~= start then identityChanged = true end
-        if geometryChanged(observation, item.anchor) then layoutChanged = true end
+        if item.anchor and geometryChanged(observation, item.anchor) then layoutChanged = true end
         observation.lookupStart = start
     end
     for _, observation in pairs(self.observations) do
@@ -646,12 +679,12 @@ function Source:Refresh(scanHistory)
         local ambiguous = observation.ambiguous == true or observation.provisionalOverlap == true
             or observation.retirementUnconfirmed == true
         local row = observation.rendered
-        if not row or row.anchor ~= item.anchor or row.link ~= observation.link
+        if not row or row.anchor ~= item.anchor or row.detached ~= item.detached or row.link ~= observation.link
             or row.ambiguous ~= ambiguous or observation.renderedFrom ~= candidate then
             -- Keep transient UI tied to this occurrence even when the native ID and item are reused.
             observation.generation = observation.generation or {}
             row = {
-                id = item.id, generation = observation.generation, anchor = item.anchor, link = observation.link,
+                id = item.id, generation = observation.generation, anchor = item.anchor, detached = item.detached, link = observation.link,
                 rolls = {}, allPassed = false, ambiguous = ambiguous,
             }
             if candidate then
@@ -671,6 +704,7 @@ function Source:Refresh(scanHistory)
                     local roll = player(data, states)
                     if roll and roll.state then
                         row.rolls[#row.rolls + 1] = roll
+                        if roll.isSelf and roll.state ~= "waiting" then observation.confirmedChoice = true end
                     end
                 end
                 row.hasHistory = rolls ~= nil and (#rolls == 0 or #row.rolls > 0)
@@ -678,7 +712,11 @@ function Source:Refresh(scanHistory)
             end
             observation.rendered, observation.renderedFrom = row, candidate
         end
-        snapshot[#snapshot + 1] = row
+        if item.detached and candidate and candidate.finished then
+            self.observations[item.id], self.cancelled[item.id] = nil, true
+        else
+            snapshot[#snapshot + 1] = row
+        end
     end
     local force = self.forceRefresh or layoutChanged
     self.forceRefresh = false
@@ -767,6 +805,10 @@ function Source:OnEvent(event, first, second, replay)
             local identity = itemLink(link)
             local historyTime = number(read(api.GetLootHistoryTime))
             local observation = self.observations[id] or {}
+            if observation.detached then
+                retirePopup(self.retired, popupEvidence(id, observation), number(read(_G.GetTime)), true)
+                observation = {}
+            end
             local now = number(read(_G.GetTime))
             local observedAt = replay and replay.at
             if observedAt == nil then observedAt = now end
@@ -857,11 +899,22 @@ function Source:OnEvent(event, first, second, replay)
     elseif event == "CANCEL_LOOT_ROLL" then
         local id = key(first)
         if id then
-            self.cancelled[id] = true
             local observation = self.observations[id]
-            preserveUnresolvedOverlap(self.observations, observation)
-            retirePopup(self.retired, popupEvidence(id, observation), number(read(_G.GetTime)), true)
-            self.observations[id] = nil
+            local now = number(read(_G.GetTime))
+            if observation and now and not observation.promptCancelConsumed and observation.selectionUntil
+                and now <= observation.selectionUntil and keepAfterChoice(observation, now) then
+                observation.promptCancelConsumed = true
+            else
+                if observation and observation.promptDeadline and not observation.promptCancelConsumed then
+                    observation.cancelledAt = now
+                    self.cancelled[id] = observation
+                else
+                    self.cancelled[id] = true
+                end
+                preserveUnresolvedOverlap(self.observations, observation)
+                retirePopup(self.retired, popupEvidence(id, observation), now, true)
+                self.observations[id] = nil
+            end
         end
     elseif event == "CANCEL_ALL_LOOT_ROLLS" then
         local previous, cancelled = self.observations, self.cancelled
@@ -916,6 +969,28 @@ function Source:Start(onChange, initiallyEnabled)
     self.frame = frame
     self.inWorld = true
     frame:Hide()
+    if type(_G.hooksecurefunc) == "function" then
+        local function rememberChoice(rollID)
+            if not self.enabled or not self.inWorld then return end
+            local id, now = key(rollID), number(read(_G.GetTime))
+            if not id or not now then return end
+            local observation = self.observations[id]
+            -- The client can remove the prompt before the post-hook runs.
+            local cancelled = self.cancelled[id]
+            if type(cancelled) == "table" and cancelled.cancelledAt
+                and now >= cancelled.cancelledAt and now - cancelled.cancelledAt <= REFRESH_INTERVAL then
+                observation = cancelled
+                observation.promptCancelConsumed = true
+                self.observations[id], self.cancelled[id] = observation, nil
+            end
+            if observation and observation.promptDeadline and now < observation.promptDeadline then
+                observation.selectionUntil = now + CHOICE_CONFIRM_WINDOW
+                self:Wake(true)
+            end
+        end
+        if type(_G.RollOnLoot) == "function" then _G.hooksecurefunc("RollOnLoot", rememberChoice) end
+        if type(_G.ConfirmLootRoll) == "function" then _G.hooksecurefunc("ConfirmLootRoll", rememberChoice) end
+    end
     for _, event in ipairs(LIFECYCLE_EVENTS) do frame:RegisterEvent(event) end
     local elapsed = 0
     frame:SetScript("OnEvent", function(_, event, first, second) self:OnEvent(event, first, second) end)

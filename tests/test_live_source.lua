@@ -148,6 +148,13 @@ local function drop(key, start, item, players, winner, allPassed)
     }
 end
 
+local choiceHooks = {}
+function RollOnLoot() end
+function ConfirmLootRoll() end
+function hooksecurefunc(name, callback)
+    choiceHooks[name] = callback
+end
+
 local function newSource()
     local ns = {}
     assert(loadfile(addonPath .. "/Capture.lua"))("LootRollsPlus", ns)
@@ -175,6 +182,52 @@ end
 local need = player("Mage", "MAGE", 0)
 local offspec = player("Paladin", "PALADIN", 1, 94)
 local waiting = player("Waiting", "DRUID", 4)
+
+for _, options in ipairs({
+    {hook = "RollOnLoot", cancel = "before", finish = "winner"},
+    {hook = "RollOnLoot", cancel = "after", finish = "allPassed"},
+    {hook = "RollOnLoot", finish = "expiry", hideOwnChoice = true},
+    {hook = "ConfirmLootRoll", cancel = "before", finish = "cancel"},
+}) do
+    reset()
+    local id = 6010
+    local prompt = popup(id, 1, link)
+    function prompt:GetLeft() return 300 end
+    function prompt:GetRight() return 510 end
+    function prompt:GetTop() return 450 end
+    function prompt:GetBottom() return 400 end
+    function prompt:GetEffectiveScale() return 1 end
+    local current = drop(6011, clock, link, {waiting})
+    drops[77] = {current}
+    local liveSource = newSource()
+    local generation = expect(liveSource, id).generation
+    if options.cancel == "before" then emit("CANCEL_LOOT_ROLL", id) end
+    assert(choiceHooks[options.hook], "observe Need without changing Blizzard's roll button")
+    choiceHooks[options.hook](id, 1)
+    prompt:Hide()
+    GroupLootContainer.rollFrames[1], rolls[id] = nil, nil
+    if options.cancel == "after" then emit("CANCEL_LOOT_ROLL", id) end
+    advance()
+    local retained = expect(liveSource, id)
+    assert(retained.detached and retained.generation == generation and retained.anchor == nil)
+    local own = player("Me", "WARRIOR", 0, 72, true)
+    current.rollInfos = options.hideOwnChoice and {need} or {own, need}
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, 6011)
+    advance()
+    advance(3)
+    local votes = expect(liveSource, id).rolls
+    assert(votes[#votes].name == "Mage", "other choices still update after Need")
+    if options.finish == "expiry" then
+        advance(57)
+    elseif options.finish == "cancel" then
+        emit("CANCEL_LOOT_ROLL", id)
+    else
+        if options.finish == "winner" then current.winner = own else current.allPassed = true end
+        emit("LOOT_HISTORY_UPDATE_DROP", 77, 6011)
+    end
+    advance()
+    assert(not lookup(liveSource, id), "a retained card closes on " .. options.finish)
+end
 
 -- Start a real roll with no history yet; the event can beat Blizzard creating its popup.
 reset()
