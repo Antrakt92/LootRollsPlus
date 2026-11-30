@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.4 — 30-Nov-2026 — Live votes after choosing
+
+- Keep group votes visible and updating after you choose Need, Greed, or Pass. The panel closes when the item is awarded, the roll is canceled, or the timer expires.
+
 ## 1.4.3 — 29-Nov-2026 — Roll tracking and comparison fixes
 
 - Keep votes with the right roll when the game reuses an ID, restarts the countdown, or reports an old result late.
