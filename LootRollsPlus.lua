@@ -2305,6 +2305,20 @@ end
 
 do
     local jobs, seen, timer = {}, setmetatable({}, { __mode = "k" }), nil
+    local function IsStillEligible(job)
+        local entry, name = job.entry, job.name
+        if entry.done and entry.winner == name then return true end
+        if job.phase == "need" then
+            for _, roll in ipairs(entry.rolls) do
+                if roll.name == name and roll.type == "need" then return true end
+            end
+        end
+        return false
+    end
+    local function ForgetJob(job)
+        local current = seen[job.entry] and seen[job.entry][job.name]
+        if current and current[job.phase] == job.token then current[job.phase] = nil end
+    end
     local function Schedule()
         if timer or #jobs == 0 then return end
         local token = {}
@@ -2316,8 +2330,9 @@ do
             local entry, name, class = job.entry, job.name, job.class
             local unique, currentClass = ComparisonParticipant(entry, name)
             local saved = SavedInspection(entry, name, class, job.guid)
-            if worldReady and not entry.closed and GetTime() < job.expires and HasRoll(entry) and unique and currentClass == class
-                and (job.phase ~= "winner" or (entry.done and entry.winner == name))
+            if not IsStillEligible(job) then
+                ForgetJob(job)
+            elseif worldReady and not entry.closed and GetTime() < job.expires and HasRoll(entry) and unique and currentClass == class
                 and capture:GetParticipantGUID(entry, name) == job.guid and not CompleteDropInspection(saved) then
                 local hasSlot, pending = ns.HasInspectSlot(entry.link)
                 if pending then
@@ -2336,6 +2351,11 @@ do
                         end
                     end
                     local status = inspector:Request(entry.link, name, class, function(result, snapshot, guid)
+                        -- A later loot-history update can correct a vote or replace the winner.
+                        if not IsStillEligible(job) then
+                            ForgetJob(job)
+                            return
+                        end
                         local matches = snapshot and SaveInspection(entry, name, class, job.guid, snapshot, guid, true)
                         if matches and detailEntry == entry then DrawComparison() end
                         if result == "unavailable" or result == "timeout" or result == "noData"

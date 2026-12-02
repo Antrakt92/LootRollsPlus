@@ -2250,6 +2250,58 @@ do
     end
 end
 do
+    local oldCombat = InCombatLockdown
+    function InCombatLockdown() return false end
+    for index, scenario in ipairs({"queuedNeed", "pendingNeed", "pendingWinner", "needWins"}) do
+        LootRollsPlusCharDB.days = {}
+        C_LootHistory.GetSortedDropsForEncounter = function() return {} end
+        function GetNumGroupMembers() return 2 end
+        loadAddon(true)
+        local key = 70500 + index
+        wallTime, historyTime = wallTime + 1, historyTime + 1
+        local mage = {playerName = "Other Mage", playerClass = "MAGE", playerGUID = "Player-Mage",
+            state = scenario == "pendingWinner" and 3 or 0}
+        local self = {playerName = "Self", playerClass = "PALADIN", playerGUID = "Player-Test", state = 3}
+        local drop = {lootListKey = key, itemHyperlink = cloth, startTime = historyTime, rollInfos = {mage, self},
+            winner = scenario == "pendingWinner" and mage or nil}
+        drops[key] = drop
+        inspectedUnit = nil
+        fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+        local entry = nextVisibleRow(LootRollsPlusFrame).entry
+        if scenario ~= "queuedNeed" then
+            timerNow = timerNow + 0.5
+            flushTimers()
+            assert(inspectedUnit == "party1", "the original roll qualifies for inspection")
+        end
+        if scenario == "pendingWinner" then
+            drop.winner = self
+        elseif scenario == "needWins" then
+            drop.winner = mage
+        else
+            mage.state = 3
+        end
+        fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+        if scenario == "queuedNeed" then
+            timerNow = timerNow + 0.5
+            flushTimers()
+            assert(not inspectedUnit, "a corrected Greed vote must not trigger the queued Need inspection")
+            mage.state = 0
+            fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+            timerNow = timerNow + 0.5
+            flushTimers()
+            assert(inspectedUnit == "party1", "a subsequently confirmed Need vote gets a fresh inspection")
+        end
+        fire("INSPECT_READY", "Player-Mage")
+        local snapshot = entry.inspections and entry.inspections["Other Mage"]
+        if scenario == "needWins" or scenario == "queuedNeed" then
+            assert(snapshot and snapshot.links[1] == memberItem, "the current Need voter or winner keeps their snapshot")
+        else
+            assert(not snapshot, "a corrected result must not save an ineligible inspection")
+        end
+    end
+    InCombatLockdown = oldCombat
+end
+do
     LootRollsPlusCharDB.days = {}
     C_LootHistory.GetSortedDropsForEncounter = function() return {} end
     function GetNumGroupMembers() return 2 end
