@@ -2936,4 +2936,75 @@ do
     assert(nextVisibleRow(items.scrollChild).entry.link == shield, "a redraw of the same date must preserve a valid click")
 end
 
+do
+    local originalItem, originalInstant = Item, C_Item.GetItemInfoInstant
+    for _, surface in ipairs({"main", "history", "live"}) do
+        local callbacks, requests = {}, {}
+        local cold = "|Hitem:500321|h[Cold shield]|h"
+        local unrelated = "|Hitem:500322|h[Old shield]|h"
+        local current = savedResult(cold, 0, "Mage", "MAGE", "need")
+        local old = savedResult(unrelated, -86400, "Mage", "MAGE", "need")
+        local loaded, dataReads = {}, 0
+        Item = {CreateFromItemLink = function(_, link)
+            return {ContinueOnItemLoad = function(_, callback)
+                requests[link] = (requests[link] or 0) + 1
+                callbacks[link] = callback
+            end}
+        end}
+        C_Item.GetItemInfoInstant = function(link)
+            if link == cold or link == unrelated then
+                dataReads = dataReads + 1
+                if loaded[link] then return tonumber(link:match("item:(%d+)")), "Armor", "Shield", "INVTYPE_SHIELD", 84, 4, 6 end
+                return
+            end
+            return originalInstant(link)
+        end
+        LootRollsPlusCharDB.days = surface == "live" and {} or {
+            [date("%Y-%m-%d", current.t)] = {current},
+            [date("%Y-%m-%d", old.t)] = {old},
+        }
+        C_LootHistory.GetSortedDropsForEncounter = function() return {} end
+        loadAddon(true)
+        local host = LootRollsPlusFrame
+        if surface == "history" then
+            local _, dates, history = openHistory()
+            selectDate(dates, date("%Y-%m-%d", current.t))
+            host = history.scrollChild
+        end
+        local visible
+        if surface == "live" then
+            local prompt = CreateFrame("Frame", nil, UIParent)
+            prompt.mockLeft, prompt.mockRight, prompt.mockBottom, prompt.mockTop = 400, 650, 240, 320
+            latestNS.LiveSource:Publish({{id = 500321, anchor = prompt, link = cold, rolls = {{
+                name = "Mage", class = "MAGE", state = "need",
+            }}}})
+            visible = assert(latestNS.LiveView:FindCard(500321, cold))
+            assert(visible:IsVisible() and not visible.entry.canInspect)
+        else
+            visible = nextVisibleRow(host)
+            assert(visible.entry == current and not visible.alert:IsVisible())
+        end
+        local finish = assert(callbacks[cold])
+        timerNow = timerNow + 16
+        flushTimers()
+        assert(requests[cold] == 1, "the warning waits for the outstanding item load")
+        if surface == "history" then
+            loaded[unrelated] = true
+            local before = dataReads
+            assert(callbacks[unrelated])()
+            flushTimers()
+            assert(dataReads == before, "an old completion must not refresh another day's history")
+        end
+        loaded[cold] = true
+        finish()
+        flushTimers()
+        if surface == "live" then
+            assert(visible.entry.canInspect, "late item metadata must enable inspecting a live card")
+        else
+            assert(visible.alert:IsVisible(), "late item metadata must refresh the visible " .. surface .. " warning")
+        end
+    end
+    Item, C_Item.GetItemInfoInstant = originalItem, originalInstant
+end
+
 print("Addon TOC, event, and UI integration tests passed")

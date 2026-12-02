@@ -221,7 +221,8 @@ local function RequestItemData(link)
             pendingItems.count = pendingItems.count + 1
             local ok = pcall(item.ContinueOnItemLoad, item, function()
                 local current = pendingItems[link] == request
-                if current or (comparisonNeedsItem and comparisonNeedsItem(link, request)) then
+                local lateVisible = not current and not request.loaded and worldReady and pendingItems.isShown(link)
+                if current or lateVisible or (comparisonNeedsItem and comparisonNeedsItem(link, request)) then
                     if current and not request.loaded then pendingItems.active = pendingItems.active - 1 end
                     request.loaded = true
                     -- Deduplicate until the existing timeout even when instant metadata remains incomplete.
@@ -762,6 +763,22 @@ scroll:SetScrollChild(content)
 
 local selectedDay
 local dayButtons, histRows, visitHeaders = {}, {}, {}
+do
+    local function rowsShowItem(rows, link)
+        for _, row in ipairs(rows) do
+            if row.entry and row.entry.link == link and row:IsVisible() then return true end
+        end
+    end
+    pendingItems.isShown = function(link)
+        if rowsShowItem(mainRows, link) or rowsShowItem(histRows, link) then return true end
+        for _, roll in ipairs(ns.LiveSource:GetRolls()) do
+            if roll.link == link then
+                local card = ns.LiveView:FindCard(roll.id, link)
+                if card and card:IsVisible() then return true end
+            end
+        end
+    end
+end
 local historyEmpty = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 historyEmpty:SetPoint("TOPLEFT", 3, -3)
 historyEmpty:SetText(L.noRolls)
