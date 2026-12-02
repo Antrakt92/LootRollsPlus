@@ -173,7 +173,8 @@ local function readHistory(api, interests, bindings, updates, previous, retries,
         local popupStart = interests[identity]
         if not popupStart then return end
         if not start then return false end
-        if math.abs(start - popupStart) > START_TOLERANCE then return end
+        if math.abs(start - popupStart) > START_TOLERANCE
+            and not (binding and start == binding.historyStart and identity == binding.identity) then return end
         local winner = clean(raw.winner, "table")
         local rollInfos = clean(raw.rollInfos, "table")
         local allPassed = clean(raw.allPassed, "boolean") == true
@@ -405,6 +406,9 @@ local function geometryChanged(observation, anchor)
     local changed = observation.left ~= left or observation.right ~= right
         or observation.top ~= top or observation.bottom ~= bottom or observation.scale ~= scale
     observation.left, observation.right, observation.top, observation.bottom, observation.scale = left, right, top, bottom, scale
+    if changed and left and right and left < right and bottom and top and bottom < top and scale and scale > 0 then
+        observation.lastPromptBounds = {left = left, right = right, bottom = bottom, top = top, scale = scale}
+    end
     return changed
 end
 
@@ -419,6 +423,7 @@ function Source:GetRolls()
 end
 
 function Source:HasActiveRolls()
+    if next(self:GetRolls()) then return true end
     local rollIDs = clean(read(_G.GetActiveLootRollIDs), "table")
     if rollIDs and next(rollIDs) then return true end
     local container = clean(_G.GroupLootContainer, "table")
@@ -608,16 +613,14 @@ function Source:Refresh(scanHistory)
     local retained = {}
     for id, observation in pairs(self.observations) do
         if not anchored[id] and not self.cancelled[id] and not observation.linkUnconfirmed
-            and observation.link and keepAfterChoice(observation, now) and observation.left and observation.right
-            and observation.bottom and observation.top and observation.scale and observation.scale > 0 then
+            and observation.link and keepAfterChoice(observation, now) and observation.lastPromptBounds then
             retained[#retained + 1] = id
         end
     end
     table.sort(retained)
     for _, id in ipairs(retained) do
         local observation = self.observations[id]
-        observation.detached = observation.detached or {left = observation.left, right = observation.right,
-            bottom = observation.bottom, top = observation.top, scale = observation.scale}
+        observation.detached = observation.lastPromptBounds
         active[#active + 1] = {id = id, detached = observation.detached, observation = observation}
         local start = confirmedStart(observation)
         if start then interests[observation.identity] = start end
@@ -712,7 +715,13 @@ function Source:Refresh(scanHistory)
             end
             observation.rendered, observation.renderedFrom = row, candidate
         end
-        if item.detached and candidate and candidate.finished then
+        local choices = self.history[observation.identity]
+        local bound = item.detached and observation.historyKey and choices and choices[observation.historyKey]
+        -- A proven terminal result can close its card even while overlap prevents showing the votes.
+        if bound and bound.finished and bound.start == observation.historyStart then
+            local evidence = popupEvidence(item.id, observation)
+            evidence.finished = true
+            retirePopup(self.retired, evidence, now)
             self.observations[item.id], self.cancelled[item.id] = nil, true
         else
             snapshot[#snapshot + 1] = row
@@ -804,12 +813,26 @@ function Source:OnEvent(event, first, second, replay)
             local link = clean(read(_G.GetLootRollItemLink, id), "string")
             local identity = itemLink(link)
             local historyTime = number(read(api.GetLootHistoryTime))
-            local observation = self.observations[id] or {}
-            if observation.detached then
-                retirePopup(self.retired, popupEvidence(id, observation), number(read(_G.GetTime)), true)
-                observation = {}
-            end
             local now = number(read(_G.GetTime))
+            local observation = self.observations[id] or {}
+            local start = confirmedStart(observation)
+            local timing
+            if observation.detached or start then
+                timing = {}
+                updateObservationStart(timing, id, historyTime, second)
+            end
+            if observation.detached then
+                -- A repeated START can refer to the same roll after its buttons disappear.
+                -- The remaining countdown reports milliseconds, so allow that rounding only.
+                if identity and identity == observation.identity and start and timing.start
+                    and math.abs(timing.start - start) <= 0.001 and now and keepAfterChoice(observation, now) then
+                    self:Wake(true)
+                    return
+                end
+                preserveUnresolvedOverlap(self.observations, observation)
+                retirePopup(self.retired, popupEvidence(id, observation), now, true)
+                observation = timing
+            end
             local observedAt = replay and replay.at
             if observedAt == nil then observedAt = now end
             local retirements = replay and replay.retirements or self.retired
@@ -822,8 +845,6 @@ function Source:OnEvent(event, first, second, replay)
                 -- A bound history record still proves the earlier item while its link is being rechecked.
                 observation = carryPreviousPopup(id, observation, {}, observation.historyKey or not observation.recheckLinkUntil)
             elseif confirmedStart(observation) then
-                local timing = {}
-                updateObservationStart(timing, id, historyTime, second)
                 observation.recheckStart = previousIdentity and not timing.start or nil
                 -- A clean countdown can prove ID reuse before a cancel reaches us.
                 if timing.start and timing.start - observation.start > START_TOLERANCE then
@@ -920,6 +941,7 @@ function Source:OnEvent(event, first, second, replay)
         local previous, cancelled = self.observations, self.cancelled
         local retired, now = self.retired, number(read(_G.GetTime))
         self:Reset()
+        for id in pairs(cancelled) do cancelled[id] = true end
         for id, observation in pairs(previous) do
             cancelled[id] = true
             retirePopup(retired, popupEvidence(id, observation), now, true)

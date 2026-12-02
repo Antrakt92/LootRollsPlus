@@ -186,8 +186,13 @@ local waiting = player("Waiting", "DRUID", 4)
 for _, options in ipairs({
     {hook = "RollOnLoot", cancel = "before", finish = "winner"},
     {hook = "RollOnLoot", cancel = "after", finish = "allPassed"},
-    {hook = "RollOnLoot", finish = "expiry", hideOwnChoice = true},
+    {hook = "RollOnLoot", finish = "expiry", hideOwnChoice = true, losesGeometry = true},
     {hook = "ConfirmLootRoll", cancel = "before", finish = "cancel"},
+    {hook = "RollOnLoot", finish = "overlap"},
+    {hook = "RollOnLoot", cancel = "global"},
+    {hook = "RollOnLoot", finish = "duplicateStart"},
+    {hook = "RollOnLoot", cancel = "before", finish = "duplicateStart", fastDuplicate = true},
+    {hook = "RollOnLoot", finish = "recycledStart"},
 }) do
     reset()
     local id = 6010
@@ -201,32 +206,85 @@ for _, options in ipairs({
     drops[77] = {current}
     local liveSource = newSource()
     local generation = expect(liveSource, id).generation
-    if options.cancel == "before" then emit("CANCEL_LOOT_ROLL", id) end
+    if options.losesGeometry then
+        function prompt:GetLeft() return nil end
+        advance()
+    end
+    if options.cancel == "before" or options.cancel == "global" then emit("CANCEL_LOOT_ROLL", id) end
+    prompt:Hide()
+    GroupLootContainer.rollFrames[1] = nil
+    if options.finish ~= "duplicateStart" then rolls[id] = nil end
+    if options.cancel == "global" then emit("CANCEL_ALL_LOOT_ROLLS") end
     assert(choiceHooks[options.hook], "observe Need without changing Blizzard's roll button")
     choiceHooks[options.hook](id, 1)
-    prompt:Hide()
-    GroupLootContainer.rollFrames[1], rolls[id] = nil, nil
     if options.cancel == "after" then emit("CANCEL_LOOT_ROLL", id) end
     advance()
-    local retained = expect(liveSource, id)
-    assert(retained.detached and retained.generation == generation and retained.anchor == nil)
-    local own = player("Me", "WARRIOR", 0, 72, true)
-    current.rollInfos = options.hideOwnChoice and {need} or {own, need}
-    emit("LOOT_HISTORY_UPDATE_DROP", 77, 6011)
-    advance()
-    advance(3)
-    local votes = expect(liveSource, id).rolls
-    assert(votes[#votes].name == "Mage", "other choices still update after Need")
-    if options.finish == "expiry" then
-        advance(57)
-    elseif options.finish == "cancel" then
-        emit("CANCEL_LOOT_ROLL", id)
+    if options.cancel == "global" then
+        assert(not lookup(liveSource, id), "a post-hook must not undo global cancellation")
     else
-        if options.finish == "winner" then current.winner = own else current.allPassed = true end
+        local retained = expect(liveSource, id)
+        assert(retained.detached and retained.generation == generation and retained.anchor == nil)
+        assert(liveSource:HasActiveRolls(), "a retained card must block starting the demo")
+        assert(retained.detached.left == 300 and retained.detached.right == 510,
+            "detachment uses the last complete native rectangle")
+        local own = player("Me", "WARRIOR", 0, 72, true)
+        current.rollInfos = options.hideOwnChoice and {need} or {own, need}
         emit("LOOT_HISTORY_UPDATE_DROP", 77, 6011)
+        advance()
+        if not options.fastDuplicate then advance(3) end
+        local votes = expect(liveSource, id).rolls
+        assert(votes[#votes].name == "Mage", "other choices still update after Need")
+        if options.finish == "expiry" then
+            advance(57)
+        elseif options.finish == "cancel" then
+            emit("CANCEL_LOOT_ROLL", id)
+        elseif options.finish == "duplicateStart" then
+            emit("START_LOOT_ROLL", id, 60000)
+            advance()
+            local repeated = expect(liveSource, id)
+            assert(repeated.detached and repeated.generation == generation
+                and repeated.rolls[2] and repeated.rolls[2].name == "Mage",
+                "a duplicate START with the same item and countdown must preserve the detached card")
+            current.winner = own
+            emit("LOOT_HISTORY_UPDATE_DROP", 77, 6011)
+        elseif options.finish == "recycledStart" then
+            local replacement = popup(id, 1, link, current.startTime + 1)
+            emit("START_LOOT_ROLL", id, 60000)
+            advance()
+            local nextRoll = expect(liveSource, id)
+            assert(not nextRoll.detached and nextRoll.anchor == replacement and nextRoll.generation ~= generation
+                and #nextRoll.rolls == 0, "a new countdown must replace the detached card without its votes")
+            emit("CANCEL_LOOT_ROLL", id)
+        elseif options.finish == "overlap" then
+            local otherID = 6013
+            popup(otherID, 1, link)
+            emit("START_LOOT_ROLL", otherID, 60000)
+            local other = drop(6012, clock, link, {waiting})
+            drops[77] = {current, other}
+            emit("LOOT_HISTORY_UPDATE_DROP", 77, 6012)
+            advance()
+            assert(expect(liveSource, id).ambiguous and expect(liveSource, otherID).ambiguous)
+            other.winner = need
+            emit("LOOT_HISTORY_UPDATE_DROP", 77, 6012)
+            advance()
+            assert(expect(liveSource, id).detached, "a sibling result must not close a different retained roll")
+            current.winner = own
+            local boundStart = current.startTime
+            current.startTime = boundStart + 0.25
+            emit("LOOT_HISTORY_UPDATE_DROP", 77, 6011)
+            advance()
+            assert(expect(liveSource, id).detached, "a reused history key must also match the bound start")
+            current.startTime = boundStart
+            emit("LOOT_HISTORY_UPDATE_DROP", 77, 6011)
+            advance()
+            assert(expect(liveSource, otherID).anchor, "a retained roll's result must not close a sibling prompt")
+        else
+            if options.finish == "winner" then current.winner = own else current.allPassed = true end
+            emit("LOOT_HISTORY_UPDATE_DROP", 77, 6011)
+        end
+        advance()
+        assert(not lookup(liveSource, id), "a retained card closes on " .. options.finish)
     end
-    advance()
-    assert(not lookup(liveSource, id), "a retained card closes on " .. options.finish)
 end
 
 -- Start a real roll with no history yet; the event can beat Blizzard creating its popup.
