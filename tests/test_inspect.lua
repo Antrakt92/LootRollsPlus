@@ -250,6 +250,30 @@ assert(inspect:Request(drop, "Self", "MAGE", receive, "P") == nil and status == 
 NameUtil, UnitNameUnmodified = standardNameUtil, nil
 
 do
+    local masked = ns.NewInspect()
+    members.party1 = {"Other Mage", "B", "MAGE"}
+    members.party2 = {restricted, "C", "MAGE"}
+    GetNumGroupMembers = function() return 3 end
+    UnitNameUnmodified = function(unit)
+        if unit == "party2" then return restricted end
+        return UnitName(unit)
+    end
+    local before = requests
+    assert(masked:Request(drop, "Other Mage", "MAGE", receive) == "absent" and requests == before,
+        "a hidden name cannot rule out a competing group member")
+    assert(masked:Request(drop, "Other Mage", "MAGE", receive, "B") == "loading",
+        "the expected GUID still disambiguates the visible participant")
+    masked:Ready("B")
+    assert(status == "ready" and resultGUID == "B")
+    members.party2[3] = "WARRIOR"
+    local classMatch = ns.NewInspect()
+    assert(classMatch:Request(drop, "Other Mage", "MAGE", receive) == "loading",
+        "a known different class rules out the member whose name is hidden")
+    classMatch:Ready("B")
+    UnitNameUnmodified = nil
+end
+
+do
     local moved = ns.NewInspect()
     members.party1 = {"Other Mage", "B", "MAGE"}
     members.party2 = {"Second Mage", "C", "MAGE"}
