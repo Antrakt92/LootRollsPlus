@@ -1201,6 +1201,122 @@ for _, event in ipairs({"LOOT_HISTORY_UPDATE_DROP", "LOOT_HISTORY_UPDATE_ENCOUNT
         "an unreadable roll list must retry " .. event)
 end
 
+for _, event in ipairs({"LOOT_HISTORY_UPDATE_DROP", "LOOT_HISTORY_UPDATE_ENCOUNTER"}) do
+    for _, masked in ipairs({secret, roll(secret, "PALADIN", 0), roll("Somebody", "PALADIN", secret)}) do
+        setDrops()
+        engine = new()
+        engine:Start()
+        local partial = drop(266, clock, {terminalVote, masked}, terminalVote)
+        setDrops(partial)
+        engine:HandleEvent(event, 7, 266)
+        assert(#row == 1 and row[1].winnerValue == 87 and #row[1].rolls == 1,
+            "a partial participant list must still capture its readable result")
+        advance(0.5)
+        assert(#row[1].rolls == 1)
+        partial.rollInfos[2] = roll("Somebody", "PALADIN", 0, 76)
+        advance(0.5)
+        assert(#row == 1 and #row[1].rolls == 2 and row[1].rolls[2].value == 76,
+            "a masked participant must recover without a new event after " .. event)
+    end
+end
+
+for _, maskedField in ipairs({"winner", "winnerName", "allPassed"}) do
+    setDrops()
+    engine = new()
+    engine:Start()
+    local partial = drop(267, clock, {terminalVote})
+    if maskedField == "winner" then
+        partial.winner = secret
+    elseif maskedField == "winnerName" then
+        partial.winner = {playerName = secret, state = 3, roll = 87}
+    else
+        partial.allPassed = secret
+    end
+    setDrops(partial)
+    emitDrop(engine, 267)
+    assert(#row == 1 and not row[1].winner and not row[1].allpassed)
+    if maskedField == "allPassed" then
+        partial.allPassed = true
+    else
+        partial.winner = terminalVote
+    end
+    advance(0.5)
+    assert(row[1].done and (row[1].winnerValue == 87 or row[1].allpassed),
+        "readable participants must not suppress a retry for an unreadable " .. maskedField)
+end
+
+for _, maskedField in ipairs({"state", "roll"}) do
+    setDrops()
+    engine = new()
+    engine:Start()
+    local winner = roll("Winner without roster row", "MAGE", 0, 91)
+    local fullValue = winner[maskedField]
+    winner[maskedField] = secret
+    setDrops(drop(32606, clock, {terminalVote}, winner))
+    emitDrop(engine, 32606)
+    local result = maskedField == "state" and "winnerType" or "winnerValue"
+    local expected = maskedField == "state" and "need" or fullValue
+    assert(row[1].done and row[1].winner == winner.playerName and not row[1][result])
+    winner[maskedField] = fullValue
+    advance(0.5)
+    assert(row[1][result] == expected, "the winning " .. maskedField .. " must recover on a bounded retry")
+end
+
+do
+    setDrops()
+    engine = new()
+    engine:Start()
+    local winner = roll("Somebody", "PALADIN", secret, secret)
+    local readable = roll(winner.playerName, winner.playerClass, 0, 94)
+    winner.playerGUID, readable.playerGUID = "Player-Member", "Player-Member"
+    local getDrop = C_LootHistory.GetSortedInfoForDrop
+    local reads = 0
+    C_LootHistory.GetSortedInfoForDrop = function(...)
+        reads = reads + 1
+        return getDrop(...)
+    end
+    setDrops(drop(32607, clock, {readable}, winner))
+    emitDrop(engine, 32607)
+    assert(row[1].winnerType == "need" and row[1].winnerValue == 94)
+    local before = reads
+    advance(0.5)
+    assert(reads == before, "proven participant details need no retry of masked winner fields")
+    C_LootHistory.GetSortedInfoForDrop = getDrop
+end
+
+setDrops()
+engine = new()
+engine:Start()
+local previousWinner = roll("Priest", "PRIEST", 3, 87)
+previousWinner.playerGUID = "Player-Priest"
+local previousVoter = roll("Somebody", "PALADIN", 3, 76)
+previousVoter.playerGUID = "Player-Member"
+local rememberedRoster = drop(268, clock, {previousWinner, previousVoter}, previousWinner)
+setDrops(rememberedRoster)
+emitDrop(engine, 268)
+assert(#row == 1 and #row[1].rolls == 2 and row[1].rolls[1].isWinner)
+local replacementWinner = roll("Somebody", "PALADIN", 0, 94)
+replacementWinner.playerGUID = "Player-Member"
+rememberedRoster.rollInfos, rememberedRoster.winner = {secret, replacementWinner}, replacementWinner
+emitDrop(engine, 268)
+local newVoter = roll("Newcomer", "WARRIOR", 3, 54)
+rememberedRoster.rollInfos = {secret, replacementWinner, newVoter}
+emitDrop(engine, 268)
+for _ = 1, 5 do advance(0.5) end
+assert(#row[1].rolls == 2 and row[1].rolls[1].value == 87 and row[1].rolls[2].value == 76,
+    "an incomplete refresh must not replace the previously read roster with a subset")
+assert(row[1].winner == "Somebody" and not row[1].rolls[1].isWinner,
+    "a confirmed replacement winner must invalidate the old roster's winner marker")
+assert(engine:GetParticipantGUID(row[1], "Somebody") == false, "retaining the archived roster must not retain bindings")
+rememberedRoster.rollInfos = {previousWinner, replacementWinner}
+emitDrop(engine, 268)
+assert(#row[1].rolls == 2 and row[1].rolls[2].value == 94 and row[1].rolls[2].isWinner)
+assert(engine:GetParticipantGUID(row[1], "Somebody") == "Player-Member")
+rememberedRoster.rollInfos = {replacementWinner}
+emitDrop(engine, 268)
+assert(#row[1].rolls == 1 and row[1].rolls[1].isWinner,
+    "a fully readable roster may authoritatively remove a former participant")
+
 setDrops()
 engine = new()
 engine:Start()

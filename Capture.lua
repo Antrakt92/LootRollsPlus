@@ -103,6 +103,7 @@ local function readRolls(rawRolls, stateTypes, previous, resolveLevels, playersB
         if guid then uniqueGUIDs[guid] = uniqueGUIDs[guid] == nil end
     end
     local rolls = {}
+    local complete = true
     for _, raw in ipairs(rawRolls) do
         local roll, state = readRoll(raw, stateTypes)
         if roll and roll.name then
@@ -141,12 +142,14 @@ local function readRolls(rawRolls, stateTypes, previous, resolveLevels, playersB
                 playersByGUID[guid] = { class = roll.class, level = roll.level, state = state, value = roll.value }
             end
             rolls[#rolls + 1] = roll
+        else
+            complete = false
         end
     end
     for guid, unique in pairs(uniqueGUIDs) do
         if not unique then playersByGUID[guid] = nil end
     end
-    return rolls
+    return rolls, complete
 end
 
 local function sameRolls(a, b)
@@ -157,6 +160,18 @@ local function sameRolls(a, b)
             or lhs.value ~= rhs.value or lhs.isWinner ~= rhs.isWinner or lhs.level ~= rhs.level then
             return false
         end
+    end
+    return true
+end
+
+local function coversRoster(newRolls, previous)
+    if #newRolls < #previous then return false end
+    local names = {}
+    for _, roll in ipairs(newRolls) do names[roll.name] = (names[roll.name] or 0) + 1 end
+    for _, roll in ipairs(previous) do
+        local count = names[roll.name]
+        if not count or count == 0 then return false end
+        names[roll.name] = count - 1
     end
     return true
 end
@@ -992,15 +1007,6 @@ function ns.NewCapture(callbacks)
         end
         if slot.ignored then return true end
         local rollInfos = clean(raw.rollInfos, "table")
-        if retries then
-            if rollInfos or (slot ~= originalSlot and retries[lootListKey] ~= retry) then
-                retries[lootListKey] = nil
-            end
-            -- An individual update supersedes only this row of an older encounter read.
-            if not encounterDrops and retries[encounterRetry] then
-                retries[encounterRetry].confirmed[lootListKey] = startTime
-            end
-        end
         local previous = slot.entry
         local isNew = previous == nil
         local wasDone = previous and previous.done
@@ -1055,9 +1061,11 @@ function ns.NewCapture(callbacks)
             entry.startTime = slot.startTime
             changed = true
         end
-        local rolls = readRolls(rollInfos, states, entry.rolls,
+        local rolls, complete = readRolls(rollInfos, states, entry.rolls,
             not entry.done and not entry.closed and not baseline, slot.playersByGUID, presentationWinner)
-        if rolls and not sameRolls(entry.rolls, rolls) then
+        -- Preserve the last roster as a unit when a masked refresh would discard known votes.
+        local useCurrentRolls = rolls and (complete or coversRoster(rolls, entry.rolls))
+        if useCurrentRolls and not sameRolls(entry.rolls, rolls) then
             entry.rolls = rolls
             changed = true
         end
@@ -1067,6 +1075,7 @@ function ns.NewCapture(callbacks)
         if winnerInfo or winningRoll then
             local winnerType = winner and winner.type
             local scoreMissing = missingRollValue(winnerInfo)
+            local scoreRestricted = winnerInfo and isSecret(winnerInfo.roll)
             if not restrictedWinner and not winnerGUID and winningRoll then
                 winnerGUID = nonempty(winningRoll.playerGUID)
                 restrictedWinner = isSecret(winningRoll.playerGUID)
@@ -1080,6 +1089,7 @@ function ns.NewCapture(callbacks)
                     winnerState = winnerState or fallbackState
                     winnerValue = winnerValue or rollValue(winningRoll.roll)
                     scoreMissing = scoreMissing and missingRollValue(winningRoll)
+                    scoreRestricted = scoreRestricted or isSecret(winningRoll.roll)
                 end
             end
             local known = winnerGUID and slot.playersByGUID[winnerGUID]
@@ -1088,6 +1098,8 @@ function ns.NewCapture(callbacks)
                 and scoreMissing then
                 winnerValue = known.value
             end
+            if (not winnerState and winnerInfo and isSecret(winnerInfo.state))
+                or (not winnerValue and scoreMissing and scoreRestricted) then complete = false end
             if winnerGUID and not winnerClass then
                 winnerClass = known and known.class
                 if not winnerClass and not baseline then winnerClass = groupMember(winnerName, winnerGUID) end
@@ -1098,6 +1110,9 @@ function ns.NewCapture(callbacks)
             local changedIdentity = winnerGUID and priorWinnerGUID and not sameIdentity
             if winnerGUID then slot.winnerGUID = winnerGUID end
             if changedIdentity or (winnerName and winnerName ~= entry.winner) then
+                if not useCurrentRolls then
+                    for _, confirmedRoll in ipairs(entry.rolls) do confirmedRoll.isWinner = nil end
+                end
                 slot.winnerState = winnerType and winnerState or nil
                 entry.winner = winnerName
                 entry.winnerClass = winnerClass
@@ -1129,6 +1144,18 @@ function ns.NewCapture(callbacks)
             entry.done, entry.allpassed, entry.closed = true, true, nil
             changed = true
         end
+        if (not winnerName and (winnerInfo or isSecret(raw.winner))) or (not entry.done and isSecret(raw.allPassed)) then
+            complete = false
+        end
+        if retries then
+            if complete or (slot ~= originalSlot and retries[lootListKey] ~= retry) then
+                retries[lootListKey] = nil
+            end
+            -- An individual update supersedes only this row of an older encounter read.
+            if not encounterDrops and retries[encounterRetry] then
+                retries[encounterRetry].confirmed[lootListKey] = startTime
+            end
+        end
 
         -- Store current player identities on the capture engine, outside SavedVariables.
         local bindings = false
@@ -1153,7 +1180,7 @@ function ns.NewCapture(callbacks)
             rememberNativeCompletion(slot, observedAt)
         end
         if changed or bindingsChanged then callbacks.onDrop(entry, isNew, baseline) end
-        return rollInfos ~= nil
+        return complete
     end
 
     local function readDropMetadata(drop)
