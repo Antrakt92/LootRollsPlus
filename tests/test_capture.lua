@@ -484,6 +484,35 @@ assert(fullNames.rolls[3].name == "Myself Ember" and fullNames.winner == "Myself
     and fullNames.winnerType == "need" and fullNames.winnerClass == "WARRIOR",
     "self and named announcements should use the same canonical identity")
 
+do
+    local other = roster.party2
+    roster.party2 = {secret, secret, "PRIEST", 30, "Player-Other"}
+    setDrops()
+    engine = new()
+    engine:Start()
+    start(4100)
+    chat("|HlootHistory:1|h[Loot]|h: Somebody Ashwood need " .. link)
+    chat("You need " .. link)
+    assert(row[1].rolls[1].name == "Somebody Ashwood" and not row[1].rolls[1].class and not row[1].rolls[1].level,
+        "a hidden roster member prevents name-only chat enrichment")
+    assert(row[1].rolls[2].name == "Myself Ember" and row[1].rolls[2].class == "WARRIOR",
+        "a first-person message retains self metadata when another name is hidden")
+
+    local participant = roll("Somebody Ashwood", "PALADIN", 0)
+    setDrops(drop(4101, clock, {participant}))
+    emitDrop(engine, 4101)
+    assert(row[#row].rolls[1].class == "PALADIN" and not row[#row].rolls[1].level,
+        "native class remains authoritative while name-only level is unverified")
+    participant.playerGUID = "Player-Member"
+    emitDrop(engine, 4101)
+    assert(row[#row].rolls[1].level == 51, "an exact GUID identifies its roster member")
+    roster.party2 = other
+    participant.playerGUID = secret
+    emitDrop(engine, 4101)
+    assert(not row[#row].rolls[1].level,
+        "a restricted GUID must not reuse a level or fall back to a visible matching name")
+end
+
 setDrops()
 engine = new()
 engine:Start()

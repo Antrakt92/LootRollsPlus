@@ -109,6 +109,7 @@ local function readRolls(rawRolls, stateTypes, previous, resolveLevels, playersB
         if roll and roll.name then
             roll.isWinner = winningRoll ~= nil and rawequal(raw, winningRoll)
             local guid = nonempty(raw.playerGUID)
+            local guidRestricted = isSecret(raw.playerGUID)
             if guid then
                 local known = uniqueGUIDs[guid] and playersByGUID[guid]
                 if known and (not roll.class or not known.class or known.class == roll.class) then
@@ -119,7 +120,7 @@ local function readRolls(rawRolls, stateTypes, previous, resolveLevels, playersB
                         roll.value = known.value
                     end
                 end
-            else
+            elseif not guidRestricted then
                 local matched
                 for _, old in ipairs(previous) do
                     if old.name == roll.name and old.class == roll.class then
@@ -132,7 +133,7 @@ local function readRolls(rawRolls, stateTypes, previous, resolveLevels, playersB
                 end
                 roll.level = matched and matched.level
             end
-            if not roll.level and resolveLevels then
+            if not roll.level and resolveLevels and not guidRestricted then
                 local class, level = groupMember(roll.name, guid)
                 if class and (class == roll.class or (guid and not roll.class)) then
                     roll.class, roll.level = class, level
@@ -326,6 +327,7 @@ local function unitNames(unit)
     if type(unitName) ~= "function" then return full end
     local ok, first, suffix = pcall(unitName, unit)
     if not ok then return full end
+    local restricted = isSecret(first) or isSecret(suffix)
     first, suffix = playerName(first), playerName(suffix)
     if not full and first then
         local separator = _G.Constants and _G.Constants.CharacterNameSeparatorConsts
@@ -336,7 +338,7 @@ local function unitNames(unit)
             full = first .. "-" .. suffix
         end
     end
-    return full, first
+    return full, first, restricted
 end
 
 ns.GetLootPlayerNames = unitNames
@@ -359,6 +361,7 @@ local function parseChat(rules, message)
                 if not name or name == _G.YOU or name == "you" or name == "You" then
                     local full, first = unitNames("player")
                     name = full or first
+                    result.isSelf = true
                 end
                 result.player = playerName(name)
                 result.value = rollValue(tonumber(result.value))
@@ -372,7 +375,7 @@ groupMember = function(name, guid)
     if not name and not guid then return end
     local size = id(read(_G.GetNumGroupMembers)) or 0
     local raid = clean(read(_G.IsInRaid), "boolean") == true
-    local seenUnit, seenName
+    local seenUnit, seenName, unknownName
     local function consider(unit)
         if guid then
             if nonempty(read(_G.UnitGUID, unit)) == guid then
@@ -381,7 +384,11 @@ groupMember = function(name, guid)
             end
             return
         end
-        local fullName, short = unitNames(unit)
+        local fullName, short, restricted = unitNames(unit)
+        if not fullName and not short and (restricted or nonempty(read(_G.UnitGUID, unit))
+            or clean(read(_G.UnitExists, unit), "boolean") == true) then
+            unknownName = true
+        end
         if name == short or name == fullName then
             if seenUnit then
                 seenUnit = false
@@ -397,7 +404,7 @@ groupMember = function(name, guid)
             if consider((raid and "raid" or "party") .. index) then break end
         end
     end
-    if seenUnit and type(_G.UnitClass) == "function" then
+    if seenUnit and not unknownName and type(_G.UnitClass) == "function" then
         local ok, _, class = pcall(_G.UnitClass, seenUnit)
         if ok then
             local level = id(read(_G.UnitLevel, seenUnit))
@@ -897,7 +904,8 @@ function ns.NewCapture(callbacks)
         elseif not parsed.player then
             return
         else
-            local class, level, fullName = groupMember(parsed.player)
+            local guid = parsed.isSelf and nonempty(read(_G.UnitGUID, "player"))
+            local class, level, fullName = groupMember(parsed.player, guid)
             parsed.player = fullName or parsed.player
             if repeatsCompletedChat(slots, message, parsed, observedAt) then return end
             local roll = findChatRoll(entry, parsed.player)
