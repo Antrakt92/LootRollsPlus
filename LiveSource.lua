@@ -444,6 +444,11 @@ local function hasBoundResult(api, observation)
     return marked == true
 end
 
+local function awaitingResumeProof(observation, now)
+    return observation.detached and observation.historyKey and observation.resumeUntil
+        and now and now <= observation.resumeUntil
+end
+
 function Source:GetRolls()
     return self.snapshot or {}
 end
@@ -479,7 +484,7 @@ function Source:Refresh(scanHistory)
     local recheckLinks = self.recheckLinks
     self.recheckLinks = nil
     local slots, ids, interests, owners, reportedCancelled = {}, {}, {}, {}, {}
-    local provisionalOverlaps = {}
+    local provisionalOverlaps, resumeOverlaps = {}, {}
     local missingIdentity = false
 
     local function observe(id, anchor, duration)
@@ -492,8 +497,11 @@ function Source:Refresh(scanHistory)
             return
         end
         if ids[id] then return end
+        local observation = self.observations[id]
+        -- Blizzard can still report the old frame while the completed binding is held as proof.
+        if anchor and observation and observation.resumeFinished then return end
         ids[id] = true
-        local observation = self.observations[id] or {}
+        observation = observation or {}
         self.observations[id] = observation
         local recheckUntil = observation.recheckLinkUntil
         if not observation.identity or (recheckUntil and (now <= recheckUntil or recheckLinks)) then
@@ -564,19 +572,25 @@ function Source:Refresh(scanHistory)
             if other then
                 -- A selected roll can finish while the panel is off. Its bound result
                 -- must not be counted as a second active occurrence on resume.
-                if observation.resumed and observation.detached and not anchor
-                    and confirmedStart(other) and not other.linkUnconfirmed and hasBoundResult(api, observation) then
-                    local activeIDs = readActiveRollSet()
-                    if activeIDs and activeIDs[otherID] and not activeIDs[id] then
-                        local prior = popupEvidence(id, observation)
-                        prior.finished = true
-                        retirePopup(self.retired, prior, now)
-                        rememberRetiredBinding(self, otherID, other, prior)
-                        self.observations[id] = nil
-                        return
+                if not anchor and awaitingResumeProof(observation, now) then
+                    if not observation.linkUnconfirmed and confirmedStart(other) and not other.linkUnconfirmed then
+                        observation.resumeFinished = observation.resumeFinished or hasBoundResult(api, observation)
+                        local activeIDs = observation.resumeFinished and readActiveRollSet()
+                        if activeIDs and activeIDs[otherID] and not activeIDs[id] then
+                            local prior = popupEvidence(id, observation)
+                            prior.finished = true
+                            retirePopup(self.retired, prior, now)
+                            rememberRetiredBinding(self, otherID, other, prior)
+                            self.observations[id] = nil
+                            -- Refresh the history lookup for the surviving start even if
+                            -- this item was already visible under the same identity.
+                            other.visible = nil
+                            return
+                        end
                     end
-                end
-                if observation.recheckLinkUntil or other.recheckLinkUntil then
+                    resumeOverlaps[observation] = true
+                    provisionalOverlaps[observation], provisionalOverlaps[other] = true, true
+                elseif observation.recheckLinkUntil or other.recheckLinkUntil then
                     -- An old link can match until the replacement becomes readable.
                     provisionalOverlaps[observation], provisionalOverlaps[other] = true, true
                 else
@@ -677,7 +691,6 @@ function Source:Refresh(scanHistory)
     end
     for _, observation in pairs(self.observations) do
         observation.visible = false
-        observation.resumed = nil
         observation.provisionalOverlap = provisionalOverlaps[observation]
     end
     if identityChanged then
@@ -760,11 +773,16 @@ function Source:Refresh(scanHistory)
         local choices = self.history[observation.identity]
         local bound = item.detached and observation.historyKey and choices and choices[observation.historyKey]
         -- A proven terminal result can close its card even while overlap prevents showing the votes.
-        if bound and bound.finished and bound.start == observation.historyStart then
-            local evidence = popupEvidence(item.id, observation)
-            evidence.finished = true
-            retirePopup(self.retired, evidence, now)
-            self.observations[item.id], self.cancelled[item.id] = nil, true
+        if item.detached and (observation.resumeFinished or bound and bound.finished and bound.start == observation.historyStart) then
+            if resumeOverlaps[observation] then
+                -- Keep only the proof until the active-ID check can succeed.
+                observation.resumeFinished = true
+            else
+                local evidence = popupEvidence(item.id, observation)
+                evidence.finished = true
+                retirePopup(self.retired, evidence, now)
+                self.observations[item.id], self.cancelled[item.id] = nil, true
+            end
         else
             snapshot[#snapshot + 1] = row
         end
@@ -931,7 +949,7 @@ function Source:OnEvent(event, first, second, replay)
                         if prior and prior.finished and active and active[id] and not active[otherID] then
                             retirePopup(self.retired, popupEvidence(otherID, other), now)
                             self.observations[otherID], self.cancelled[otherID] = nil, true
-                        elseif observation.recheckLinkUntil or other.recheckLinkUntil then
+                        elseif observation.recheckLinkUntil or other.recheckLinkUntil or awaitingResumeProof(other, now) then
                             observation.provisionalOverlap, other.provisionalOverlap = true, true
                         else
                             rememberAmbiguous(observation, other)
@@ -1125,7 +1143,7 @@ function Source:SetEnabled(enabled)
                 if type(state) == "table" then
                     if state.retained and (state.restart or (now and keepAfterChoice(state.retained, now))) then
                         self.observations[id] = state.retained
-                        state.retained.resumed = true
+                        state.retained.resumeUntil = now and now + HISTORY_RETRY_WINDOW
                     end
                     if state.restart then self:OnEvent("START_LOOT_ROLL", id, state.duration, state) end
                 end

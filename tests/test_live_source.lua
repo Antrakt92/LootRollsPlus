@@ -205,6 +205,11 @@ for _, options in ipairs({
     {hook = "RollOnLoot", disable = "immediateReuse"},
     {hook = "RollOnLoot", disable = "nextID"},
     {hook = "RollOnLoot", disable = "nextID", markedResult = true},
+    {hook = "RollOnLoot", disable = "nextID", maskedResume = "ids"},
+    {hook = "RollOnLoot", disable = "nextID", maskedResume = "result"},
+    {hook = "RollOnLoot", disable = "nextID", maskedResume = "ids", persistentMask = true},
+    {hook = "RollOnLoot", disable = "nextID", maskedResume = "result", startAfterEnable = true},
+    {hook = "RollOnLoot", disable = "nextID", maskedResume = "ids", lateEvidence = true},
 }) do
     reset()
     local id = 6010
@@ -290,13 +295,38 @@ for _, options in ipairs({
                 emit("START_LOOT_ROLL", id, 60000)
             elseif options.disable == "nextID" then
                 if options.markedResult then own.isWinner = true else current.winner = own end
-                local other = drop(6012, current.startTime + 1, link, {offspec})
+                local other = drop(6012, current.startTime + (options.lateEvidence and 3 or 1), link, {offspec})
                 drops[77] = {current, other}
                 popup(6013, 1, link, other.startTime)
-                emit("START_LOOT_ROLL", 6013, 60000)
+                if not options.startAfterEnable then emit("START_LOOT_ROLL", 6013, 60000) end
+            end
+            local readIDs, readDrop = GetActiveLootRollIDs, C_LootHistory.GetSortedInfoForDrop
+            if options.maskedResume == "ids" then
+                function GetActiveLootRollIDs() return secret end
+            elseif options.maskedResume == "result" then
+                function C_LootHistory.GetSortedInfoForDrop() return secret end
             end
             liveSource:SetEnabled(true)
+            if options.startAfterEnable then emit("START_LOOT_ROLL", 6013, 60000) end
             advance()
+            if options.maskedResume then
+                local masked = expect(liveSource, 6013)
+                assert(masked.ambiguous and #masked.rolls == 0,
+                    "unavailable resume evidence must not expose votes for identical items")
+                assert(not lookup(liveSource, id), "the confirmed old result must remain closed")
+                if options.maskedResume == "ids" and not options.lateEvidence then
+                    popup(id, 2, link, current.startTime)
+                    advance()
+                    assert(not lookup(liveSource, id), "a stale Blizzard popup must not reopen a proven completed roll")
+                    GroupLootContainer.rollFrames[2], rolls[id] = nil, nil
+                end
+                if options.persistentMask then advance(3) end
+                if options.lateEvidence then
+                    for _ = 1, 3 do advance(0.5) end
+                end
+                GetActiveLootRollIDs, C_LootHistory.GetSortedInfoForDrop = readIDs, readDrop
+                advance(options.lateEvidence and 0.15 or 0.65)
+            end
             if options.disable == "reenable" or options.disable == "duplicate" then
                 local resumed = expect(liveSource, id)
                 assert(resumed.detached and resumed.generation == generation and #resumed.rolls == 2,
@@ -310,8 +340,13 @@ for _, options in ipairs({
                 emit("CANCEL_LOOT_ROLL", id)
             elseif options.disable == "nextID" then
                 local nextRoll = expect(liveSource, 6013)
-                assert(not nextRoll.ambiguous and #nextRoll.rolls == 1 and nextRoll.rolls[1].name == "Paladin",
-                    "a finished detached roll must not make a new active ID overlap")
+                if options.persistentMask then
+                    assert(nextRoll.ambiguous and #nextRoll.rolls == 0,
+                        "an unproven overlap remains unresolved after the bounded retry")
+                else
+                    assert(not nextRoll.ambiguous and #nextRoll.rolls == 1 and nextRoll.rolls[1].name == "Paladin",
+                        "a finished detached roll must not make a new active ID overlap")
+                end
             end
         elseif options.finish == "duplicateStart" then
             emit("START_LOOT_ROLL", id, 60000)
