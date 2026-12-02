@@ -298,8 +298,8 @@ local function playerName(raw)
     local name = nonempty(raw)
     if not name then return nil end
     local plain = stripColor(name)
-    local target, label = plain:match("^|Hplayer:([^:|]+)[^|]*|h%[([^|%]]+)%]|h$")
-    name = target or label or plain
+    local target = plain:match("^|Hplayer:([^:|]+)[^|]*|h%[[^|%]]+%]|h$")
+    name = target or plain
     if not name:find("[%c|]") then return name end
 end
 
