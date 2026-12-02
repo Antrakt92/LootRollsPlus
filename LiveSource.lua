@@ -198,7 +198,12 @@ local function readHistory(api, interests, bindings, updates, previous, retries,
             allPassed = allPassed,
             finished = winner ~= nil or allPassed or marked == true,
         }
-        if not rollInfos then return false end
+        if not rollInfos or isSecret(raw.winner) or isSecret(raw.allPassed)
+            or (winner and (isSecret(winner.playerName) or isSecret(winner.state))) then return false end
+        -- A readable list can still contain restricted participant rows.
+        for _, roll in ipairs(rollInfos) do
+            if not clean(roll, "table") or isSecret(roll.playerName) or isSecret(roll.state) then return false end
+        end
     end
 
     local function scan(encounter)
@@ -345,7 +350,7 @@ end
 local function retirePopup(retired, prior, now, cancelled)
     if not (prior and now and (cancelled or prior.finished)) then return end
     pruneRetirements(retired, now)
-    prior.at = now
+    prior.at, prior.retained = now, nil
     addRetirement(retired, prior)
 end
 
@@ -416,6 +421,27 @@ local function keepAfterChoice(observation, now)
     return observation.promptDeadline and now < observation.promptDeadline
         and (observation.detached or observation.confirmedChoice
             or (observation.selectionUntil and now <= observation.selectionUntil))
+end
+
+local function consumeChoiceCancel(observation, now)
+    if observation and now and not observation.promptCancelConsumed and observation.selectionUntil
+        and now <= observation.selectionUntil and keepAfterChoice(observation, now) then
+        observation.promptCancelConsumed = true
+        return true
+    end
+end
+
+local function hasBoundResult(api, observation)
+    if not observation.historyKey then return false end
+    local encounter, lootKey = observation.historyKey:match("^(%d+):(%d+)$")
+    if not encounter or not lootKey then return false end
+    lootKey = tonumber(lootKey)
+    local raw = clean(read(api.GetSortedInfoForDrop, tonumber(encounter), lootKey), "table")
+    if not raw or key(raw.lootListKey) ~= lootKey or number(raw.startTime) ~= observation.historyStart
+        or itemLink(raw.itemHyperlink) ~= observation.identity then return false end
+    if clean(raw.winner, "table") or clean(raw.allPassed, "boolean") == true then return true end
+    local _, marked = ns.FindWinningLootRoll(raw.rollInfos)
+    return marked == true
 end
 
 function Source:GetRolls()
@@ -533,8 +559,23 @@ function Source:Refresh(scanHistory)
         end
         if observation.identity then
             if not observation.linkUnconfirmed then resolveMaskedRetirements(self, id, observation) end
-            local other = owners[observation.identity]
+            local otherID = owners[observation.identity]
+            local other = otherID and self.observations[otherID]
             if other then
+                -- A selected roll can finish while the panel is off. Its bound result
+                -- must not be counted as a second active occurrence on resume.
+                if observation.resumed and observation.detached and not anchor
+                    and confirmedStart(other) and not other.linkUnconfirmed and hasBoundResult(api, observation) then
+                    local activeIDs = readActiveRollSet()
+                    if activeIDs and activeIDs[otherID] and not activeIDs[id] then
+                        local prior = popupEvidence(id, observation)
+                        prior.finished = true
+                        retirePopup(self.retired, prior, now)
+                        rememberRetiredBinding(self, otherID, other, prior)
+                        self.observations[id] = nil
+                        return
+                    end
+                end
                 if observation.recheckLinkUntil or other.recheckLinkUntil then
                     -- An old link can match until the replacement becomes readable.
                     provisionalOverlaps[observation], provisionalOverlaps[other] = true, true
@@ -544,7 +585,7 @@ function Source:Refresh(scanHistory)
             end
             if not other or (other.recheckLinkUntil and not observation.recheckLinkUntil) then
                 -- Prefer a confirmed owner so it can detect another confirmed copy.
-                owners[observation.identity] = observation
+                owners[observation.identity] = id
             end
         else
             missingIdentity = true
@@ -636,6 +677,7 @@ function Source:Refresh(scanHistory)
     end
     for _, observation in pairs(self.observations) do
         observation.visible = false
+        observation.resumed = nil
         observation.provisionalOverlap = provisionalOverlaps[observation]
     end
     if identityChanged then
@@ -778,18 +820,21 @@ function Source:OnEvent(event, first, second, replay)
                     retirements[#retirements + 1] = prior
                 end
             end
-            if cancelled or retirements then
-                self.disabledKnownRolls[id] = {
-                    restart = true, duration = number(second), at = at,
-                    cancelled = cancelled, retirements = retirements or {},
-                }
+            local retained = type(earlier) == "table" and earlier.retained and earlier
+            if cancelled or retirements or retained then
+                local state = retained or {}
+                state.restart, state.duration, state.at = true, number(second), at
+                state.cancelled, state.retirements = cancelled, retirements or {}
+                self.disabledKnownRolls[id] = state
             else
                 self.disabledKnownRolls[id] = true
             end
         elseif event == "CANCEL_LOOT_ROLL" and known and id and known[id] then
             local prior = known[id]
             if type(prior) == "table" and prior.identity then
-                retirePopup(self.retired, prior, number(read(_G.GetTime)), true)
+                local now = number(read(_G.GetTime))
+                if not prior.restart and consumeChoiceCancel(prior.retained, now) then return end
+                retirePopup(self.retired, prior, now, true)
             end
             self.cancelled[id] = true
             known[id] = nil
@@ -814,14 +859,17 @@ function Source:OnEvent(event, first, second, replay)
             local identity = itemLink(link)
             local historyTime = number(read(api.GetLootHistoryTime))
             local now = number(read(_G.GetTime))
+            local observedAt = replay and replay.at
+            if observedAt == nil then observedAt = now end
             local observation = self.observations[id] or {}
             local start = confirmedStart(observation)
+            local retained = observation.detached or (replay and replay.retained == observation)
             local timing
-            if observation.detached or start then
+            if retained or start then
                 timing = {}
                 updateObservationStart(timing, id, historyTime, second)
             end
-            if observation.detached then
+            if retained then
                 -- A repeated START can refer to the same roll after its buttons disappear.
                 -- The remaining countdown reports milliseconds, so allow that rounding only.
                 if identity and identity == observation.identity and start and timing.start
@@ -830,11 +878,11 @@ function Source:OnEvent(event, first, second, replay)
                     return
                 end
                 preserveUnresolvedOverlap(self.observations, observation)
-                retirePopup(self.retired, popupEvidence(id, observation), now, true)
+                local prior = popupEvidence(id, observation)
+                retirePopup(self.retired, prior, observedAt or now, true)
+                if replay and prior then addRetirement(replay.retirements, prior) end
                 observation = timing
             end
-            local observedAt = replay and replay.at
-            if observedAt == nil then observedAt = now end
             local retirements = replay and replay.retirements or self.retired
             local prior = not observation.identity and previousPopup(retirements, id, observedAt)
             local previousIdentity = observation.identity or (prior and prior.identity)
@@ -922,10 +970,7 @@ function Source:OnEvent(event, first, second, replay)
         if id then
             local observation = self.observations[id]
             local now = number(read(_G.GetTime))
-            if observation and now and not observation.promptCancelConsumed and observation.selectionUntil
-                and now <= observation.selectionUntil and keepAfterChoice(observation, now) then
-                observation.promptCancelConsumed = true
-            else
+            if not consumeChoiceCancel(observation, now) then
                 if observation and observation.promptDeadline and not observation.promptCancelConsumed then
                     observation.cancelledAt = now
                     self.cancelled[id] = observation
@@ -1040,8 +1085,15 @@ function Source:SetEnabled(enabled)
     if not enabled and self.observations then
         local hints = self.disabledRollHints or {}
         local known = {}
+        local now = number(read(_G.GetTime))
         for id, observation in pairs(self.observations) do
-            known[id] = popupEvidence(id, observation) or true
+            local evidence = popupEvidence(id, observation)
+            known[id] = evidence or true
+            if evidence and observation.lastPromptBounds and now and keepAfterChoice(observation, now) then
+                -- A selected roll may have no native popup to rediscover on enable.
+                observation.rendered, observation.renderedFrom, observation.visible = nil, nil, nil
+                evidence.retained = observation
+            end
             local ambiguous = observation.ambiguous or observation.provisionalOverlap
             if observation.identity and (ambiguous or observation.recheckLinkUntil
                 or observation.retiredHistory or observation.unboundRetirements or observation.maskedRetirements) then
@@ -1068,9 +1120,14 @@ function Source:SetEnabled(enabled)
         if self.inWorld then
             -- Rebuild relevant starts only after reads are enabled. Lifecycle events
             -- received while disabled retained the old clean observation for this handoff.
+            local now = number(read(_G.GetTime))
             for id, state in pairs(known or {}) do
-                if type(state) == "table" and state.restart then
-                    self:OnEvent("START_LOOT_ROLL", id, state.duration, state)
+                if type(state) == "table" then
+                    if state.retained and (state.restart or (now and keepAfterChoice(state.retained, now))) then
+                        self.observations[id] = state.retained
+                        state.retained.resumed = true
+                    end
+                    if state.restart then self:OnEvent("START_LOOT_ROLL", id, state.duration, state) end
                 end
             end
             self:Wake(true)

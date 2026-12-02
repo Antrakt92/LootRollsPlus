@@ -193,6 +193,18 @@ for _, options in ipairs({
     {hook = "RollOnLoot", finish = "duplicateStart"},
     {hook = "RollOnLoot", cancel = "before", finish = "duplicateStart", fastDuplicate = true},
     {hook = "RollOnLoot", finish = "recycledStart"},
+    {hook = "RollOnLoot", disable = "reenable"},
+    {hook = "RollOnLoot", disable = "winner"},
+    {hook = "RollOnLoot", disable = "cancel"},
+    {hook = "RollOnLoot", disable = "cancelAll"},
+    {hook = "RollOnLoot", disable = "expiry"},
+    {hook = "RollOnLoot", disable = "reuse"},
+    {hook = "RollOnLoot", disable = "duplicate"},
+    {hook = "RollOnLoot", disable = "immediate"},
+    {hook = "RollOnLoot", disable = "immediateCancel"},
+    {hook = "RollOnLoot", disable = "immediateReuse"},
+    {hook = "RollOnLoot", disable = "nextID"},
+    {hook = "RollOnLoot", disable = "nextID", markedResult = true},
 }) do
     reset()
     local id = 6010
@@ -213,14 +225,34 @@ for _, options in ipairs({
     if options.cancel == "before" or options.cancel == "global" then emit("CANCEL_LOOT_ROLL", id) end
     prompt:Hide()
     GroupLootContainer.rollFrames[1] = nil
-    if options.finish ~= "duplicateStart" then rolls[id] = nil end
+    if options.finish ~= "duplicateStart" and options.disable ~= "duplicate" then rolls[id] = nil end
     if options.cancel == "global" then emit("CANCEL_ALL_LOOT_ROLLS") end
     assert(choiceHooks[options.hook], "observe Need without changing Blizzard's roll button")
     choiceHooks[options.hook](id, 1)
     if options.cancel == "after" then emit("CANCEL_LOOT_ROLL", id) end
+    if options.disable == "immediate" or options.disable == "immediateCancel" or options.disable == "immediateReuse" then
+        liveSource:SetEnabled(false)
+        local replacement
+        if options.disable == "immediateCancel" then
+            emit("CANCEL_LOOT_ROLL", id)
+        elseif options.disable == "immediateReuse" then
+            replacement = popup(id, 1, link, current.startTime + 0.1)
+            emit("START_LOOT_ROLL", id, 60000)
+        end
+        liveSource:SetEnabled(true)
+        if replacement then
+            advance()
+            local resumed = expect(liveSource, id)
+            assert(resumed.anchor == replacement and resumed.generation ~= generation and #resumed.rolls == 0,
+                "reusing an ID before its selected card detaches must not retain old votes")
+            emit("CANCEL_LOOT_ROLL", id)
+        end
+    end
     advance()
     if options.cancel == "global" then
         assert(not lookup(liveSource, id), "a post-hook must not undo global cancellation")
+    elseif options.disable == "immediateReuse" then
+        assert(not lookup(liveSource, id), "a canceled replacement must not restore the earlier card")
     else
         local retained = expect(liveSource, id)
         assert(retained.detached and retained.generation == generation and retained.anchor == nil)
@@ -238,6 +270,49 @@ for _, options in ipairs({
             advance(57)
         elseif options.finish == "cancel" then
             emit("CANCEL_LOOT_ROLL", id)
+        elseif options.disable and options.disable ~= "immediate" and options.disable ~= "immediateCancel" then
+            liveSource:SetEnabled(false)
+            assert(not lookup(liveSource, id), "turning off the live panel hides the retained card")
+            local replacement
+            if options.disable == "winner" then
+                current.winner = own
+                emit("LOOT_HISTORY_UPDATE_DROP", 77, 6011)
+            elseif options.disable == "cancel" then
+                emit("CANCEL_LOOT_ROLL", id)
+            elseif options.disable == "cancelAll" then
+                emit("CANCEL_ALL_LOOT_ROLLS")
+            elseif options.disable == "expiry" then
+                advance(60)
+            elseif options.disable == "reuse" then
+                replacement = popup(id, 1, link, current.startTime + 1)
+                emit("START_LOOT_ROLL", id, 60000)
+            elseif options.disable == "duplicate" then
+                emit("START_LOOT_ROLL", id, 60000)
+            elseif options.disable == "nextID" then
+                if options.markedResult then own.isWinner = true else current.winner = own end
+                local other = drop(6012, current.startTime + 1, link, {offspec})
+                drops[77] = {current, other}
+                popup(6013, 1, link, other.startTime)
+                emit("START_LOOT_ROLL", 6013, 60000)
+            end
+            liveSource:SetEnabled(true)
+            advance()
+            if options.disable == "reenable" or options.disable == "duplicate" then
+                local resumed = expect(liveSource, id)
+                assert(resumed.detached and resumed.generation == generation and #resumed.rolls == 2,
+                    "reenabling live choices restores a selected roll still in progress")
+                current.winner = own
+                emit("LOOT_HISTORY_UPDATE_DROP", 77, 6011)
+            elseif replacement then
+                local resumed = expect(liveSource, id)
+                assert(resumed.anchor == replacement and resumed.generation ~= generation and #resumed.rolls == 0,
+                    "reusing an ID while disabled must not restore the retired roll's votes")
+                emit("CANCEL_LOOT_ROLL", id)
+            elseif options.disable == "nextID" then
+                local nextRoll = expect(liveSource, 6013)
+                assert(not nextRoll.ambiguous and #nextRoll.rolls == 1 and nextRoll.rolls[1].name == "Paladin",
+                    "a finished detached roll must not make a new active ID overlap")
+            end
         elseif options.finish == "duplicateStart" then
             emit("START_LOOT_ROLL", id, 60000)
             advance()
@@ -283,7 +358,7 @@ for _, options in ipairs({
             emit("LOOT_HISTORY_UPDATE_DROP", 77, 6011)
         end
         advance()
-        assert(not lookup(liveSource, id), "a retained card closes on " .. options.finish)
+        assert(not lookup(liveSource, id), "a retained card closes on " .. (options.finish or options.disable))
     end
 end
 
@@ -518,14 +593,23 @@ advance()
 assert(#expect(source, 601).rolls == 1, "a later event can recover after the retry window")
 
 for _, event in ipairs({"LOOT_HISTORY_UPDATE_DROP", "LOOT_HISTORY_UPDATE_ENCOUNTER"}) do
-    for _, field in ipairs({"itemHyperlink", "startTime", "rollInfos"}) do
+    local masks = {
+        {field = "itemHyperlink", value = secret},
+        {field = "startTime", value = secret},
+        {field = "rollInfos", value = secret},
+        {field = "rollInfos", value = {secret}, label = "masked participant"},
+        {field = "rollInfos", value = {player(secret, "MAGE", 0)}, label = "masked participant name"},
+        {field = "rollInfos", value = {player("Mage", "MAGE", secret)}, label = "masked participant choice"},
+    }
+    for _, mask in ipairs(masks) do
         reset()
         popup(606, 1, link)
         local currentDrop = drop(17, clock, link, {need})
+        local field = mask.field
         local fullValue = currentDrop[field]
         source = newSource()
         advance(3)
-        currentDrop[field] = secret
+        currentDrop[field] = mask.value
         drops[77] = {currentDrop}
         emit(event, 77, 17)
         advance()
@@ -534,8 +618,23 @@ for _, event in ipairs({"LOOT_HISTORY_UPDATE_DROP", "LOOT_HISTORY_UPDATE_ENCOUNT
         advance(0.6)
         local recovered = expect(source, 606)
         assert(#recovered.rolls == 1 and recovered.rolls[1].name == "Mage",
-            "a partial first snapshot must retry " .. field .. " after " .. event)
+            "a partial first snapshot must retry " .. (mask.label or field) .. " after " .. event)
     end
+    reset()
+    popup(606, 1, link)
+    local winner = player("Mage", "MAGE", 0, 98)
+    local currentDrop = drop(17, clock, link, {need})
+    drops[77] = {currentDrop}
+    source = newSource()
+    advance(3)
+    currentDrop.winner = secret
+    emit(event, 77, 17)
+    advance()
+    assert(not expect(source, 606).winner, "a restricted winner must not be inferred")
+    currentDrop.winner = winner
+    advance(0.6)
+    assert(expect(source, 606).winner and expect(source, 606).winner.name == "Mage",
+        "a late winner must become visible without a second event")
 end
 
 for _, event in ipairs({"LOOT_HISTORY_UPDATE_DROP", "LOOT_HISTORY_UPDATE_ENCOUNTER"}) do
