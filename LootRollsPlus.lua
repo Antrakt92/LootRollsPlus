@@ -1099,7 +1099,6 @@ end
 
 BuildDayList = function()
     if not hist:IsShown() then return end
-    for _, b in ipairs(dayButtons) do b:Hide() end
     for i = #dayKeys, 1, -1 do
         local idx = #dayKeys - i + 1
         local b = dayButtons[idx]
@@ -1118,13 +1117,23 @@ BuildDayList = function()
             b.sel:SetColorTexture(0.2, 0.5, 1, 0.3)
             b:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
             b:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.08)
-            b:SetScript("OnClick", function(self) SelectDay(self.key) end)
+            display.TrackLeftPress(b, function(self) return self.key end)
+            b:SetScript("OnClick", function(self, button)
+                local press = display.TakeLeftPress(self, button)
+                if self.key and (not press or (not press.cancelled and press.target == self.key)) then
+                    SelectDay(self.key)
+                end
+            end)
             dayButtons[idx] = b
         end
         b.key = dayKeys[i]
         b.text:SetText(DayText(b.key, true))
         b.sel:SetShown(b.key == selectedDay)
         b:Show()
+    end
+    for i = #dayKeys + 1, #dayButtons do
+        dayButtons[i].key = nil
+        dayButtons[i]:Hide()
     end
     FitDates()
     dayContent:SetHeight(math.max(#dayKeys * ROW_H, 1))
@@ -1595,8 +1604,9 @@ end
 local function SavedInspection(entry, name, class, guid)
     local snapshot = entry.inspections and entry.inspections[name]
     local observation = snapshot and inspectionObservations[snapshot]
+    local inspectedGUID = observation and observation.guid or snapshot and snapshot.guid
     if snapshot and snapshot.class == class and guid ~= false
-        and (not guid or guid == ((observation and observation.guid) or snapshot.guid)) then return snapshot end
+        and (not guid or guid == inspectedGUID) then return snapshot, inspectedGUID end
 end
 
 local function SnapshotSlot(snapshot, slot)
@@ -1647,6 +1657,20 @@ local function SaveInspection(entry, name, class, expectedGUID, snapshot, inspec
     return matches
 end
 
+local function BindInspectionIdentity(attempt, guid, fromInspection)
+    if guid == false then return false end
+    if not attempt then return true end
+    if attempt.identityChanged then return false end
+    local previous = attempt.guid or attempt.inspectedGUID
+    if not guid then return not previous or (not fromInspection and not attempt.guid) end
+    if previous and guid ~= previous then
+        attempt.identityChanged = true
+        return false
+    end
+    if fromInspection then attempt.inspectedGUID = guid else attempt.guid = guid end
+    return true
+end
+
 local function DrawComparison()
     if not details:IsShown() then return end
     if liveComparison then
@@ -1670,13 +1694,22 @@ local function DrawComparison()
     if selectedPlayer then
         local unique, class = ComparisonParticipant(detailEntry, selectedPlayer)
         local expectedGUID = capture:GetParticipantGUID(detailEntry, selectedPlayer)
-        snapshot = unique and class == selectedClass and SavedInspection(detailEntry, selectedPlayer, class, expectedGUID)
+        local identityChanged = not BindInspectionIdentity(inspectionAttempt, expectedGUID)
+        if not identityChanged and unique and class == selectedClass then
+            local inspectedGUID
+            snapshot, inspectedGUID = SavedInspection(detailEntry, selectedPlayer, class, expectedGUID)
+            if snapshot and not BindInspectionIdentity(inspectionAttempt, inspectedGUID, true) then
+                snapshot, identityChanged = nil, true
+            end
+        end
         status = inspectionMessages[inspectionState]
         if inspectionState == "itemPending" and not pendingItems[detailEntry.link]
             and not (inspectionAttempt and inspectionAttempt.waitingForCapacity) then
             status = Label("Item data unavailable", "Данные предмета недоступны")
         end
-        if not unique or class ~= selectedClass or expectedGUID == false then
+        if identityChanged then
+            inspectionState, status = "unavailable", inspectionMessages.unavailable
+        elseif not unique or class ~= selectedClass then
             status = inspectionMessages[class == "ambiguous" and "ambiguous" or "unavailable"]
         end
     end
@@ -1706,16 +1739,16 @@ end)
 local function ComparePlayer(name, class, attempt)
     if not detailEntry or not name then return end
     local entry = detailEntry
+    local expectedGUID = capture:GetParticipantGUID(entry, name)
     attempt = attempt or {expires = GetTime() + 6}
     inspectionAttempt = attempt
     selectedPlayer, selectedClass = name, class
     local unique, currentClass = ComparisonParticipant(entry, name)
-    local expectedGUID = capture:GetParticipantGUID(entry, name)
     local saved = SavedInspection(entry, name, class, expectedGUID)
-    if not unique or currentClass ~= class then
-        inspectionState = currentClass == "ambiguous" and "ambiguous" or "unavailable"
-    elseif expectedGUID == false then
+    if not BindInspectionIdentity(attempt, expectedGUID) then
         inspectionState = "unavailable"
+    elseif not unique or currentClass ~= class then
+        inspectionState = currentClass == "ambiguous" and "ambiguous" or "unavailable"
     elseif saved and saved.atDrop then
         inspectionState = "ready"
     else
@@ -1729,12 +1762,21 @@ local function ComparePlayer(name, class, attempt)
         end
         inspectionState = nil
         local requestState = inspector:Request(entry.link, name, class, function(status, snapshot, inspectedGUID)
+            local active = inspectionAttempt == attempt
+            if not BindInspectionIdentity(attempt, capture:GetParticipantGUID(entry, name))
+                or (snapshot and not BindInspectionIdentity(attempt, inspectedGUID, true)) then
+                if active then
+                    inspectionState = "unavailable"
+                    DrawComparison()
+                end
+                return
+            end
             local matches = SaveInspection(entry, name, class, expectedGUID, snapshot, inspectedGUID)
-            if inspectionAttempt == attempt then
+            if active then
                 inspectionState = matches and status or "unavailable"
                 DrawComparison()
             end
-        end, expectedGUID)
+        end, expectedGUID or attempt.inspectedGUID)
         if not requestState then return end
         inspectionState = requestState
         if requestState == "busy" and GetTime() + 0.5 <= attempt.expires then
@@ -1951,7 +1993,8 @@ refresh = function(key, presentationOnly)
     if inspectionState == "itemPending" and detailEntry then
         local _, pending = ns.HasInspectSlot(detailEntry.link)
         if not pending then
-            ComparePlayer(selectedPlayer, selectedClass)
+            if inspectionAttempt then inspectionAttempt.expires = GetTime() + 6 end
+            ComparePlayer(selectedPlayer, selectedClass, inspectionAttempt)
         end
     end
 end

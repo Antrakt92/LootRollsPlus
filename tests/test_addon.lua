@@ -896,17 +896,17 @@ assert(LootRollsPlusDB.playerListPosition == "auto" and leftCard.lastPoint[1] ==
 SlashCmdList.LOOTROLLSPLUS("config")
 local savedEquipment = comparisonRow.entry.inspections.Self
 comparisonRow.entry.inspections.Self = {
-    class = "PALADIN", count = 1, links = {}, empty = {[1] = true},
+    class = "PALADIN", guid = "Player-Test", count = 1, links = {}, empty = {[1] = true},
 }
 fire("PLAYER_ENTERING_WORLD", false, false)
 assert(leftCard.tooltipLink == cloth and not rightCard.tooltipLink)
 contains(rightCard.value, "Equipment slot is empty")
 local cachedOffHand = "|cff00ff00|Hitem:4322::::::::|h[Equipped offhand]|h|r"
-comparisonRow.entry.inspections.Self = {class = "PALADIN", count = 2, links = {[2] = cachedOffHand}}
+comparisonRow.entry.inspections.Self = {class = "PALADIN", guid = "Player-Test", count = 2, links = {[2] = cachedOffHand}}
 fire("PLAYER_ENTERING_WORLD", false, false)
 assert(leftCard.tooltipLink == cloth and rightCard.tooltipLink == cachedOffHand)
 assert(not rightCard.value, "an available item must replace the unavailable message")
-comparisonRow.entry.inspections.Self = {class = "PALADIN", count = 2, links = {equipped, cachedOffHand}}
+comparisonRow.entry.inspections.Self = {class = "PALADIN", guid = "Player-Test", count = 2, links = {equipped, cachedOffHand}}
 fire("PLAYER_ENTERING_WORLD", false, false)
 assert(rightCard.tooltipLink == equipped)
 contains(rightCard.footer, "1/2")
@@ -916,7 +916,8 @@ assert(leftCard.tooltipLink == cloth and rightCard.tooltipLink == cachedOffHand)
 contains(rightCard.footer, "2/2")
 fire("PLAYER_ENTERING_WORLD", false, false)
 assert(rightCard.tooltipLink == cachedOffHand, "refreshing the same comparison must retain the selected slot")
-comparisonRow.entry.inspections.Self = {class = "PALADIN", count = 2, links = {[2] = cachedOffHand}, empty = {true}}
+comparisonRow.entry.inspections.Self = {class = "PALADIN", guid = "Player-Test", count = 2,
+    links = {[2] = cachedOffHand}, empty = {true}}
 fire("PLAYER_ENTERING_WORLD", false, false)
 assert(rightCard.tooltipLink == cachedOffHand, "a populated second slot should be the default over an empty first slot")
 rightCard:GetScript("OnMouseUp")(rightCard, "LeftButton")
@@ -2803,7 +2804,20 @@ do
 end
 
 do
-    for _, fromHistory in ipairs({false, true}) do
+    local originalInventoryLink = GetInventoryItemLink
+    local originalItemInfo = C_Item.GetItemInfoInstant
+    C_Item.GetItemInfoInstant = function(link)
+        return tonumber(link:match("|Hitem:(%d+)")), "Armor", "Cloth", "INVTYPE_CHEST", 84, 4, 1
+    end
+    function GetInventoryItemLink(unit)
+        if unit == "player" then return equipped end
+    end
+    local function archivedGear(guid)
+        return {Self = {atDrop = true, class = "PALADIN", guid = guid,
+            at = wallTime, links = {equipped}, count = 1}}
+    end
+    for _, case in ipairs({"main", "history", "historySaved"}) do
+        local fromHistory = case ~= "main"
         LootRollsPlusCharDB.days = {[date("%Y-%m-%d", wallTime)] = {savedResult(cloth, -1, "First", "MAGE", "greed")}}
         C_LootHistory.GetSortedDropsForEncounter = function() return {} end
         loadAddon(true)
@@ -2821,7 +2835,7 @@ do
         pointer("OnMouseDown")
         wallTime, historyTime = wallTime + 1, historyTime + 1
         local first = {playerName = "Other Mage", playerClass = "MAGE", playerGUID = "Player-Mage", state = 0, roll = 98}
-        local key = fromHistory and 4301 or 4302
+        local key = case == "historySaved" and 4303 or (fromHistory and 4301 or 4302)
         local drop = {lootListKey = key, itemHyperlink = shield, startTime = historyTime, rollInfos = {first}}
         drops[key] = drop
         fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
@@ -2841,6 +2855,7 @@ do
         fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
         pointer("OnMouseDown")
         local other = {playerName = "Self", playerClass = "PALADIN", playerGUID = "Player-Test", state = 0, roll = 99}
+        if fromHistory then other.playerGUID = nil end
         drop.rollInfos, drop.winner = {first, other}, other
         dispatch("LOOT_HISTORY_UPDATE_DROP", 20, key)
         assert(nextVisibleRow(host) == row and row.entry.winner == "Self" and row.displayedPlayer == "Other Mage")
@@ -2848,10 +2863,77 @@ do
         assert(not LootRollsPlusDetails:IsShown(), "a held comparison must not switch to a winner before redraw")
         flushTimers()
         assert(row.displayedPlayer == "Self")
+        if case == "historySaved" then row.entry.inspections = archivedGear("Player-Test") end
         pointer("OnMouseDown")
         pointer("OnClick")
         assert(LootRollsPlusDetails:IsShown(), "a press can inspect the displayed winner after redraw")
+        assert(LootRollsPlusEquippedTooltip.tooltipLink == equipped, "the current player can be inspected before GUID hydration")
+        if case == "historySaved" then
+            row.entry.inspections = archivedGear(nil)
+            fire("PLAYER_ENTERING_WORLD", false, false)
+            assert(not LootRollsPlusEquippedTooltip.tooltipLink,
+                "an unverified replacement snapshot must not override a pinned inspected GUID")
+            row.entry.inspections = archivedGear("Player-Test")
+            fire("PLAYER_ENTERING_WORLD", false, false)
+            assert(LootRollsPlusEquippedTooltip.tooltipLink == equipped,
+                "a snapshot for the pinned GUID is still usable after a temporary loss of evidence")
+        end
+        row.entry.inspections = archivedGear("Player-OtherSelf")
+        if case == "historySaved" then
+            fire("PLAYER_ENTERING_WORLD", false, false)
+            assert(row.displayedGUID == nil and not LootRollsPlusEquippedTooltip.tooltipLink,
+                "replacing saved gear must not switch an open comparison while the capture GUID is unknown")
+        end
+        other.playerGUID = "Player-OtherSelf"
+        fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+        assert(row.displayedGUID == "Player-OtherSelf" and row.displayedPlayer == "Self")
+        assert(LootRollsPlusDetails:IsShown() and LootRollsPlusDroppedTooltip.tooltipLink == shield)
+        assert(not LootRollsPlusEquippedTooltip.tooltipLink, "an open comparison must not switch to a different GUID's gear")
+        contains(LootRollsPlusEquippedTooltip.value, "Cannot inspect")
+        if case == "historySaved" then
+            row.entry.inspections = archivedGear("Player-Test")
+            other.playerGUID = "Player-Test"
+            fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+            assert(not LootRollsPlusEquippedTooltip.tooltipLink, "a contradicted comparison must require a fresh click")
+            pointer("OnMouseDown")
+            pointer("OnClick")
+            pointer("OnMouseDown")
+            pointer("OnClick")
+            assert(LootRollsPlusEquippedTooltip.tooltipLink == equipped, "a fresh comparison can use the confirmed identity")
+        end
     end
+    GetInventoryItemLink, C_Item.GetItemInfoInstant = originalInventoryLink, originalItemInfo
+end
+
+do
+    local older = historyEntry(wallTime - 86400)
+    local recent = historyEntry(wallTime)
+    local olderDay, recentDay = date("%Y-%m-%d", older.t), date("%Y-%m-%d", recent.t)
+    LootRollsPlusCharDB.days = {[olderDay] = {older}, [recentDay] = {recent}}
+    C_LootHistory.GetSortedDropsForEncounter = function() return {} end
+    loadAddon(true)
+    local _, dates, items = openHistory()
+    selectDate(dates, olderDay)
+    local row = dates.scrollChild.children[1]
+    assert(row.key == recentDay)
+    local function pointer(script)
+        local handler = row:GetScript(script)
+        if handler then handler(row, "LeftButton") end
+    end
+    pointer("OnMouseDown")
+    wallTime, historyTime = wallTime + 86400, historyTime + 1
+    local key = 4321
+    drops[key] = {lootListKey = key, itemHyperlink = shield, startTime = historyTime, allPassed = true}
+    fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+    assert(row.key == date("%Y-%m-%d", wallTime) and row.key ~= recentDay)
+    pointer("OnMouseUp")
+    pointer("OnClick")
+    assert(nextVisibleRow(items.scrollChild).entry == older, "a held date click must not select a different day")
+    pointer("OnMouseDown")
+    fire("PLAYER_ENTERING_WORLD", false, false)
+    pointer("OnMouseUp")
+    pointer("OnClick")
+    assert(nextVisibleRow(items.scrollChild).entry.link == shield, "a redraw of the same date must preserve a valid click")
 end
 
 print("Addon TOC, event, and UI integration tests passed")
