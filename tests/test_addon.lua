@@ -910,7 +910,24 @@ comparisonRow.entry.inspections.Self = {class = "PALADIN", guid = "Player-Test",
 fire("PLAYER_ENTERING_WORLD", false, false)
 assert(rightCard.tooltipLink == equipped)
 contains(rightCard.footer, "1/2")
+do
+    local down, up = rightCard:GetScript("OnMouseDown"), rightCard:GetScript("OnMouseUp")
+    up(rightCard, "LeftButton")
+    assert(rightCard.tooltipLink == equipped, "releasing from outside must not switch the slot")
+    mouseDown("LeftButton", rightCard)
+    down(rightCard, "LeftButton")
+    comparisonRow.entry.inspections.Self = {class = "PALADIN", guid = "Player-Test", count = 2,
+        links = {equipped, shield}}
+    fire("PLAYER_ENTERING_WORLD", false, false)
+    up(rightCard, "LeftButton")
+    assert(rightCard.tooltipLink == equipped, "held slot click must not retarget a replacement equipment snapshot")
+    comparisonRow.entry.inspections.Self = {class = "PALADIN", guid = "Player-Test", count = 2,
+        links = {equipped, cachedOffHand}}
+    fire("PLAYER_ENTERING_WORLD", false, false)
+end
 mouseDown("LeftButton", rightCard)
+rightCard:GetScript("OnMouseDown")(rightCard, "LeftButton")
+fire("PLAYER_ENTERING_WORLD", false, false)
 rightCard:GetScript("OnMouseUp")(rightCard, "LeftButton")
 assert(leftCard.tooltipLink == cloth and rightCard.tooltipLink == cachedOffHand)
 contains(rightCard.footer, "2/2")
@@ -920,6 +937,7 @@ comparisonRow.entry.inspections.Self = {class = "PALADIN", guid = "Player-Test",
     links = {[2] = cachedOffHand}, empty = {true}}
 fire("PLAYER_ENTERING_WORLD", false, false)
 assert(rightCard.tooltipLink == cachedOffHand, "a populated second slot should be the default over an empty first slot")
+rightCard:GetScript("OnMouseDown")(rightCard, "LeftButton")
 rightCard:GetScript("OnMouseUp")(rightCard, "LeftButton")
 contains(rightCard.value, "Equipment slot is empty")
 contains(rightCard.value, "1/2")
@@ -1919,6 +1937,42 @@ do
     assert(liveGear:IsVisible(), "the same player can be inspected again on the replacement roll")
 end
 mouseDown("LeftButton", UIParent)
+do
+    local originalInfo, originalSlots, originalLinks = C_Item.GetItemInfoInstant, GetInventorySlotInfo, GetInventoryItemLink
+    local originalGUID = auditPlayer.guid
+    auditPlayer.guid = "Player-Test"
+    C_Item.GetItemInfoInstant = function(link)
+        if link == cloth then return 123, "Weapon", "Sword", "INVTYPE_WEAPON" end
+        return originalInfo(link)
+    end
+    function GetInventorySlotInfo(name)
+        return name == "MainHandSlot" and 16 or name == "SecondaryHandSlot" and 17 or originalSlots(name)
+    end
+    function GetInventoryItemLink(unit, slot)
+        if slot == 16 then return equipped end
+        if slot == 17 then return shield end
+        return originalLinks(unit, slot)
+    end
+    local old = auditEntry(cloth)
+    auditView:Render({old}, false, false)
+    auditCard.rows[1]:GetScript("OnClick")(auditCard.rows[1])
+    assert(liveGear.tooltipLink == equipped)
+    liveGear:GetScript("OnMouseDown")(liveGear, "LeftButton")
+    local nextRoll = auditEntry(cloth)
+    nextRoll.generation = {}
+    auditView:Render({nextRoll}, false, false)
+    auditView.OnPlacementChanged()
+    auditCard.rows[1]:GetScript("OnClick")(auditCard.rows[1])
+    assert(liveGear:IsShown() and liveGear.tooltipLink == equipped)
+    liveGear:GetScript("OnMouseUp")(liveGear, "LeftButton")
+    assert(liveGear.tooltipLink == equipped, "reopening the tooltip must not transfer a held slot click")
+    liveGear:GetScript("OnMouseDown")(liveGear, "LeftButton")
+    liveGear:GetScript("OnMouseUp")(liveGear, "LeftButton")
+    assert(liveGear.tooltipLink == shield, "a fresh live equipment click can still switch slots")
+    mouseDown("LeftButton", UIParent)
+    auditPlayer.guid = originalGUID
+    C_Item.GetItemInfoInstant, GetInventorySlotInfo, GetInventoryItemLink = originalInfo, originalSlots, originalLinks
+end
 UIParent:SetSize(535, 800)
 auditAnchor.mockLeft, auditAnchor.mockRight = 122, 411
 auditView:Render({auditEntry(shield)}, false, false)
@@ -2005,6 +2059,44 @@ assert(auditCard.placement == "right", "widening the screen must let the panel m
 auditAnchor.mockScale = math.huge
 auditView:Render({auditEntry(shield)}, false, false)
 assert(not auditCard:IsVisible(), "nonfinite geometry cannot be used as an anchor")
+
+do
+    local originalPrompts = GroupLootContainer.rollFrames
+    GroupLootContainer.rollFrames = {}
+    local prompt = CreateFrame("Frame", nil, UIParent)
+    prompt.mockLeft, prompt.mockRight = 530, 770
+    local entry = auditEntry(cloth)
+    entry.anchor = prompt
+    UIParent:SetSize(1250, 900)
+    pawnAdvisor.mockLeft, pawnAdvisor.mockRight, pawnAdvisor.mockBottom, pawnAdvisor.mockTop = 320, 525, 10, 890
+    pawnAdvisor:Show()
+    auditView:Render({entry}, false, false)
+    assert(auditCard:IsVisible() and auditCard.placement == "right",
+        "missing vertical bounds must not place a roll card in Pawn's horizontal lane")
+    pawnAdvisor.mockLeft, pawnAdvisor.mockRight = 525, 530
+    auditView:Render({entry}, false, false)
+    assert(auditCard:IsVisible() and auditCard.placement == "left",
+        "a thin divider touching the roll card's edge must not block its lane")
+    pawnAdvisor:Hide()
+    auditView:Render({entry}, false, false)
+    assert(auditCard:IsVisible() and auditCard.placement == "left",
+        "missing vertical bounds must still allow an unobstructed side placement")
+    local blocker = CreateFrame("Frame", nil, UIParent)
+    blocker.mockLeft, blocker.mockRight, blocker.mockBottom, blocker.mockTop = 300, 390, 350, 425
+    blocker:Show()
+    GroupLootContainer.rollFrames = {blocker}
+    prompt.mockLeft, prompt.mockRight = 80, 280
+    auditView:Render({entry}, false, false)
+    assert(not auditCard:IsVisible(), "missing vertical bounds must not obstruct another native prompt on the right")
+    blocker:Hide()
+    auditView:Render({entry}, false, false)
+    assert(auditCard:IsVisible() and auditCard.placement == "right", "a newly clear right lane must restore the card")
+    UIParent:SetSize(1250, 24)
+    auditView:Render({entry}, false, false)
+    assert(not auditCard:IsVisible(), "a viewport shorter than the roll card cannot fit a side placement")
+    auditView:Hide()
+    GroupLootContainer.rollFrames = originalPrompts
+end
 
 do
     UIParent:SetSize(610, 400)

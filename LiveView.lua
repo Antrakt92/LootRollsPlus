@@ -266,9 +266,11 @@ local function rectAt(left, bottom, width, height)
 end
 
 local function sideRect(left, anchor, width, height, screenHeight)
-    if not anchor or not finite(screenHeight) or screenHeight < height then return end
+    -- If only X is usable, check the whole possible lane against known obstacles.
+    if not anchor then return nil, rectAt(left, 0, width, screenHeight) end
     local bottom = (anchor.top + anchor.bottom - height) / 2
-    return rectAt(left, math.max(0, math.min(bottom, screenHeight - height)), width, height)
+    local bounds = rectAt(left, math.max(0, math.min(bottom, screenHeight - height)), width, height)
+    return bounds, bounds
 end
 
 local function verticalRect(anchor, width, height, screenWidth, screenHeight)
@@ -295,11 +297,12 @@ local function verticalRect(anchor, width, height, screenWidth, screenHeight)
     return below
 end
 
-local function fitCard(card, anchor, entry, raid, height, pawnRects)
+local function fitCard(card, anchor, entry, raid, height)
     local left = scalePosition(anchor, "GetLeft")
     local right = scalePosition(anchor, "GetRight")
     local screenWidth, screenHeight = UIParent:GetWidth(), UIParent:GetHeight()
-    if not left or not right or left >= right or not finite(screenWidth) or screenWidth <= 0 then return false end
+    if not left or not right or left >= right or not finite(screenWidth) or screenWidth <= 0
+        or not finite(screenHeight) or screenHeight < height then return false end
     local preferred, minimum = WIDTH, MIN_WIDTH
     if not raid and #entry.players <= PARTY_ROWS then
         minimum = 108
@@ -317,14 +320,14 @@ local function fitCard(card, anchor, entry, raid, height, pawnRects)
     local leftWidth = math.floor(math.min(preferred, left - 2 * GAP))
     local placement, width, bounds
     if leftWidth >= minimum then
-        local candidate = sideRect(left - GAP - leftWidth, anchorRect, leftWidth, height, screenHeight)
-        if not candidate or not view.RectOverlaps(candidate, layoutObstacles) then
+        local candidate, lane = sideRect(left - GAP - leftWidth, anchorRect, leftWidth, height, screenHeight)
+        if not view.RectOverlaps(lane, layoutObstacles) then
             placement, width, bounds = "left", leftWidth, candidate
         end
     end
     if not placement and rightWidth >= minimum then
-        local candidate = sideRect(right + GAP, anchorRect, rightWidth, height, screenHeight)
-        if (candidate and not view.RectOverlaps(candidate, layoutObstacles)) or (not candidate and #pawnRects == 0) then
+        local candidate, lane = sideRect(right + GAP, anchorRect, rightWidth, height, screenHeight)
+        if not view.RectOverlaps(lane, layoutObstacles) then
             placement, width, bounds = "right", rightWidth, candidate
         end
     end
@@ -837,7 +840,7 @@ local function render(entries, raid, demo, pawnRects, promptRects)
             card = card or newCard(i)
             cards[i] = card
             local presentation = cardPresentation(entry, raid)
-            if fitCard(card, anchor, entry, raid, presentation.height, pawnRects) then
+            if fitCard(card, anchor, entry, raid, presentation.height) then
                 local canExpand = drawCard(card, entry, presentation)
                 local waitingForVotes = raid and #entry.players == 0 and not entry.ambiguous
                     and not presentation.winner and not entry.allPassed

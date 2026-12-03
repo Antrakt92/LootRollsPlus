@@ -1748,9 +1748,18 @@ GameTooltip:HookScript("OnHide", function()
 end)
 
 equippedTooltip:SetScript("OnMouseUp", function(self, button)
-    if button ~= "LeftButton" or not self.canSwitchSlot then return end
+    if button ~= "LeftButton" then return end
+    local press = display.TakeLeftPress(self, button)
+    local target = press and not press.cancelled and press.target
+    if not self.canSwitchSlot or not target or target.snapshot ~= self.snapshot or target.slot ~= self.slot
+        or target.comparison ~= (liveComparison or detailEntry) then return end
     self.slot = 3 - self.slot
     DrawComparison()
+end)
+display.TrackLeftPress(equippedTooltip, function(self)
+    if self.canSwitchSlot then
+        return {snapshot = self.snapshot, slot = self.slot, comparison = liveComparison or detailEntry}
+    end
 end)
 
 local function ComparePlayer(name, class, attempt)
