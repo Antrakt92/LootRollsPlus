@@ -276,12 +276,15 @@ end
 do
     local masked = ns.NewInspect()
     members.party1 = {"Other Mage", "B", "MAGE"}
-    members.party2 = {nil, "C", "MAGE"}
+    members.party2 = {"Other", "C", "MAGE"}
     UnitNameUnmodified = function(unit)
         if unit == "party2" then return "Other", restricted end
         return UnitName(unit)
     end
     local before = requests
+    assert(masked:Request(drop, "Other Mage", "MAGE", receive) == "absent" and requests == before,
+        "a first-name fallback must not rule out a hidden surname")
+    members.party2[1] = nil
     assert(masked:Request(drop, "Other Mage", "MAGE", receive) == "absent" and requests == before,
         "a hidden surname can match an otherwise exact full name")
     assert(masked:Request(drop, "Other Mage", "MAGE", receive, "B") == "loading",

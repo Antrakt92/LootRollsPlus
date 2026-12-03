@@ -54,7 +54,7 @@ local function nameMatch(unit, name)
     local ok, short, surname = pcall(nameMethod, unit)
     if not ok or isSecret(short) or type(short) ~= "string" or short == "" then return "unverified" end
     if isSecret(surname) then
-        if short == name or ((not full or full == "") and ns.MatchesHiddenLootSurname(name, short)) then
+        if short == name or ((not full or full == "" or full == short) and ns.MatchesHiddenLootSurname(name, short)) then
             return "unverified"
         end
         return
