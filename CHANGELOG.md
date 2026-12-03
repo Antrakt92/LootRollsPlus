@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.6 — 03-Dec-2026 — Roll details and panel placement
+
+- Recover temporarily hidden roll numbers, classes, and winner details in the live panel and History.
+- Keep an equipment slot click tied to the comparison you pressed, even if the snapshot changes before release.
+- Keep the live panel and expanded raid list clear of Pawn and Blizzard loot prompts when the game temporarily stops reporting vertical positions.
+
 ## 1.4.5 — 03-Dec-2026 — Roll tracking and equipment checks
 
 - Restore votes when the live panel is turned back on and recover from temporarily unavailable roll data. Keep identical drops separate and prevent finished rolls from reopening.
