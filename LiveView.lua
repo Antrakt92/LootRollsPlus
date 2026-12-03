@@ -265,12 +265,13 @@ local function rectAt(left, bottom, width, height)
     return { left = left, right = left + width, bottom = bottom, top = bottom + height }
 end
 
-local function sideRect(left, anchor, width, height, screenHeight)
+local function clampedBounds(left, bottom, width, height, screenHeight)
+    return rectAt(left, math.max(0, math.min(bottom, screenHeight - height)), width, height)
+end
+
+local function clearLane(left, width, screenHeight, bounds)
     -- If only X is usable, check the whole possible lane against known obstacles.
-    if not anchor then return nil, rectAt(left, 0, width, screenHeight) end
-    local bottom = (anchor.top + anchor.bottom - height) / 2
-    local bounds = rectAt(left, math.max(0, math.min(bottom, screenHeight - height)), width, height)
-    return bounds, bounds
+    return not view.RectOverlaps(bounds or rectAt(left, 0, width, screenHeight), layoutObstacles)
 end
 
 local function verticalRect(anchor, width, height, screenWidth, screenHeight)
@@ -316,18 +317,21 @@ local function fitCard(card, anchor, entry, raid, height)
         preferred = math.min(182, math.max(minimum, math.ceil(names + choices + 36)))
     end
     local anchorRect = frameRect(anchor)
+    local bottom = anchorRect and (anchorRect.top + anchorRect.bottom - height) / 2
     local rightWidth = math.floor(math.min(preferred, screenWidth - right - 2 * GAP))
     local leftWidth = math.floor(math.min(preferred, left - 2 * GAP))
     local placement, width, bounds
     if leftWidth >= minimum then
-        local candidate, lane = sideRect(left - GAP - leftWidth, anchorRect, leftWidth, height, screenHeight)
-        if not view.RectOverlaps(lane, layoutObstacles) then
+        local edge = left - GAP - leftWidth
+        local candidate = bottom and clampedBounds(edge, bottom, leftWidth, height, screenHeight)
+        if clearLane(edge, leftWidth, screenHeight, candidate) then
             placement, width, bounds = "left", leftWidth, candidate
         end
     end
     if not placement and rightWidth >= minimum then
-        local candidate, lane = sideRect(right + GAP, anchorRect, rightWidth, height, screenHeight)
-        if not view.RectOverlaps(lane, layoutObstacles) then
+        local edge = right + GAP
+        local candidate = bottom and clampedBounds(edge, bottom, rightWidth, height, screenHeight)
+        if clearLane(edge, rightWidth, screenHeight, candidate) then
             placement, width, bounds = "right", rightWidth, candidate
         end
     end
@@ -495,11 +499,8 @@ local function positionDetails(frame, card)
         if not leftEdge then return #layoutObstacles == 0 end
         -- The roster clamps on both axes, including when it anchors to a narrower card.
         local left = math.max(0, math.min(leftEdge, screenWidth - width))
-        if not top then
-            return not view.RectOverlaps(rectAt(left, 0, width, screenHeight), layoutObstacles)
-        end
-        local bottom = math.max(0, math.min(top - height, screenHeight - height))
-        return not view.RectOverlaps(rectAt(left, bottom, width, height), layoutObstacles)
+        local bounds = top and clampedBounds(left, top - height, width, height, screenHeight)
+        return clearLane(left, width, screenHeight, bounds)
     end
     local function tryVertical(anchor, above)
         local bounds = frameRect(anchor) or anchor.bounds
