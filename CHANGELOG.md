@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.5 — 03-Dec-2026 — Roll tracking and equipment checks
+
+- Restore votes when the live panel is turned back on and recover from temporarily unavailable roll data. Keep identical drops separate and prevent finished rolls from reopening.
+- Keep known votes in History while the game fills in missing participants and winner details.
+- Keep clicks on History dates and raid rosters tied to the row you pressed. Keep equipment comparisons tied to the selected player.
+- Update gear warnings when item data arrives late. Skip automatic equipment checks when the game corrects a vote or changes the winner.
+
 ## 1.4.4 — 30-Nov-2026 — Live votes after choosing
 
 - Keep group votes visible and updating after you choose Need, Greed, or Pass. The panel closes when the item is awarded, the roll is canceled, or the timer expires.
