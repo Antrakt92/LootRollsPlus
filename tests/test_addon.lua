@@ -1878,6 +1878,27 @@ do
 end
 auditView:Render({auditEntry(shield)}, true, false)
 assert(not LootRollsPlusLiveDetails:IsVisible(), "reused ID must close previous drop disclosure")
+do
+    local button = auditCard.toggle
+    local function pointer(script)
+        local handler = button:GetScript(script)
+        if handler then handler(button, "LeftButton") end
+    end
+    local replacement = auditEntry(shield)
+    replacement.generation = {}
+    pointer("OnMouseDown")
+    auditView:Render({replacement}, true, false)
+    pointer("OnMouseUp")
+    pointer("OnClick")
+    assert(not LootRollsPlusLiveDetails:IsVisible(), "a held roster click must not open another roll")
+    pointer("OnMouseDown")
+    local redraw = auditEntry(shield)
+    redraw.generation = replacement.generation
+    auditView:Render({redraw}, true, false)
+    pointer("OnMouseUp")
+    pointer("OnClick")
+    assert(LootRollsPlusLiveDetails:IsVisible(), "redrawing the same roll must preserve a valid roster click")
+end
 auditPlayer.name, auditPlayer.class, auditPlayer.guid = "Self", "PALADIN", false
 auditView:Render({auditEntry(cloth)}, false, false)
 auditCard.rows[1]:GetScript("OnClick")(auditCard.rows[1])
@@ -2300,6 +2321,50 @@ do
         end
     end
     InCombatLockdown = oldCombat
+end
+do
+    local oldCombat, previousIsSecret = InCombatLockdown, issecretvalue
+    local hiddenGUID = {}
+    function InCombatLockdown() return false end
+    function issecretvalue(value) return value == hiddenGUID or (previousIsSecret and previousIsSecret(value)) end
+    for index, scenario in ipairs({"queued", "pending"}) do
+        LootRollsPlusCharDB.days = {}
+        C_LootHistory.GetSortedDropsForEncounter = function() return {} end
+        function GetNumGroupMembers() return 2 end
+        loadAddon(true)
+        local key = 72505 + index
+        wallTime, historyTime = wallTime + 1, historyTime + 1
+        local mage = {playerName = "Other Mage", playerClass = "MAGE", playerGUID = "Player-Mage", state = 3, roll = 98}
+        drops[key] = {lootListKey = key, itemHyperlink = cloth, startTime = historyTime, rollInfos = {mage}, winner = mage}
+        inspectedUnit = nil
+        fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+        local entry = nextVisibleRow(LootRollsPlusFrame).entry
+        if scenario == "pending" then
+            timerNow = timerNow + 0.5
+            flushTimers()
+            assert(inspectedUnit == "party1")
+            inspectedUnit = nil
+        end
+        mage.playerGUID = hiddenGUID
+        fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+        if scenario == "pending" then
+            fire("INSPECT_READY", "Player-Mage")
+        else
+            timerNow = timerNow + 0.5
+            flushTimers()
+        end
+        assert(not inspectedUnit and not entry.inspections, "masked identity must not produce an inspection")
+        mage.playerGUID = "Player-Mage"
+        fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+        for _ = 1, 4 do
+            timerNow = timerNow + 0.5
+            flushTimers()
+        end
+        assert(inspectedUnit == "party1", "same winner regaining exact GUID should be inspected: " .. scenario)
+        fire("INSPECT_READY", "Player-Mage")
+        assert(entry.inspections["Other Mage"].links[1] == memberItem)
+    end
+    InCombatLockdown, issecretvalue = oldCombat, previousIsSecret
 end
 do
     LootRollsPlusCharDB.days = {}

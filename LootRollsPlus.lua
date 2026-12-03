@@ -2330,10 +2330,11 @@ do
             local entry, name, class = job.entry, job.name, job.class
             local unique, currentClass = ComparisonParticipant(entry, name)
             local saved = SavedInspection(entry, name, class, job.guid)
-            if not IsStillEligible(job) then
+            if not IsStillEligible(job) or not unique or currentClass ~= class
+                or capture:GetParticipantGUID(entry, name) ~= job.guid then
                 ForgetJob(job)
-            elseif worldReady and not entry.closed and GetTime() < job.expires and HasRoll(entry) and unique and currentClass == class
-                and capture:GetParticipantGUID(entry, name) == job.guid and not CompleteDropInspection(saved) then
+            elseif worldReady and not entry.closed and GetTime() < job.expires and HasRoll(entry)
+                and not CompleteDropInspection(saved) then
                 local hasSlot, pending = ns.HasInspectSlot(entry.link)
                 if pending then
                     RequestItemData(entry.link)
@@ -2357,6 +2358,7 @@ do
                             return
                         end
                         local matches = snapshot and SaveInspection(entry, name, class, job.guid, snapshot, guid, true)
+                        if snapshot and not matches then ForgetJob(job) end
                         if matches and detailEntry == entry then DrawComparison() end
                         if result == "unavailable" or result == "timeout" or result == "noData"
                             or (matches and not CompleteDropInspection(snapshot)) then

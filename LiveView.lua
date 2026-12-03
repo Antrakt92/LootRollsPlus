@@ -117,6 +117,11 @@ local function rowResult(text, player, width)
     return player.roll and warning .. value or shortText
 end
 
+local function sameRoll(left, right)
+    return left and right and left.id == right.id and left.generation == right.generation
+        and left.link == right.link and left.demo == right.demo
+end
+
 local function playerButton(row)
     row:RegisterForClicks("LeftButtonUp")
     row:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
@@ -133,8 +138,7 @@ local function playerButton(row)
         local card, player = self.liveCard, self.livePlayer
         if card and card.entry and card.entry.canInspect and player and view.OnPlayerClick then
             local entry, target = card.entry, press and press.target
-            if press and (press.cancelled or not target or target.id ~= entry.id or target.link ~= entry.link
-                or target.generation ~= entry.generation or target.demo ~= entry.demo or target.name ~= player.name
+            if press and (press.cancelled or not sameRoll(target, entry) or target.name ~= player.name
                 or target.class ~= player.class or target.guid ~= player.guid) then return end
             view.OnPlayerClick(card, entry, player, self)
         end
@@ -362,8 +366,7 @@ end
 
 local function isExpanded(entry)
     local current = details and details:IsShown() and details.entry
-    return current and current.id == entry.id and current.generation == entry.generation
-        and current.link == entry.link and current.demo == entry.demo
+    return sameRoll(current, entry)
 end
 
 local function hideCard(card)
@@ -645,6 +648,7 @@ local function newCard(index)
     card.summary:SetPoint("TOPRIGHT", -PADDING, -PADDING)
     card.toggle = CreateFrame("Button", nil, card)
     card.toggle:SetAllPoints()
+    card.toggle:RegisterForClicks("LeftButtonUp")
     local hover = card.toggle:CreateTexture(nil, "HIGHLIGHT")
     hover:SetPoint("BOTTOMLEFT", 3, 3)
     hover:SetPoint("BOTTOMRIGHT", -3, 3)
@@ -667,8 +671,16 @@ local function newCard(index)
         leader.result:SetWidth(22)
         card.leaders[i] = leader
     end
-    card.toggle:SetScript("OnClick", function()
+    display.TrackLeftPress(card.toggle, function()
+        local entry = card.entry
+        if entry then
+            return {id = entry.id, link = entry.link, generation = entry.generation, demo = entry.demo}
+        end
+    end)
+    card.toggle:SetScript("OnClick", function(_, button)
         if not card.entry then return end
+        local press = display.TakeLeftPress(card.toggle, button)
+        if press and (press.cancelled or not sameRoll(press.target, card.entry)) then return end
         if isExpanded(card.entry) then
             hideDetails()
         else
