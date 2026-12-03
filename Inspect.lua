@@ -53,8 +53,13 @@ local function nameMatch(unit, name)
     local nameMethod = UnitNameUnmodified or UnitName
     local ok, short, surname = pcall(nameMethod, unit)
     if not ok or isSecret(short) or type(short) ~= "string" or short == "" then return "unverified" end
+    if isSecret(surname) then
+        if short == name or ((not full or full == "") and ns.MatchesHiddenLootSurname(name, short)) then
+            return "unverified"
+        end
+        return
+    end
     if short ~= name then return end
-    if isSecret(surname) then return "unverified" end
     if (type(full) ~= "string" or full == "") and (surname == nil or surname == "") then return "exact" end
     return "short"
 end

@@ -513,6 +513,39 @@ do
         "a restricted GUID must not reuse a level or fall back to a visible matching name")
 end
 
+do
+    local other = roster.party2
+    local readFull = NameUtil.GetUnmodifiedUnitFullName
+    roster.party2 = { "Somebody", secret, "PRIEST", 30, "Player-Other" }
+    NameUtil.GetUnmodifiedUnitFullName = function(unit)
+        if unit == "party2" then return secret end
+        return readFull(unit)
+    end
+    setDrops()
+    engine = new()
+    engine:Start()
+    start(4110)
+    chat("|HlootHistory:1|h[Loot]|h: Somebody Ashwood need " .. link)
+    assert(row[1].rolls[1].name == "Somebody Ashwood" and not row[1].rolls[1].class,
+        "a hidden surname can match another member's readable full name")
+
+    local voter = roll("Somebody Ashwood", "PALADIN", 0)
+    setDrops(drop(4111, clock, {voter}))
+    emitDrop(engine, 4111)
+    assert(row[#row].rolls[1].class == "PALADIN" and not row[#row].rolls[1].level,
+        "a competing partial name must not authorize name-only level enrichment")
+    voter.playerGUID = "Player-Member"
+    emitDrop(engine, 4111)
+    assert(row[#row].rolls[1].level == 51, "an exact GUID may still identify the right member")
+
+    roster.party2[1] = "Some"
+    setDrops(drop(4112, clock, {roll("Somebody Ashwood", "PALADIN", 0)}))
+    emitDrop(engine, 4112)
+    assert(row[#row].rolls[1].level == 51, "an unrelated first-name prefix must not block enrichment")
+    NameUtil.GetUnmodifiedUnitFullName = readFull
+    roster.party2 = other
+end
+
 setDrops()
 engine = new()
 engine:Start()

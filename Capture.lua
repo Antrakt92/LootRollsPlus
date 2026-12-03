@@ -319,6 +319,19 @@ local function playerName(raw)
     if not name:find("[%c|]") then return name end
 end
 
+local function lootSurnameSeparator()
+    local separator = _G.Constants and _G.Constants.CharacterNameSeparatorConsts
+    return separator and nonempty(separator.CHARACTERNAME_SURNAME_SEPARATOR)
+end
+
+function ns.MatchesHiddenLootSurname(name, first)
+    if not nonempty(name) or not nonempty(first) or name:sub(1, #first) ~= first then return false end
+    local rest = name:sub(#first + 1)
+    local separator = lootSurnameSeparator()
+    return rest == "" or rest:match("^[%s%-]") ~= nil
+        or (separator ~= nil and rest:sub(1, #separator) == separator)
+end
+
 local function unitNames(unit)
     local nameUtil = _G.NameUtil
     local fullNameMethod = nameUtil and nameUtil.GetUnmodifiedUnitFullName
@@ -330,8 +343,7 @@ local function unitNames(unit)
     local restricted = isSecret(first) or isSecret(suffix)
     first, suffix = playerName(first), playerName(suffix)
     if not full and first then
-        local separator = _G.Constants and _G.Constants.CharacterNameSeparatorConsts
-        local surnameSeparator = separator and nonempty(separator.CHARACTERNAME_SURNAME_SEPARATOR)
+        local surnameSeparator = lootSurnameSeparator()
         if suffix and surnameSeparator then
             full = first .. surnameSeparator .. suffix
         elseif suffix and type(fullNameMethod) ~= "function" then
@@ -385,7 +397,10 @@ groupMember = function(name, guid)
             return
         end
         local fullName, short, restricted = unitNames(unit)
-        if not fullName and not short and (restricted or nonempty(read(_G.UnitGUID, unit))
+        if restricted and (not fullName or fullName == short)
+            and (not short or ns.MatchesHiddenLootSurname(name, short)) then
+            unknownName = true
+        elseif not fullName and not short and (nonempty(read(_G.UnitGUID, unit))
             or clean(read(_G.UnitExists, unit), "boolean") == true) then
             unknownName = true
         end
