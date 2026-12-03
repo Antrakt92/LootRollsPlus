@@ -157,6 +157,7 @@ end
 
 local function newSource()
     local ns = {}
+    assert(loadfile(addonPath .. "/LootLink.lua"))("LootRollsPlus", ns)
     assert(loadfile(addonPath .. "/Capture.lua"))("LootRollsPlus", ns)
     assert(loadfile(addonPath .. "/LiveSource.lua"))("LootRollsPlus", ns)
     assert(ns.LiveSource, "expected a separate live source")

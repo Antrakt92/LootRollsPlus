@@ -26,26 +26,12 @@ local function plainText(value)
     if value and value ~= "" and not value:find("[%c|]") then return value end
 end
 
-local function stripColor(value)
-    return value:match("^|c%x%x%x%x%x%x%x%x(.*)|r$")
-        or value:match("^|cn[%w_]+:(.*)|r$")
-        or value
-end
-
 local function playerName(value)
-    value = clean(value, "string")
-    if not value then return end
-    local uncolored = stripColor(value)
-    local target = uncolored:match("^|Hplayer:([^:|]+)[^|]*|h%[[^|%]]+%]|h$")
-    return plainText(target or uncolored)
+    local name = addon.ParseLootPlayerName(value)
+    if name and name ~= "" then return name end
 end
 
-local function itemLink(value)
-    value = clean(value, "string")
-    if not value or value:find("%c") then return end
-    local uncolored = stripColor(value)
-    if uncolored:match("^|Hitem:%d+[^|]*|h%[[^|]+%]|h$") then return value end
-end
+local itemLink = addon.ParseLootItemLink
 
 local function dayLabel(value)
     value = plainText(value)

@@ -110,6 +110,7 @@ LOOT_ROLL_WON_NO_SPAM_GREED = "|HlootHistory:%d|h[Loot]|h: %s (Greed %d) won: %s
 LOOT_ROLL_ALL_PASSED = "Everyone passed %s"
 YOU = "You"
 
+assert(loadfile(addonPath .. "/LootLink.lua"))("LootRollsPlus", ns)
 assert(loadfile(addonPath .. "/Capture.lua"))("LootRollsPlus", ns)
 local function emitDrop(engine, key)
     engine:HandleEvent("LOOT_HISTORY_UPDATE_DROP", 7, key)

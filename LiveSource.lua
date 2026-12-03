@@ -78,9 +78,7 @@ local function confirmedStart(observation)
     if not observation.provisionalStart then return observation.start end
 end
 
-local function itemLink(value)
-    return type(ns.GetItemLinkIdentity) == "function" and ns.GetItemLinkIdentity(value)
-end
+local itemLink = ns.GetItemLinkIdentity
 
 local function player(raw, states)
     if not clean(raw, "table") then return end

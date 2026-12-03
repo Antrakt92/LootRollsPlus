@@ -11,6 +11,7 @@
 ## SavedVariablesPerCharacter: LootRollsPlusCharDB
 ## OptionalDeps: LootRollsInspector, DungeonQuestAtlas, Auctionator, Mastercraft
 
+LootLink.lua
 History.lua
 Gear.lua
 Capture.lua

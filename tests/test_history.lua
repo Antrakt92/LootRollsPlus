@@ -2,6 +2,7 @@ local source = arg[1] or "History.lua"
 local addon = {}
 local secret = {}
 issecretvalue = function(value) return value == secret end
+assert(loadfile((source:match("^(.*[/\\])") or "") .. "LootLink.lua"))("LootRollsPlus", addon)
 assert(loadfile(source))("LootRollsPlus", addon)
 local History = addon.History
 local day = "2026-11-14"

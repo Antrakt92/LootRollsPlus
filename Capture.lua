@@ -49,22 +49,7 @@ local function rollValue(value)
     if n and n >= 1 and n <= 100 then return n end
 end
 
-local function stripColor(value)
-    return value:match("^|c%x%x%x%x%x%x%x%x(.*)|r$")
-        or value:match("^|cn[%w_]+:(.*)|r$") or value
-end
-
-local function itemLink(value)
-    local link = nonempty(value)
-    if not link or link:find("%c") then return nil end
-    local identity = stripColor(link):match("^|H(item:%d+[^|]*)|h%[[^|]+%]|h$")
-    if identity then return link, identity end
-end
-
-function ns.GetItemLinkIdentity(value)
-    local _, identity = itemLink(value)
-    return identity
-end
+local itemLink, playerName = ns.ParseLootItemLink, ns.ParseLootPlayerName
 
 local STATE_NAMES = {
     { "NeedMainSpec", "need" },
@@ -313,15 +298,6 @@ local function compileChatRules()
         end
     end
     return rules
-end
-
-local function playerName(raw)
-    local name = nonempty(raw)
-    if not name then return nil end
-    local plain = stripColor(name)
-    local target = plain:match("^|Hplayer:([^:|]+)[^|]*|h%[[^|%]]+%]|h$")
-    name = target or plain
-    if not name:find("[%c|]") then return name end
 end
 
 local function lootSurnameSeparator()
