@@ -670,6 +670,51 @@ for _, event in ipairs({"LOOT_HISTORY_UPDATE_DROP", "LOOT_HISTORY_UPDATE_ENCOUNT
     advance(0.6)
     assert(expect(source, 606).winner and expect(source, 606).winner.name == "Mage",
         "a late winner must become visible without a second event")
+
+    for _, field in ipairs({
+        {raw = "roll", visible = "roll", value = 98},
+        {raw = "playerClass", visible = "class", value = "MAGE"},
+        {raw = "playerGUID", visible = "guid", value = "Player-Mage", masked = false},
+        {raw = "isSelf", visible = "isSelf", value = true, masked = false},
+    }) do
+        for _, target in ipairs({"participant", "winner"}) do
+            reset()
+            popup(606, 1, link)
+            local raw = player("Mage", "MAGE", 0, 98)
+            local currentDrop = drop(17, clock, link, target == "winner" and {offspec} or {raw})
+            drops[77] = {currentDrop}
+            source = newSource()
+            advance(3)
+            raw[field.raw] = secret
+            if target == "winner" then currentDrop.winner = raw end
+            emit(event, 77, 17)
+            advance()
+            local function shown()
+                local row = expect(source, 606)
+                local participant = target == "winner" and row.winner or row.rolls[1]
+                return participant[field.visible]
+            end
+            assert(shown() == field.masked, "a temporarily masked " .. field.raw .. " must stay undisclosed")
+            raw[field.raw] = field.value
+            advance(0.6)
+            assert(shown() == field.value, "the live panel must retry a masked " .. target .. " " .. field.raw)
+        end
+    end
+
+    reset()
+    popup(606, 1, link)
+    local marked = player("Mage", "MAGE", 0, 98)
+    drops[77] = {drop(17, clock, link, {marked})}
+    source = newSource()
+    advance(3)
+    marked.isWinner = secret
+    emit(event, 77, 17)
+    advance()
+    assert(not expect(source, 606).winner, "a masked winner marker must not declare a winner")
+    marked.isWinner = true
+    advance(0.6)
+    assert(expect(source, 606).winner and expect(source, 606).winner.name == "Mage",
+        "the live panel must recover a newly readable winner marker")
 end
 
 for _, event in ipairs({"LOOT_HISTORY_UPDATE_DROP", "LOOT_HISTORY_UPDATE_ENCOUNTER"}) do

@@ -153,6 +153,11 @@ local function deferHistoryRead(retries, encounter, lootKey, previousDeadline, n
     end
 end
 
+local function incompletePlayer(raw)
+    return not clean(raw, "table") or isSecret(raw.playerName) or isSecret(raw.state) or isSecret(raw.roll)
+        or isSecret(raw.playerClass) or isSecret(raw.playerGUID) or isSecret(raw.isSelf) or isSecret(raw.isWinner)
+end
+
 local function readHistory(api, interests, bindings, updates, previous, retries, now)
     local drops = previous or {}
     for identity in pairs(drops) do
@@ -199,10 +204,10 @@ local function readHistory(api, interests, bindings, updates, previous, retries,
             finished = winner ~= nil or allPassed or marked == true,
         }
         if not rollInfos or isSecret(raw.winner) or isSecret(raw.allPassed)
-            or (winner and (isSecret(winner.playerName) or isSecret(winner.state))) then return false end
+            or (winner and incompletePlayer(winner)) then return false end
         -- A readable list can still contain restricted participant rows.
         for _, roll in ipairs(rollInfos) do
-            if not clean(roll, "table") or isSecret(roll.playerName) or isSecret(roll.state) then return false end
+            if incompletePlayer(roll) then return false end
         end
     end
 

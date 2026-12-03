@@ -104,6 +104,7 @@ local function readRolls(rawRolls, stateTypes, previous, resolveLevels, playersB
     end
     local rolls = {}
     local complete = true
+    local retryDetails, maskedWinner
     for _, raw in ipairs(rawRolls) do
         local roll, state = readRoll(raw, stateTypes)
         if roll and roll.name then
@@ -139,6 +140,10 @@ local function readRolls(rawRolls, stateTypes, previous, resolveLevels, playersB
                     roll.class, roll.level = class, level
                 end
             end
+            if (not roll.class and isSecret(raw.playerClass)) or (not roll.value and isSecret(raw.roll)) then
+                retryDetails = true
+            end
+            maskedWinner = maskedWinner or isSecret(raw.isWinner)
             if guid and uniqueGUIDs[guid] then
                 playersByGUID[guid] = { class = roll.class, level = roll.level, state = state, value = roll.value }
             end
@@ -150,7 +155,7 @@ local function readRolls(rawRolls, stateTypes, previous, resolveLevels, playersB
     for guid, unique in pairs(uniqueGUIDs) do
         if not unique then playersByGUID[guid] = nil end
     end
-    return rolls, complete
+    return rolls, complete, retryDetails, maskedWinner
 end
 
 local function sameRolls(a, b)
@@ -1084,10 +1089,11 @@ function ns.NewCapture(callbacks)
             entry.startTime = slot.startTime
             changed = true
         end
-        local rolls, complete = readRolls(rollInfos, states, entry.rolls,
+        local rolls, rosterComplete, retryDetails, maskedWinner = readRolls(rollInfos, states, entry.rolls,
             not entry.done and not entry.closed and not baseline, slot.playersByGUID, presentationWinner)
         -- Preserve the last roster as a unit when a masked refresh would discard known votes.
-        local useCurrentRolls = rolls and (complete or coversRoster(rolls, entry.rolls))
+        local useCurrentRolls = rolls and (rosterComplete or coversRoster(rolls, entry.rolls))
+        local complete = rosterComplete and not retryDetails
         if useCurrentRolls and not sameRolls(entry.rolls, rolls) then
             entry.rolls = rolls
             changed = true
@@ -1127,6 +1133,8 @@ function ns.NewCapture(callbacks)
                 winnerClass = known and known.class
                 if not winnerClass and not baseline then winnerClass = groupMember(winnerName, winnerGUID) end
             end
+            if not winnerClass and ((winnerInfo and isSecret(winnerInfo.playerClass))
+                or (winningRoll and isSecret(winningRoll.playerClass))) then complete = false end
             if winnerType == "undecided" or winnerType == "pass" then winnerType = nil end
             local priorWinnerGUID = slot.winnerGUID
             local sameIdentity = winnerGUID and winnerGUID == priorWinnerGUID
@@ -1170,6 +1178,7 @@ function ns.NewCapture(callbacks)
         if (not winnerName and (winnerInfo or isSecret(raw.winner))) or (not entry.done and isSecret(raw.allPassed)) then
             complete = false
         end
+        if maskedWinner and not winnerInfo and not winningRoll and not allpassed then complete = false end
         if retries then
             if complete or (slot ~= originalSlot and retries[lootListKey] ~= retry) then
                 retries[lootListKey] = nil

@@ -1282,15 +1282,67 @@ for _, event in ipairs({"LOOT_HISTORY_UPDATE_DROP", "LOOT_HISTORY_UPDATE_ENCOUNT
     end
 end
 
-for _, maskedField in ipairs({"winner", "winnerName", "allPassed"}) do
+for _, event in ipairs({"LOOT_HISTORY_UPDATE_DROP", "LOOT_HISTORY_UPDATE_ENCOUNTER"}) do
+    for field, storedField in pairs({playerClass = "class", roll = "value"}) do
+        setDrops()
+        engine = new()
+        engine:Start()
+        local vote = roll("Voter without roster unit", "MAGE", 0, 76)
+        local fullValue = vote[field]
+        vote[field] = secret
+        setDrops(drop(32608, clock, {vote}))
+        engine:HandleEvent(event, 7, 32608)
+        assert(#row == 1 and #row[1].rolls == 1 and not row[1].rolls[1][storedField])
+        vote[field] = fullValue
+        advance(0.5)
+        assert(row[1].rolls[1][storedField] == fullValue,
+            "a restricted participant's " .. field .. " must recover without another " .. event)
+    end
+end
+
+do
+    setDrops()
+    engine = new()
+    engine:Start()
+    local getDrop = C_LootHistory.GetSortedInfoForDrop
+    local reads = 0
+    C_LootHistory.GetSortedInfoForDrop = function(encounter, key)
+        if key == 32609 then reads = reads + 1 end
+        return getDrop(encounter, key)
+    end
+    setDrops(drop(32609, clock, {roll("Voter without metadata", nil, 0)}))
+    emitDrop(engine, 32609)
+    assert(#row == 1 and #row[1].rolls == 1 and not row[1].rolls[1].value and not row[1].rolls[1].class)
+    advance(0.5)
+    assert(reads == 1, "an intentionally absent class or score needs no follow-up read")
+
+    local vote = roll("Known voter without roster unit", "MAGE", 0, 76)
+    vote.playerGUID = "Player-Offline"
+    local recorded = drop(32609, clock, {vote})
+    setDrops(recorded)
+    emitDrop(engine, 32609)
+    vote.playerClass, vote.roll = secret, secret
+    emitDrop(engine, 32609)
+    assert(#row == 2 and row[2].rolls[1].class == "MAGE" and row[2].rolls[1].value == 76)
+    advance(0.5)
+    assert(reads == 3, "class and score proven by the exact prior GUID need no redundant retry")
+    C_LootHistory.GetSortedInfoForDrop = getDrop
+end
+
+for _, maskedField in ipairs({"winner", "winnerName", "allPassed", "isWinner"}) do
     setDrops()
     engine = new()
     engine:Start()
     local partial = drop(267, clock, {terminalVote})
+    local contestant
     if maskedField == "winner" then
         partial.winner = secret
     elseif maskedField == "winnerName" then
         partial.winner = {playerName = secret, state = 3, roll = 87}
+    elseif maskedField == "isWinner" then
+        contestant = roll("Priest", "PRIEST", 3, 87)
+        contestant.isWinner = secret
+        partial.rollInfos = {contestant}
     else
         partial.allPassed = secret
     end
@@ -1299,6 +1351,8 @@ for _, maskedField in ipairs({"winner", "winnerName", "allPassed"}) do
     assert(#row == 1 and not row[1].winner and not row[1].allpassed)
     if maskedField == "allPassed" then
         partial.allPassed = true
+    elseif maskedField == "isWinner" then
+        contestant.isWinner = true
     else
         partial.winner = terminalVote
     end
@@ -1307,7 +1361,7 @@ for _, maskedField in ipairs({"winner", "winnerName", "allPassed"}) do
         "readable participants must not suppress a retry for an unreadable " .. maskedField)
 end
 
-for _, maskedField in ipairs({"state", "roll"}) do
+for maskedField, result in pairs({state = "winnerType", roll = "winnerValue", playerClass = "winnerClass"}) do
     setDrops()
     engine = new()
     engine:Start()
@@ -1316,7 +1370,6 @@ for _, maskedField in ipairs({"state", "roll"}) do
     winner[maskedField] = secret
     setDrops(drop(32606, clock, {terminalVote}, winner))
     emitDrop(engine, 32606)
-    local result = maskedField == "state" and "winnerType" or "winnerValue"
     local expected = maskedField == "state" and "need" or fullValue
     assert(row[1].done and row[1].winner == winner.playerName and not row[1][result])
     winner[maskedField] = fullValue
