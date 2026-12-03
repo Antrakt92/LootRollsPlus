@@ -2081,6 +2081,31 @@ do
     auditView:Render({entry}, false, false)
     assert(auditCard:IsVisible() and auditCard.placement == "left",
         "missing vertical bounds must still allow an unobstructed side placement")
+    prompt.mockLeft, prompt.mockRight = 620, 820
+    pawnAdvisor.mockLeft, pawnAdvisor.mockRight, pawnAdvisor.mockBottom, pawnAdvisor.mockTop = 100, 405, 1, 900
+    pawnAdvisor:Show()
+    auditView:Render({entry}, true, false)
+    local cardLeft, cardRight, cardBottom, cardTop =
+        auditCard.mockLeft, auditCard.mockRight, auditCard.mockBottom, auditCard.mockTop
+    auditCard.mockLeft, auditCard.mockRight, auditCard.mockBottom, auditCard.mockTop = 410, 615, nil, nil
+    local function toggleRoster()
+        local toggle = auditCard.toggle
+        toggle:GetScript("OnMouseDown")(toggle, "LeftButton")
+        toggle:GetScript("OnClick")(toggle, "LeftButton")
+    end
+    toggleRoster()
+    local roster = LootRollsPlusLiveDetails
+    assert(roster:IsVisible() and roster.lastPoint[2] == auditCard and roster.lastPoint[3] == "BOTTOMRIGHT",
+        "the roster must use a clear vertical lane when Pawn blocks its side and the card's Y is unavailable")
+    toggleRoster()
+    pawnAdvisor:Hide()
+    auditView:Render({entry}, true, false)
+    toggleRoster()
+    assert(roster:IsVisible() and roster.lastPoint[2] == auditCard and roster.lastPoint[3] == "TOPLEFT",
+        "a clear horizontal lane must still allow the roster when the card's Y is unavailable")
+    toggleRoster()
+    auditCard.mockLeft, auditCard.mockRight, auditCard.mockBottom, auditCard.mockTop =
+        cardLeft, cardRight, cardBottom, cardTop
     local blocker = CreateFrame("Frame", nil, UIParent)
     blocker.mockLeft, blocker.mockRight, blocker.mockBottom, blocker.mockTop = 300, 390, 350, 425
     blocker:Show()

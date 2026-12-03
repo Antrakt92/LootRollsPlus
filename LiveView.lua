@@ -492,9 +492,12 @@ local function positionDetails(frame, card)
     local screenHeight, height = UIParent:GetHeight(), frame:GetHeight()
     if not finite(screenHeight) or screenHeight < height then return false end
     local function canAlign(leftEdge, top)
-        if not top then return true end
+        if not leftEdge then return #layoutObstacles == 0 end
         -- The roster clamps on both axes, including when it anchors to a narrower card.
         local left = math.max(0, math.min(leftEdge, screenWidth - width))
+        if not top then
+            return not view.RectOverlaps(rectAt(left, 0, width, screenHeight), layoutObstacles)
+        end
         local bottom = math.max(0, math.min(top - height, screenHeight - height))
         return not view.RectOverlaps(rectAt(left, bottom, width, height), layoutObstacles)
     end
@@ -504,6 +507,10 @@ local function positionDetails(frame, card)
             local leftEdge = card.onRight and bounds.left or bounds.right - width
             local bottom = above and bounds.top + GAP or bounds.bottom - height - GAP
             if bottom < 0 or bottom + height > screenHeight or not canAlign(leftEdge, bottom + height) then return false end
+        else
+            local edge = scalePosition(anchor, card.onRight and "GetLeft" or "GetRight")
+            local leftEdge = edge and (card.onRight and edge or edge - width)
+            if not canAlign(leftEdge) then return false end
         end
         attachVertically(frame, anchor, card.onRight, above)
         return true
