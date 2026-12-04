@@ -1,0 +1,78 @@
+import hashlib
+import importlib.util
+import io
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+from zipfile import ZipFile
+
+
+SOURCE = Path(__file__).resolve().parents[1] / ".github/actions/curseforge-publish/publish.py"
+SPEC = importlib.util.spec_from_file_location("curseforge_publish", SOURCE)
+publish = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(publish)
+
+HISTORY = "# Changelog\n\n## 1.4.6 — Current\n\n- Fix\n\n## 1.4.5 — Previous\n\n- Feature\n"
+REPO = "Antrakt92/LootRollsPlus"
+TAG = "v1.4.6"
+
+
+def fixture(changelog=HISTORY, interface=16001):
+    dest = io.BytesIO()
+    with ZipFile(dest, "w") as archive:
+        archive.writestr("LootRollsPlus/CHANGELOG.md", changelog)
+        archive.writestr("LootRollsPlus/LootRollsPlus.toc", f"## Interface: {interface}\n## Version: 1.4.6\n")
+    data = dest.getvalue()
+    return data, {
+        "draft": False, "tag_name": TAG, "published_at": "2026-12-03T20:00:00Z", "prerelease": False,
+        "assets": [{
+            "name": "LootRollsPlus-1.4.6.zip", "state": "uploaded",
+            "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
+        }],
+    }
+
+
+class CurseForgePublishTests(unittest.TestCase):
+    def test_exact_package_and_full_history(self):
+        data, event = fixture()
+        project, [entry] = publish.make_plan(REPO, TAG, event, HISTORY, lambda _: data)
+        self.assertEqual((project, *entry[:4]), (1806323, "forever", "LootRollsPlus-1.4.6.zip", data, "1.60.1"))
+        content_type, payload = publish.form({"changelog": HISTORY}, entry[1], data)
+        self.assertIn("multipart/form-data", content_type)
+        self.assertIn(b"Previous", payload)
+        self.assertIn(data, payload)
+
+    def test_declines_truncated_archive(self):
+        data, event = fixture(HISTORY.split("## 1.4.5")[0])
+        with self.assertRaisesRegex(ValueError, "changelog differs"):
+            publish.make_plan(REPO, TAG, event, HISTORY, lambda _: data)
+
+    def test_declines_truncated_tagged_history(self):
+        with patch.object(publish, "command", side_effect=[b"v1.4.6\nv1.4.5\n", HISTORY.encode()]):
+            with self.assertRaisesRegex(ValueError, "lost version entries"):
+                publish.verify_history("sha", "1.4.6", HISTORY.split("## 1.4.5")[0])
+
+    def test_declines_wrong_flavor_and_changed_zip(self):
+        data, event = fixture(interface=120107)
+        with self.assertRaisesRegex(ValueError, "client flavor"):
+            publish.make_plan(REPO, TAG, event, HISTORY, lambda _: data)
+        with self.assertRaisesRegex(ValueError, "digest mismatch"):
+            publish.make_plan(REPO, TAG, event, HISTORY, lambda _: data + b"other")
+
+    def test_game_versions_must_match_exactly_one_flavor(self):
+        forever = {"id": 1600100, "name": "1.60.1", "gameVersionTypeID": 88568}
+        retail = dict(forever, id=1, gameVersionTypeID=517)
+        self.assertEqual(publish.game_version_id([forever, retail], "1.60.1", "forever"), 1600100)
+        for rows in ([retail], [forever, forever]):
+            with self.assertRaises(ValueError):
+                publish.game_version_id(rows, "1.60.1", "forever")
+
+    def test_declines_republished_release(self):
+        with patch.object(publish, "command", return_value=b"20\n17\n"):
+            with self.assertRaisesRegex(ValueError, "already had a publication run"):
+                publish.check_previous_runs(REPO, TAG, "sha", 20)
+            publish.check_previous_runs(REPO, TAG, "sha", 17)
+
+
+if __name__ == "__main__":
+    unittest.main()

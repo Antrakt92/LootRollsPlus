@@ -1,0 +1,236 @@
+"""Publish the exact GitHub release ZIPs with their cumulative changelog."""
+
+import hashlib
+import io
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+import uuid
+import zipfile
+
+
+VERSION = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+HEADING = re.compile(rf"^##[ \t]+v?({VERSION})(?=[ \t]|$)", re.MULTILINE)
+API = "https://wow.curseforge.com/api"
+GAME_TYPES = {"retail": 517, "forever": 88568}
+PROJECTS = {
+    "Antrakt92/LootRollsPlus": (
+        1806323, "Loot Rolls Plus", "LootRollsPlus", {"forever": "LootRollsPlus-{version}.zip"},
+    ),
+    "Antrakt92/AntraktFonts": (
+        1783613, "Antrakt Fonts", "AntraktFonts",
+        {"retail": "AntraktFonts-{version}-retail.zip", "forever": "AntraktFonts-{version}-forever.zip"},
+    ),
+    "Antrakt92/AntraktGuildRecruiter": (
+        1840735, "Antrakt Guild Recruiter", "GuildWelcomeForever",
+        {"forever": "AntraktGuildRecruiter-{version}.zip"},
+    ),
+    "Antrakt92/DungeonPro": (
+        1753176, "Dungeon Pro", "DungeonPro", {"forever": "DungeonPro-{version}-Forever.zip"},
+    ),
+    "Antrakt92/LFGPartyFinder": (
+        1806423, "LFG Party Finder", "PartyFinderForever", {"forever": "LFGPartyFinder-{version}.zip"},
+    ),
+}
+
+
+def command(*args):
+    return subprocess.check_output(args)
+
+
+def text(data):
+    return data.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
+
+
+def select_assets(release, tag, patterns):
+    if release["draft"] or release["tag_name"] != tag or not release["published_at"]:
+        raise ValueError("GitHub release is not published for the requested tag")
+    names = {pattern.format(version=tag[1:]): flavor for flavor, pattern in patterns.items()}
+    assets = [asset for asset in release["assets"] if asset["name"].lower().endswith(".zip")]
+    if not assets or not {asset["name"] for asset in assets} <= names.keys():
+        raise ValueError("GitHub release must contain only the expected installable ZIPs")
+    if len(assets) != len({asset["name"] for asset in assets}):
+        raise ValueError("GitHub release contains duplicate ZIP names")
+    for asset in assets:
+        if asset["state"] != "uploaded" or not re.fullmatch(r"sha256:[0-9a-f]{64}", asset.get("digest") or ""):
+            raise ValueError(f"GitHub has no SHA-256 receipt for {asset['name']}")
+    return [(names[asset["name"]], asset) for asset in assets]
+
+
+def archive_game_version(data, addon, flavor, version, changelog, project_id):
+    if not changelog.lstrip().startswith("# ") or HEADING.findall(changelog)[:1] != [version]:
+        raise ValueError("Tagged changelog must start with the published version")
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        names = archive.namelist()
+        if len(set(names)) != len(names) or any(
+            not name.startswith(f"{addon}/") or "\\" in name or ".." in PurePosixPath(name).parts
+            for name in names
+        ):
+            raise ValueError("Unsafe or unexpected ZIP layout")
+        tocs = [name for name in names if name.lower().endswith(".toc")]
+        if tocs != [f"{addon}/{addon}.toc"]:
+            raise ValueError("Expected one primary addon TOC")
+        if text(archive.read(f"{addon}/CHANGELOG.md")) != changelog:
+            raise ValueError("ZIP changelog differs from the tagged changelog")
+        toc = text(archive.read(tocs[0]))
+    if re.findall(r"^## Version:[ \t]*(\S+)[ \t]*$", toc, re.MULTILINE) != [version]:
+        raise ValueError("ZIP TOC version does not match the tag")
+    project_ids = re.findall(r"^## X-Curse-Project-ID:[ \t]*(\S+)[ \t]*$", toc, re.MULTILINE)
+    if project_ids and project_ids != [str(project_id)]:
+        raise ValueError("ZIP TOC CurseForge project does not match")
+    interfaces = re.findall(r"^## Interface:[ \t]*([0-9]{5,6})[ \t]*$", toc, re.MULTILINE)
+    if len(interfaces) != 1:
+        raise ValueError("Expected one numeric Interface in the ZIP TOC")
+    interface = int(interfaces[0])
+    major, remainder = divmod(interface, 10000)
+    minor, patch = divmod(remainder, 100)
+    if (flavor == "forever" and major != 1) or (flavor == "retail" and major < 10):
+        raise ValueError("ZIP TOC Interface does not match the client flavor")
+    return f"{major}.{minor}.{patch}"
+
+
+def game_version_id(rows, version, flavor):
+    matches = [
+        row["id"] for row in rows
+        if row.get("name") == version and row.get("gameVersionTypeID") == GAME_TYPES[flavor]
+        and type(row.get("id")) is int and row["id"] > 0
+    ]
+    if len(matches) != 1:
+        raise ValueError(f"Expected one CurseForge game version for {flavor} {version}")
+    return matches[0]
+
+
+def form(metadata, name, data):
+    boundary = uuid.uuid4().hex
+    fields = [
+        f'--{boundary}\r\nContent-Disposition: form-data; name="metadata"\r\n'
+        'Content-Type: application/json\r\n\r\n',
+        f'\r\n--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n'
+        'Content-Type: application/zip\r\n\r\n',
+    ]
+    payload = fields[0].encode() + json.dumps(metadata, ensure_ascii=False).encode()
+    payload += fields[1].encode() + data + f"\r\n--{boundary}--\r\n".encode()
+    return f"multipart/form-data; boundary={boundary}", payload
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def curseforge(path, token, body=None, content_type=None, timeout=60):
+    headers = {"Accept": "application/json", "X-Api-Token": token}
+    if content_type:
+        headers["Content-Type"] = content_type
+    request = urllib.request.Request(f"{API}/{path}", data=body, headers=headers)
+    try:
+        with urllib.request.build_opener(NoRedirect()).open(request, timeout=timeout) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as error:
+        raise ValueError(f"CurseForge returned HTTP {error.code} for {path}") from None
+    except (OSError, ValueError):
+        raise ValueError(f"Could not confirm CurseForge response for {path}") from None
+
+
+def make_plan(repository, tag, release, changelog, download):
+    project, title, addon, patterns = PROJECTS[repository]
+    plan = []
+    for flavor, asset in select_assets(release, tag, patterns):
+        name = asset["name"]
+        data = download(asset)
+        if "sha256:" + hashlib.sha256(data).hexdigest() != asset["digest"]:
+            raise ValueError(f"ZIP digest mismatch: {name}")
+        version = archive_game_version(data, addon, flavor, tag[1:], changelog, project)
+        label = f"{title} {tag[1:]}" + (" Beta" if release["prerelease"] else "")
+        plan.append((flavor, name, data, version, f"{label} — {flavor.title()}"))
+    return project, plan
+
+
+def check_previous_runs(repository, tag, commit, run_id):
+    endpoint = f"repos/{repository}/actions/workflows/curseforge-release.yml/runs"
+    ids = command(
+        "gh", "api", "--method", "GET", "--paginate", endpoint,
+        "-f", "event=release", "-f", f"branch={tag}", "-f", f"head_sha={commit}",
+        "-F", "per_page=100", "--jq", ".workflow_runs[].id",
+    ).decode().splitlines()
+    if any(int(previous) < run_id for previous in ids):
+        raise ValueError(f"{tag} already had a publication run. Reconcile CurseForge before recovery.")
+
+
+def verify_history(commit, version, changelog):
+    previous = command(
+        "git", "for-each-ref", "--merged", commit, "--sort=-version:refname",
+        "--format=%(refname:short)", "refs/tags",
+    ).decode().splitlines()
+    published_before = next((
+        candidate for candidate in previous
+        if candidate != f"v{version}" and re.fullmatch(rf"v{VERSION}", candidate)
+    ), None)
+    if published_before is None:
+        return
+    old_history = text(command("git", "show", f"{published_before}:CHANGELOG.md"))
+    if set(HEADING.findall(old_history)) - set(HEADING.findall(changelog)):
+        raise ValueError(f"Tagged changelog lost version entries from {published_before}")
+
+
+def main():
+    if os.environ.get("GITHUB_EVENT_NAME") != "release" or os.environ.get("GITHUB_RUN_ATTEMPT") != "1":
+        raise ValueError("Publishing requires the first run of a GitHub Release publication")
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+    repository = os.environ["GITHUB_REPOSITORY"]
+    tag = event["release"]["tag_name"]
+    if event["action"] != "published" or not re.fullmatch(rf"v{VERSION}", tag):
+        raise ValueError("Expected a published release with an exact vMAJOR.MINOR.PATCH tag")
+    if repository not in PROJECTS or os.environ["GITHUB_REF"] != f"refs/tags/{tag}":
+        raise ValueError("Unexpected repository or release ref")
+    commit = command("git", "rev-parse", f"{tag}^{{commit}}").decode().strip()
+    if commit != os.environ["GITHUB_SHA"]:
+        raise ValueError("GitHub event and checked-out tag resolve to different commits")
+    if subprocess.run(["git", "merge-base", "--is-ancestor", commit, "origin/main"], check=False).returncode:
+        raise ValueError("Release tag must be reachable from origin/main")
+
+    check_previous_runs(repository, tag, commit, int(os.environ["GITHUB_RUN_ID"]))
+    release_id = int(event["release"]["id"])
+    release = json.loads(command("gh", "api", f"repos/{repository}/releases/{release_id}"))
+    changelog = text(command("git", "show", f"{commit}:CHANGELOG.md"))
+    verify_history(commit, tag[1:], changelog)
+    project, plan = make_plan(repository, tag, release, changelog, lambda asset: command(
+        "gh", "api", "-H", "Accept: application/octet-stream", f"repos/{repository}/releases/assets/{int(asset['id'])}",
+    ))
+    token = os.environ.get("CF_API_KEY", "").strip()
+    if not token:
+        raise ValueError("The marketplace-release environment needs the CF_API_KEY secret")
+    rows = curseforge("game/wow/versions", token)
+    uploads = []
+    for flavor, name, data, version, display_name in plan:
+        metadata = {
+            "displayName": display_name,
+            "gameVersions": [game_version_id(rows, version, flavor)],
+            "releaseType": "beta" if release["prerelease"] else "release",
+            "changelog": changelog,
+            "changelogType": "markdown",
+        }
+        uploads.append((name, *form(metadata, name, data)))
+    for name, content_type, payload in uploads:
+        try:
+            receipt = curseforge(f"projects/{project}/upload-file", token, payload, content_type)
+            file_id = receipt.get("id")
+            if type(file_id) is not int or file_id <= 0:
+                raise ValueError("Missing or invalid file ID")
+        except (AttributeError, ValueError) as error:
+            raise ValueError(f"{name}: {error}. Check CurseForge file state before any recovery.") from None
+        print(f"Accepted {name}: CurseForge project {project}, file {file_id}", flush=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (KeyError, OSError, subprocess.CalledProcessError, ValueError, zipfile.BadZipFile) as error:
+        if isinstance(error, subprocess.CalledProcessError):
+            sys.exit(f"Release validation command failed ({error.cmd[0]}, exit {error.returncode}).")
+        sys.exit(str(error))

@@ -1,0 +1,15 @@
+name: Publish the GitHub release assets to CurseForge
+description: Validate the release ZIPs and upload them with the complete tagged changelog
+inputs:
+  curseforge-token:
+    description: CurseForge author upload token
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Validate release and upload to CurseForge
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        CF_API_KEY: ${{ inputs.curseforge-token }}
+      run: python3 "$GITHUB_ACTION_PATH/publish.py"
