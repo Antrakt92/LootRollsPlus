@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.7 — 05-Dec-2026 — Winner details and loot panel placement
+
+- Keep the winner’s roll and class when another player has the same name and the game provides the winner’s exact identity.
+- Keep live roll panels clear of Pawn and Blizzard loot prompts when those windows briefly lose their vertical position.
+- Skip gear warnings and equipment checks for incomplete item links.
+
 ## 1.4.6 — 03-Dec-2026 — Roll details and panel placement
 
 - Recover temporarily hidden roll numbers, classes, and winner details in the live panel and History.
