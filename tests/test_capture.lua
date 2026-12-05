@@ -400,6 +400,24 @@ assert(ns.GetItemLinkIdentity(link) == ns.GetItemLinkIdentity(distinctColor))
 assert(ns.GetItemLinkIdentity(link) ~= ns.GetItemLinkIdentity(variant))
 assert(ns.GetItemLinkIdentity(secret) == nil)
 
+do
+    local winner = roll("Mirror", "MAGE", 0, 98)
+    winner.playerGUID = "Player-Winner"
+    local rival = roll("Mirror", "PALADIN", 3, 60)
+    rival.playerGUID = nil
+    for _, roster in ipairs({{rival, winner}, {winner, rival}, {secret, winner}}) do
+        assert(ns.FindWinningLootRoll(roster, "Mirror", "Player-Winner", "MAGE") == winner,
+            "a unique exact winner GUID must outrank incomplete roster rows")
+    end
+    local duplicateGUID = roll("Mirror", "MAGE", 0, 99)
+    duplicateGUID.playerGUID = winner.playerGUID
+    assert(not ns.FindWinningLootRoll({winner, duplicateGUID, rival}, "Mirror", winner.playerGUID, "MAGE"),
+        "duplicate exact GUIDs must not fall through to a weaker name match")
+    rival.playerGUID = secret
+    assert(not ns.FindWinningLootRoll({rival}, "Mirror", winner.playerGUID, "PALADIN"),
+        "a restricted participant GUID cannot satisfy a known winner GUID by name")
+end
+
 setDrops()
 engine = new()
 engine:Start()

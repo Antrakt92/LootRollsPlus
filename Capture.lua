@@ -169,8 +169,8 @@ end
 
 function ns.FindWinningLootRoll(rawRolls, winnerName, winnerGUID, winnerClass)
     if not clean(rawRolls, "table") then return nil end
-    local marked, matched
-    local duplicateName, hiddenName
+    local marked, exactGUID, matchedName
+    local duplicateGUID, duplicateName, hiddenName
     for _, raw in ipairs(rawRolls) do
         if clean(raw, "table") then
             local name = nonempty(raw.playerName)
@@ -179,10 +179,12 @@ function ns.FindWinningLootRoll(rawRolls, winnerName, winnerGUID, winnerClass)
                 if marked then return nil, true end
                 marked = raw
             end
-            if (winnerGUID and guid == winnerGUID)
-                or (winnerGUID ~= false and name and name == winnerName and (not winnerGUID or not guid)) then
-                duplicateName = duplicateName or matched ~= nil
-                matched = raw
+            if winnerGUID and guid == winnerGUID then
+                duplicateGUID = duplicateGUID or exactGUID ~= nil
+                exactGUID = raw
+            elseif winnerGUID ~= false and name and name == winnerName and (not winnerGUID or not guid) then
+                duplicateName = duplicateName or matchedName ~= nil or (winnerGUID and isSecret(raw.playerGUID))
+                matchedName = raw
             elseif not name and (not winnerGUID or not guid) then
                 hiddenName = true
             end
@@ -190,7 +192,10 @@ function ns.FindWinningLootRoll(rawRolls, winnerName, winnerGUID, winnerClass)
             hiddenName = true
         end
     end
-    local candidate = marked or (not duplicateName and not hiddenName and matched)
+    local candidate = marked
+    if not candidate and not duplicateGUID then
+        candidate = exactGUID or (not duplicateName and not hiddenName and matchedName)
+    end
     if not candidate then return nil end
     local name = nonempty(candidate.playerName)
     local class = nonempty(candidate.playerClass)
