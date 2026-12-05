@@ -1,6 +1,7 @@
 import hashlib
 import importlib.util
 import io
+import json
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -26,7 +27,7 @@ def fixture(changelog=HISTORY, interface=16001):
     return data, {
         "draft": False, "tag_name": TAG, "published_at": "2026-12-03T20:00:00Z", "prerelease": False,
         "assets": [{
-            "name": "LootRollsPlus-1.4.6.zip", "state": "uploaded",
+            "id": 42, "name": "LootRollsPlus-1.4.6.zip", "state": "uploaded",
             "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
         }],
     }
@@ -48,9 +49,15 @@ class CurseForgePublishTests(unittest.TestCase):
             publish.make_plan(REPO, TAG, event, HISTORY, lambda _: data)
 
     def test_declines_truncated_tagged_history(self):
-        with patch.object(publish, "command", side_effect=[b"v1.4.6\nv1.4.5\n", HISTORY.encode()]):
-            with self.assertRaisesRegex(ValueError, "lost version entries"):
-                publish.verify_history("sha", "1.4.6", HISTORY.split("## 1.4.5")[0])
+        for changelog in (HISTORY.split("## 1.4.5")[0], HISTORY.replace("- Feature\n", "")):
+            with patch.object(publish, "command", side_effect=[b"v1.4.6\nv1.4.5\n", HISTORY.encode()]):
+                with self.assertRaisesRegex(ValueError, "lost or changed published entries"):
+                    publish.verify_history("sha", "1.4.6", changelog)
+
+    def test_retains_older_version_blocks(self):
+        previous = "# Changelog\n\n## 1.4.5 — Previous\n\n- Feature\n"
+        with patch.object(publish, "command", side_effect=[b"v1.4.6\nv1.4.5\n", previous.encode()]):
+            publish.verify_history("sha", "1.4.6", HISTORY)
 
     def test_declines_wrong_flavor_and_changed_zip(self):
         data, event = fixture(interface=120107)
@@ -58,6 +65,15 @@ class CurseForgePublishTests(unittest.TestCase):
             publish.make_plan(REPO, TAG, event, HISTORY, lambda _: data)
         with self.assertRaisesRegex(ValueError, "digest mismatch"):
             publish.make_plan(REPO, TAG, event, HISTORY, lambda _: data + b"other")
+
+    def test_release_snapshot_detects_replaced_zip_or_changed_channel(self):
+        _, published = fixture()
+        publish.verify_release_snapshot(REPO, TAG, published, published)
+        replaced = dict(published, assets=[dict(published["assets"][0], id=43)])
+        reclassified = dict(published, prerelease=True)
+        for current in (replaced, reclassified):
+            with self.assertRaisesRegex(ValueError, "changed after publication"):
+                publish.verify_release_snapshot(REPO, TAG, published, current)
 
     def test_game_versions_must_match_exactly_one_flavor(self):
         forever = {"id": 1600100, "name": "1.60.1", "gameVersionTypeID": 88568}
@@ -68,10 +84,33 @@ class CurseForgePublishTests(unittest.TestCase):
                 publish.game_version_id(rows, "1.60.1", "forever")
 
     def test_declines_republished_release(self):
-        with patch.object(publish, "command", return_value=b"20\n17\n"):
+        with patch.object(publish, "command", return_value=b"20\n17\n") as command:
             with self.assertRaisesRegex(ValueError, "already had a publication run"):
-                publish.check_previous_runs(REPO, TAG, "sha", 20)
-            publish.check_previous_runs(REPO, TAG, "sha", 17)
+                publish.check_previous_runs(REPO, TAG, 20)
+            publish.check_previous_runs(REPO, TAG, 17)
+            self.assertIn(f"branch={TAG}", command.call_args.args)
+            self.assertFalse(any(arg.startswith("head_sha=") for arg in command.call_args.args))
+
+    def test_public_readback_distinguishes_approval_from_acceptance(self):
+        args = (1806323, 42, "LootRollsPlus-1.4.6.zip", 10, "1.60.1", False)
+        row = dict(id=42, projectId=1806323, fileName=args[2], fileLength=10, gameVersions=["1.60.1"], releaseType=1)
+        def verify(**changes):
+            payload = json.dumps({"data": dict(row, **changes)}).encode()
+            with patch.object(publish.urllib.request, "urlopen", return_value=io.BytesIO(payload)):
+                return publish.verify_public_file(*args)
+
+        self.assertEqual(verify(status=4), "public file verified")
+        self.assertIn("awaiting public approval", verify(status=1))
+        with self.assertRaisesRegex(ValueError, "terminal status"):
+            verify(status=5)
+        with self.assertRaisesRegex(ValueError, "unexpected game versions"):
+            verify(status=4, gameVersions=["12.1.7"])
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            verify(status=4, fileLength=11)
+        with self.assertRaisesRegex(ValueError, "unexpected release channel"):
+            verify(status=4, releaseType=2)
+        with patch.object(publish.urllib.request, "urlopen", side_effect=OSError):
+            self.assertEqual(publish.verify_public_file(*args), "public visibility not yet verified")
 
 
 if __name__ == "__main__":

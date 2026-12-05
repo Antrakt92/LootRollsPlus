@@ -1,5 +1,6 @@
 """Publish the exact GitHub release ZIPs with their cumulative changelog."""
 
+from collections import Counter
 import hashlib
 import io
 import json
@@ -18,6 +19,8 @@ VERSION = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 HEADING = re.compile(rf"^##[ \t]+v?({VERSION})(?=[ \t]|$)", re.MULTILINE)
 API = "https://wow.curseforge.com/api"
 GAME_TYPES = {"retail": 517, "forever": 88568}
+PUBLIC_STATUSES = {4, 10}
+FAILED_STATUSES = {2, 5, 6, 7, 8, 12, 15}
 PROJECTS = {
     "Antrakt92/LootRollsPlus": (
         1806323, "Loot Rolls Plus", "LootRollsPlus", {"forever": "LootRollsPlus-{version}.zip"},
@@ -60,6 +63,19 @@ def select_assets(release, tag, patterns):
         if asset["state"] != "uploaded" or not re.fullmatch(r"sha256:[0-9a-f]{64}", asset.get("digest") or ""):
             raise ValueError(f"GitHub has no SHA-256 receipt for {asset['name']}")
     return [(names[asset["name"]], asset) for asset in assets]
+
+
+def verify_release_snapshot(repository, tag, published, current):
+    patterns = PROJECTS[repository][3]
+
+    def fingerprints(release):
+        return {
+            (flavor, asset["name"], asset["id"], asset["digest"])
+            for flavor, asset in select_assets(release, tag, patterns)
+        }
+
+    if published["prerelease"] != current["prerelease"] or fingerprints(published) != fingerprints(current):
+        raise ValueError("GitHub release assets or channel changed after publication")
 
 
 def archive_game_version(data, addon, flavor, version, changelog, project_id):
@@ -137,6 +153,32 @@ def curseforge(path, token, body=None, content_type=None, timeout=60):
         raise ValueError(f"Could not confirm CurseForge response for {path}") from None
 
 
+def verify_public_file(project, file_id, name, size, version, prerelease):
+    url = f"https://www.curseforge.com/api/v1/mods/{project}/files/{file_id}"
+    request = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "CurseForge-release-verifier/1"})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            row = json.load(response)["data"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return "public visibility not yet verified"
+    if not isinstance(row, dict):
+        return "public visibility not yet verified"
+    status = row.get("status")
+    if type(status) is not int:
+        return "public visibility not yet verified"
+    if status in FAILED_STATUSES:
+        raise ValueError(f"CurseForge file {file_id} entered terminal status {status}")
+    if status not in PUBLIC_STATUSES:
+        return f"awaiting public approval (status {status})"
+    if (row.get("id"), row.get("projectId"), row.get("fileName"), row.get("fileLength")) != (file_id, project, name, size):
+        raise ValueError(f"CurseForge public file {file_id} does not match the accepted upload")
+    if row.get("gameVersions") != [version]:
+        raise ValueError(f"CurseForge public file {file_id} has unexpected game versions")
+    if row.get("releaseType") != (2 if prerelease else 1):
+        raise ValueError(f"CurseForge public file {file_id} has an unexpected release channel")
+    return "public file verified"
+
+
 def make_plan(repository, tag, release, changelog, download):
     project, title, addon, patterns = PROJECTS[repository]
     plan = []
@@ -151,14 +193,14 @@ def make_plan(repository, tag, release, changelog, download):
     return project, plan
 
 
-def check_previous_runs(repository, tag, commit, run_id):
+def check_previous_runs(repository, tag, run_number):
     endpoint = f"repos/{repository}/actions/workflows/curseforge-release.yml/runs"
-    ids = command(
+    runs = command(
         "gh", "api", "--method", "GET", "--paginate", endpoint,
-        "-f", "event=release", "-f", f"branch={tag}", "-f", f"head_sha={commit}",
-        "-F", "per_page=100", "--jq", ".workflow_runs[].id",
+        "-f", "event=release", "-f", f"branch={tag}",
+        "-F", "per_page=100", "--jq", ".workflow_runs[].run_number",
     ).decode().splitlines()
-    if any(int(previous) < run_id for previous in ids):
+    if any(int(previous) < run_number for previous in runs):
         raise ValueError(f"{tag} already had a publication run. Reconcile CurseForge before recovery.")
 
 
@@ -174,8 +216,15 @@ def verify_history(commit, version, changelog):
     if published_before is None:
         return
     old_history = text(command("git", "show", f"{published_before}:CHANGELOG.md"))
-    if set(HEADING.findall(old_history)) - set(HEADING.findall(changelog)):
-        raise ValueError(f"Tagged changelog lost version entries from {published_before}")
+    missing = release_sections(old_history) - release_sections(changelog)
+    if missing:
+        versions = ", ".join(sorted({section.splitlines()[0] for section in missing}))
+        raise ValueError(f"Tagged changelog lost or changed published entries from {published_before}: {versions}")
+
+
+def release_sections(changelog):
+    sections = re.split(r"^##[ \t]+", changelog, flags=re.MULTILINE)[1:]
+    return Counter(section.strip() for section in sections if re.match(rf"v?{VERSION}(?=[ \t\n]|$)", section))
 
 
 def main():
@@ -194,9 +243,10 @@ def main():
     if subprocess.run(["git", "merge-base", "--is-ancestor", commit, "origin/main"], check=False).returncode:
         raise ValueError("Release tag must be reachable from origin/main")
 
-    check_previous_runs(repository, tag, commit, int(os.environ["GITHUB_RUN_ID"]))
+    check_previous_runs(repository, tag, int(os.environ["GITHUB_RUN_NUMBER"]))
     release_id = int(event["release"]["id"])
     release = json.loads(command("gh", "api", f"repos/{repository}/releases/{release_id}"))
+    verify_release_snapshot(repository, tag, event["release"], release)
     changelog = text(command("git", "show", f"{commit}:CHANGELOG.md"))
     verify_history(commit, tag[1:], changelog)
     project, plan = make_plan(repository, tag, release, changelog, lambda asset: command(
@@ -215,8 +265,9 @@ def main():
             "changelog": changelog,
             "changelogType": "markdown",
         }
-        uploads.append((name, *form(metadata, name, data)))
-    for name, content_type, payload in uploads:
+        uploads.append((name, len(data), version, *form(metadata, name, data)))
+    accepted = []
+    for name, size, version, content_type, payload in uploads:
         try:
             receipt = curseforge(f"projects/{project}/upload-file", token, payload, content_type)
             file_id = receipt.get("id")
@@ -225,6 +276,10 @@ def main():
         except (AttributeError, ValueError) as error:
             raise ValueError(f"{name}: {error}. Check CurseForge file state before any recovery.") from None
         print(f"Accepted {name}: CurseForge project {project}, file {file_id}", flush=True)
+        accepted.append((file_id, name, size, version))
+    for file_id, name, size, version in accepted:
+        status = verify_public_file(project, file_id, name, size, version, release["prerelease"])
+        print(f"CurseForge file {file_id}: {status}", flush=True)
 
 
 if __name__ == "__main__":

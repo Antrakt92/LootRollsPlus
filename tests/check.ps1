@@ -22,3 +22,5 @@ foreach ($test in $tests.GetEnumerator()) {
     & lua5.1 (Join-Path $PSScriptRoot "$($test.Key).lua") $test.Value
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
+& python -B -m unittest discover -s $PSScriptRoot -p 'test_*.py'
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
