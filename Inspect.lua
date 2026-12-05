@@ -29,10 +29,8 @@ local function read(method, ...)
 end
 
 local function slotNames(link)
-    local identity = ns.GetItemLinkIdentity(link)
-    if not identity or not C_Item or type(C_Item.GetItemInfoInstant) ~= "function" then return end
-    local itemID = tonumber(identity:match("^item:(%d+):") or identity:match("^item:(%d+)$"))
-    if not itemID or itemID < 1 or itemID == math.huge then return end
+    local itemID = ns.GetLootItemID(link)
+    if not itemID or not C_Item or type(C_Item.GetItemInfoInstant) ~= "function" then return end
     local ok, actualID, _, _, location = pcall(C_Item.GetItemInfoInstant, link)
     if not ok or isSecret(actualID) or isSecret(location) then return end
     if actualID == nil or (actualID == itemID and location == nil) then return nil, true end

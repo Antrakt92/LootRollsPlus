@@ -86,10 +86,8 @@ function Gear.Classify(link, classFile, rollType, playerLevel)
     classFile = clean(classFile, "string")
     local classBit = classBits[classFile]
     if not classBit then return end
-    link = clean(link, "string")
-    if not link then return end
-    local linkedID = tonumber(link:match("|Hitem:(%d+)[:|]"))
-    if not clean(linkedID, "number") or linkedID < 1 then return end
+    local linkedID = addon.GetLootItemID(link)
+    if not linkedID then return end
     if not C_Item or type(C_Item.GetItemInfoInstant) ~= "function" then return end
 
     local ok, id, _, _, equipLocation, _, itemClass, subclass = pcall(C_Item.GetItemInfoInstant, link)

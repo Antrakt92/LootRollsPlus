@@ -8,13 +8,20 @@ end
 
 function ns.ParseLootItemLink(value)
     if isSecret(value) or type(value) ~= "string" or value:find("%c") then return end
-    local identity = stripColor(value):match("^|H(item:%d+[^|]*)|h%[[^|]+%]|h$")
-    if identity then return value, identity end
+    local identity, digits, suffix = stripColor(value):match("^|H(item:(%d+)([^|]*))|h%[[^|]+%]|h$")
+    if not identity or (suffix ~= "" and suffix:sub(1, 1) ~= ":") then return end
+    local id = tonumber(digits)
+    if id and id > 0 and id < math.huge then return value, identity, id end
 end
 
 function ns.GetItemLinkIdentity(value)
     local _, identity = ns.ParseLootItemLink(value)
     return identity
+end
+
+function ns.GetLootItemID(value)
+    local _, _, id = ns.ParseLootItemLink(value)
+    return id
 end
 
 function ns.ParseLootPlayerName(value)

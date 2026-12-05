@@ -12,6 +12,7 @@ local instant = function(itemLink)
     return 12345, "Item", "Item subclass", slot, 123, itemClass, itemSubclass
 end
 C_Item = {GetItemInfoInstant = instant}
+assert(loadfile((source:match("^(.*[/\\])") or "") .. "LootLink.lua"))("LootRollsPlus", namespace)
 assert(loadfile(source))("LootRollsPlus", namespace)
 local classify = namespace.Gear.Classify
 
@@ -33,6 +34,12 @@ expect("DRUID", 60, "atypical")
 expect("PRIEST", 60)
 expect("MAGE", 60)
 expect("WARLOCK", 60)
+local beforeMalformed = reads
+assert(not classify("prefix " .. link, "PALADIN", "need", 30))
+assert(not namespace.GetItemLinkIdentity("|Hitem:12345bad|h[Test gear]|h"))
+assert(not namespace.GetItemLinkIdentity("|Hitem:0|h[Test gear]|h"))
+assert(namespace.GetLootItemID("|Hitem:12345|h[Test gear]|h") == 12345)
+assert(reads == beforeMalformed, "Malformed links must never be passed to the item API")
 
 setItem(4, 2, "INVTYPE_CHEST")
 expect("WARRIOR", 39, "atypical")

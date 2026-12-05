@@ -465,7 +465,7 @@ local function SetResult(row, name, class, measuredWidth)
 end
 
 local function ItemIcon(link)
-    local id = tonumber(link:match("|Hitem:(%d+)"))
+    local id = ns.GetLootItemID(link)
     if id and C_Item and C_Item.GetItemIconByID then
         local ok, icon = pcall(C_Item.GetItemIconByID, id)
         if ok and not isSecret(icon) and type(icon) == "number" and icon > 0 then return icon end
