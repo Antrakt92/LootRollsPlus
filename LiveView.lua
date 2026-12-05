@@ -197,12 +197,17 @@ local function scalePosition(frame, method)
 end
 view.ScreenCoordinate = scalePosition
 
-local function frameRect(frame)
+local function frameRect(frame, reserveUnknownHeight)
     local left, right = scalePosition(frame, "GetLeft"), scalePosition(frame, "GetRight")
+    if not left or not right or left >= right then return end
     local bottom, top = scalePosition(frame, "GetBottom"), scalePosition(frame, "GetTop")
-    if left and right and left < right and bottom and top and bottom < top then
-        return { left = left, right = right, bottom = bottom, top = top }
+    if not bottom or not top or bottom >= top then
+        if not reserveUnknownHeight then return end
+        local screenHeight = UIParent:GetHeight()
+        if not finite(screenHeight) or screenHeight <= 0 then return end
+        bottom, top = 0, screenHeight
     end
+    return { left = left, right = right, bottom = bottom, top = top }
 end
 
 function view.VisiblePawnRects()
@@ -212,7 +217,7 @@ function view.VisiblePawnRects()
             or type(frame.IsVisible) ~= "function" then return end
         local visible = frame:IsVisible()
         if isSecret(visible) or visible ~= true then return end
-        local bounds = frameRect(frame)
+        local bounds = frameRect(frame, true)
         if bounds then rectangles[#rectangles + 1] = bounds end
         return true
     end
@@ -231,7 +236,7 @@ function view.VisiblePromptRects()
         seen[anchor] = true
         local ok, visible = pcall(anchor.IsVisible, anchor)
         if not ok or isSecret(visible) or visible ~= true then return end
-        local readable, box = pcall(frameRect, anchor)
+        local readable, box = pcall(frameRect, anchor, true)
         if readable and box then rectangles[#rectangles + 1] = box end
     end
 

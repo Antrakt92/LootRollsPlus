@@ -2046,19 +2046,24 @@ contains(auditResult.value, "100")
 contains(auditResult.value, "common-radiobutton-dot")
 assert(auditResult:GetUnboundedStringWidthForText(auditResult.value) <= auditResult:GetWidth(),
     "narrow result must fit")
-UIParent:SetSize(420, 800)
-auditAnchor.mockLeft, auditAnchor.mockRight = 110, 315
-auditAnchor.mockBottom, auditAnchor.mockTop = 360, 415
-auditView:Render({auditEntry(shield)}, false, false)
-assert(auditCard:IsVisible() and auditCard.lastPoint[2] == UIParent and auditCard.lastPoint[3] == "BOTTOMLEFT",
-    "a compact roll panel should use vertical space when neither side can fit")
-UIParent:SetSize(650, 800)
-local sizeWatcher = LootRollsPlusLiveGeometry
-sizeWatcher:GetScript("OnUpdate")(sizeWatcher, 0.2)
-assert(auditCard.placement == "right", "widening the screen must let the panel move beside an unchanged prompt")
-auditAnchor.mockScale = math.huge
-auditView:Render({auditEntry(shield)}, false, false)
-assert(not auditCard:IsVisible(), "nonfinite geometry cannot be used as an anchor")
+do
+    local originalPrompts = GroupLootContainer.rollFrames
+    GroupLootContainer.rollFrames = {auditAnchor}
+    UIParent:SetSize(420, 800)
+    auditAnchor.mockLeft, auditAnchor.mockRight = 110, 315
+    auditAnchor.mockBottom, auditAnchor.mockTop = 360, 415
+    auditView:Render({auditEntry(shield)}, false, false)
+    assert(auditCard:IsVisible() and auditCard.lastPoint[2] == UIParent and auditCard.lastPoint[3] == "BOTTOMLEFT",
+        "a compact roll panel should use vertical space when neither side can fit")
+    UIParent:SetSize(650, 800)
+    local sizeWatcher = LootRollsPlusLiveGeometry
+    sizeWatcher:GetScript("OnUpdate")(sizeWatcher, 0.2)
+    assert(auditCard.placement == "right", "widening the screen must let the panel move beside an unchanged prompt")
+    auditAnchor.mockScale = math.huge
+    auditView:Render({auditEntry(shield)}, false, false)
+    assert(not auditCard:IsVisible(), "nonfinite geometry cannot be used as an anchor")
+    GroupLootContainer.rollFrames = originalPrompts
+end
 
 do
     local originalPrompts = GroupLootContainer.rollFrames
@@ -2073,6 +2078,11 @@ do
     auditView:Render({entry}, false, false)
     assert(auditCard:IsVisible() and auditCard.placement == "right",
         "missing vertical bounds must not place a roll card in Pawn's horizontal lane")
+    pawnAdvisor.mockBottom, pawnAdvisor.mockTop = nil, nil
+    local watcher = LootRollsPlusLiveGeometry
+    watcher:GetScript("OnUpdate")(watcher, 0.2)
+    assert(auditCard:IsVisible() and auditCard.placement == "right",
+        "a visible Pawn frame with unreadable vertical bounds must keep its horizontal lane")
     pawnAdvisor.mockLeft, pawnAdvisor.mockRight = 525, 530
     auditView:Render({entry}, false, false)
     assert(auditCard:IsVisible() and auditCard.placement == "left",
@@ -2113,6 +2123,9 @@ do
     prompt.mockLeft, prompt.mockRight = 80, 280
     auditView:Render({entry}, false, false)
     assert(not auditCard:IsVisible(), "missing vertical bounds must not obstruct another native prompt on the right")
+    blocker.mockBottom, blocker.mockTop = nil, nil
+    watcher:GetScript("OnUpdate")(watcher, 0.2)
+    assert(not auditCard:IsVisible(), "unreadable Y of a visible popup must still reserve its X lane")
     blocker:Hide()
     auditView:Render({entry}, false, false)
     assert(auditCard:IsVisible() and auditCard.placement == "right", "a newly clear right lane must restore the card")
@@ -2135,14 +2148,14 @@ do
         return {id = id, link = cloth, anchor = anchor, canInspect = true,
             players = {{name = "LongNameWithMore", choice = "greed", roll = 98}}}
     end
+    local rollFrames = GroupLootContainer.rollFrames
+    GroupLootContainer.rollFrames = {firstPrompt, secondPrompt}
     auditView:Render({entry(2001, firstPrompt), entry(2002, secondPrompt)}, false, false)
     local first, second = LootRollsPlusLiveRoll1, LootRollsPlusLiveRoll2
     assert(first:IsVisible() and second:IsVisible())
     assert(first.placement == "vertical" and second.placement == "vertical"
         and not auditView.RectOverlaps(first.bounds, {second.bounds}),
         "the second roll card must avoid an earlier card that fell back above its prompt")
-    local rollFrames = GroupLootContainer.rollFrames
-    GroupLootContainer.rollFrames = {firstPrompt, secondPrompt}
     secondPrompt.mockLeft, secondPrompt.mockRight, secondPrompt.mockBottom, secondPrompt.mockTop = 30, 250, 215, 295
     auditView:Render({entry(2001, firstPrompt)}, false, false)
     local prompts = auditView.VisiblePromptRects()
