@@ -2834,6 +2834,69 @@ do
     assert(#LootRollsPlusCharDB.days[date("%Y-%m-%d", when)] == 1, "the late result must update, not duplicate")
 end
 do
+    local oldScan, oldInspect = C_LootHistory.GetSortedDropsForEncounter, NotifyInspect
+    local oldSecret, oldCount = issecretvalue, GetNumGroupMembers
+    local oldCanInspect, oldCombat = CanInspect, InCombatLockdown
+    local hiddenScore = {}
+    function issecretvalue(value) return value == hiddenScore or (oldSecret and oldSecret(value)) end
+    function GetNumGroupMembers() return 2 end
+    function CanInspect() return true end
+    function InCombatLockdown() return false end
+    local requests = 0
+    function NotifyInspect() requests = requests + 1 end
+    for _, offset in ipairs({0, 30}) do
+        local when, start = wallTime - 20 - offset, historyTime - 20
+        local day, key = date("%Y-%m-%d", when), 3900 + offset
+        local saved = {t = when, startTime = start, encounterID = 20, lootListKey = key,
+            link = cloth, capture = "history", done = true, winner = "Other Mage", winnerType = "need",
+            rolls = {{name = "Other Mage", class = "MAGE", type = "need", value = 96}}}
+        local winner = {playerName = "Other Mage", playerClass = "MAGE", playerGUID = "Player-Mage",
+            state = 0, roll = hiddenScore}
+        local result = {lootListKey = key, itemHyperlink = cloth, startTime = start, rollInfos = {winner}, winner = winner}
+        LootRollsPlusCharDB.days = {[day] = {saved}}
+        drops[key] = result
+        C_LootHistory.GetSortedDropsForEncounter = function() return {result} end
+        loadAddon(true)
+        assert(saved.rolls[1].value == 96, "a masked reload snapshot cannot erase a saved score")
+        winner.roll = nil
+        fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+        assert(saved.rolls[1].value == 96, "an omitted score does not erase the last saved value")
+        winner.roll = 97
+        fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+        if offset == 0 then
+            assert(saved.done and saved.winnerValue == 97 and saved.winnerClass == "MAGE" and saved.rolls[1].value == 97,
+                "an exact completed roll should accept late winner details after reload")
+            winner.roll = 0
+            fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+            assert(saved.winnerValue == nil and saved.rolls[1].value == nil, "an invalid score clears the old score")
+            winner.roll = 98
+            fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+            winner.state, winner.roll = 1, nil
+            fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+            assert(saved.winnerValue == nil and saved.rolls[1].value == nil,
+                "a native Need choice change cannot retain a previous score")
+            winner.roll = 99
+            fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+            winner.state, winner.roll = 3, nil
+            fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+            assert(saved.winnerType == "greed" and saved.winnerValue == nil
+                and saved.rolls[1].type == "greed" and saved.rolls[1].value == nil,
+                "a restored Need score cannot leak into Greed")
+        else
+            assert(saved.winnerValue == nil and saved.rolls[1].value == 96,
+                "a native key and start can collide in another loot-history clock epoch")
+        end
+        assert(#LootRollsPlusCharDB.days[day] == 1, "late winner details must not duplicate the saved roll")
+        timerNow = timerNow + 0.5
+        flushTimers()
+        assert(requests == 0, "a restored completed roll must not inspect current gear automatically")
+        drops[key] = nil
+    end
+    C_LootHistory.GetSortedDropsForEncounter, NotifyInspect = oldScan, oldInspect
+    issecretvalue, GetNumGroupMembers = oldSecret, oldCount
+    CanInspect, InCombatLockdown = oldCanInspect, oldCombat
+end
+do
     local ring = "|cnIQ2:|Hitem:2001::::::::|h[Dropped ring]|h|r"
     local firstRing = "|cnIQ2:|Hitem:2002::::::::|h[Earlier ring]|h|r"
     local secondRing = "|cnIQ2:|Hitem:2003::::::::|h[Second ring]|h|r"

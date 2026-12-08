@@ -2506,7 +2506,7 @@ do
     end
 end
 
-local function RecordDrop(entry, isNew, baseline)
+local function RecordDrop(entry, isNew, skipInspection)
     local key = DayKey(entry.t)
     local newDay
     if isNew then
@@ -2531,7 +2531,7 @@ local function RecordDrop(entry, isNew, baseline)
         activeEntries[entry] = nil
     end
     TransferConfirmedInspections(entry)
-    if worldReady and not baseline then QueueDropInspections(entry) end
+    if worldReady and not skipInspection then QueueDropInspections(entry) end
     if newDay then queueRefresh() else queueRefresh(key) end
 end
 
@@ -2561,17 +2561,19 @@ local function RemoveDrop(entry, replacement)
     end
 end
 
-local function FindSavedDrop(encounterID, lootListKey, startTime, link)
+local function FindSavedDrop(encounterID, lootListKey, startTime, link, startedAt)
     local itemIdentity = ns.GetItemLinkIdentity(link)
     if not itemIdentity then return end
+    local now = time()
     for i = #dayKeys, math.max(#dayKeys - 1, 1), -1 do
         local list = days[dayKeys[i]]
         for j = #list, 1, -1 do
             local entry = list[j]
-            if not entry.done and entry.capture == "history" and entry.encounterID == encounterID
+            if entry.capture == "history" and entry.encounterID == encounterID
                 and entry.lootListKey == lootListKey and entry.startTime == startTime
                 and ns.GetItemLinkIdentity(entry.link) == itemIdentity
-                and math.abs(time() - entry.t) < 600 then
+                and math.abs(now - entry.t) < 600
+                and (not entry.done or (startedAt and math.abs(startedAt - entry.t) <= 2)) then
                 entry.stale = nil
                 RecordDrop(entry, false, true)
                 return entry

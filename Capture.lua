@@ -80,7 +80,23 @@ local function missingRollValue(raw)
     return not raw or isSecret(raw.roll) or raw.roll == nil
 end
 
-local function readRolls(rawRolls, stateTypes, previous, resolveLevels, playersByGUID, winningRoll)
+local function missingSavedDetails(previous, roll, raw, sameState)
+    if not sameState then return false end
+    local rawScoreMissing = missingRollValue(raw)
+    local missingScore = not roll.value and rawScoreMissing
+    local missingClass = not roll.class and (isSecret(raw.playerClass) or raw.playerClass == nil)
+    if not missingScore and not missingClass then return false end
+    for _, old in ipairs(previous) do
+        if old.name == roll.name and old.type == roll.type
+            and ((missingClass and old.class and (rawScoreMissing or old.value == roll.value))
+                or (missingScore and old.value and (not old.class or old.class == roll.class))) then
+            return true
+        end
+    end
+    return false
+end
+
+local function readRolls(rawRolls, stateTypes, previous, resolveLevels, playersByGUID, winningRoll, restored)
     if not clean(rawRolls, "table") then return nil end
     local uniqueGUIDs = {}
     for _, raw in ipairs(rawRolls) do
@@ -89,15 +105,15 @@ local function readRolls(rawRolls, stateTypes, previous, resolveLevels, playersB
     end
     local rolls = {}
     local complete = true
-    local retryDetails, maskedWinner
+    local retryDetails, maskedWinner, missingSaved
     for _, raw in ipairs(rawRolls) do
         local roll, state = readRoll(raw, stateTypes)
         if roll and roll.name then
             roll.isWinner = winningRoll ~= nil and rawequal(raw, winningRoll)
             local guid = nonempty(raw.playerGUID)
             local guidRestricted = isSecret(raw.playerGUID)
+            local known = guid and uniqueGUIDs[guid] and playersByGUID[guid]
             if guid then
-                local known = uniqueGUIDs[guid] and playersByGUID[guid]
                 if known and (not roll.class or not known.class or known.class == roll.class) then
                     roll.class, roll.level = roll.class or known.class, known.level
                     -- A restricted score cannot replace an earlier score for
@@ -128,6 +144,9 @@ local function readRolls(rawRolls, stateTypes, previous, resolveLevels, playersB
             if (not roll.class and isSecret(raw.playerClass)) or (not roll.value and isSecret(raw.roll)) then
                 retryDetails = true
             end
+            if restored and not missingSaved then
+                missingSaved = missingSavedDetails(previous, roll, raw, not known or state == known.state)
+            end
             maskedWinner = maskedWinner or isSecret(raw.isWinner)
             if guid and uniqueGUIDs[guid] then
                 playersByGUID[guid] = { class = roll.class, level = roll.level, state = state, value = roll.value }
@@ -140,7 +159,7 @@ local function readRolls(rawRolls, stateTypes, previous, resolveLevels, playersB
     for guid, unique in pairs(uniqueGUIDs) do
         if not unique then playersByGUID[guid] = nil end
     end
-    return rolls, complete, retryDetails, maskedWinner
+    return rolls, complete, retryDetails, maskedWinner, missingSaved
 end
 
 local function sameRolls(a, b)
@@ -1005,21 +1024,12 @@ function ns.NewCapture(callbacks)
             end
             slot = nil
         end
-        if not slot then
+        local newSlot = not slot
+        if newSlot then
             slot = { startTime = startTime, identity = identity, playersByGUID = {} }
             drops[lootListKey] = slot
-            if callbacks.getExisting then
-                slot.entry = callbacks.getExisting(encounterID, lootListKey, startTime, link)
-            end
-            slot.ignored = not slot.entry and (baseline
-                or (captureStart and startTime < captureStart))
         end
         if slot.ignored then return true end
-        local rollInfos = clean(raw.rollInfos, "table")
-        local previous = slot.entry
-        local isNew = previous == nil
-        local wasDone = previous and previous.done
-        local entry = previous
         local observedAt = time()
         if not slot.startedAt then
             local historyTime = clean(read(api.GetLootHistoryTime), "number")
@@ -1028,6 +1038,18 @@ function ns.NewCapture(callbacks)
                 if candidate > 0 then slot.startedAt = candidate end
             end
         end
+        if newSlot then
+            if callbacks.getExisting then
+                slot.entry = callbacks.getExisting(encounterID, lootListKey, startTime, link, slot.startedAt)
+            end
+            slot.restoredCompleted = slot.entry and slot.entry.done == true
+            slot.ignored = not slot.entry and (baseline or (captureStart and startTime < captureStart))
+            if slot.ignored then return true end
+        end
+        local rollInfos = clean(raw.rollInfos, "table")
+        local entry = slot.entry
+        local isNew = entry == nil
+        local wasDone = entry and entry.done
         if isNew then
             entry = {
                 encounterID = encounterID,
@@ -1070,11 +1092,15 @@ function ns.NewCapture(callbacks)
             entry.startTime = slot.startTime
             changed = true
         end
-        local rolls, rosterComplete, retryDetails, maskedWinner = readRolls(rollInfos, states, entry.rolls,
-            not entry.done and not entry.closed and not baseline, slot.playersByGUID, presentationWinner)
+        local rolls, rosterComplete, retryDetails, maskedWinner, missingSaved = readRolls(rollInfos, states, entry.rolls,
+            not entry.done and not entry.closed and not baseline, slot.playersByGUID, presentationWinner, slot.restoredCompleted)
         -- Preserve the last roster as a unit when a masked refresh would discard known votes.
         local useCurrentRolls = rolls and (rosterComplete or coversRoster(rolls, entry.rolls))
         local complete = rosterComplete and not retryDetails
+        if slot.restoredCompleted and #entry.rolls > 0 and (not rosterComplete or #rolls == 0 or missingSaved) then
+            -- A restored row has no session GUID cache to recover restricted values.
+            useCurrentRolls, complete = false, false
+        end
         if useCurrentRolls and not sameRolls(entry.rolls, rolls) then
             entry.rolls = rolls
             changed = true
@@ -1192,7 +1218,7 @@ function ns.NewCapture(callbacks)
         if fallbackAvailable and not baseline and entry.done and not wasDone then
             rememberNativeCompletion(slot, observedAt)
         end
-        if changed or bindingsChanged then callbacks.onDrop(entry, isNew, baseline) end
+        if changed or bindingsChanged then callbacks.onDrop(entry, isNew, baseline or slot.restoredCompleted) end
         return complete
     end
 
