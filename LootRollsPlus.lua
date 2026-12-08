@@ -1402,17 +1402,32 @@ local function PlaceLiveEquipped(anchor, card, roster)
     local view = ns.LiveView
     local obstacles = view.VisiblePawnRects()
     local pawnVisible = #obstacles > 0
-    for _, prompt in ipairs(view.VisiblePromptRects()) do obstacles[#obstacles + 1] = prompt end
+    local competing = pawnVisible
+    for _, prompt in ipairs(view.VisiblePromptRects()) do
+        competing = competing or not card or prompt.anchor ~= card.anchor
+        obstacles[#obstacles + 1] = prompt
+    end
     if #obstacles == 0 then return false end
     local screenWidth, screenHeight = UIParent:GetWidth(), UIParent:GetHeight()
     local width, height = equippedTooltip:GetWidth(), equippedTooltip:GetHeight()
     local coordinate = view.ScreenCoordinate
     local right, top = coordinate(anchor, "GetRight"), coordinate(anchor, "GetTop")
     if not (finite(screenWidth) and finite(screenHeight) and finite(width) and finite(height)
-        and width > 0 and height > 0 and finite(right) and finite(top)) then return false end
+        and width > 0 and height > 0) then return competing and "blocked" or false end
     if width > screenWidth or height > screenHeight then return "blocked" end
 
     local gap = 7
+    if not finite(right) or not finite(top) then
+        if not competing then return false end
+        -- With incomplete vertical coordinates, only an unobstructed
+        -- horizontal band can prove the fallback is safe.
+        local x = right and right + gap
+        if not x or x < 0 or x + width > screenWidth then return "blocked" end
+        for _, obstacle in ipairs(obstacles) do
+            if x < obstacle.right and obstacle.left < x + width then return "blocked" end
+        end
+        return false
+    end
     local rightTop = math.max(height + gap, math.min(top, screenHeight - gap))
     local bottom = coordinate(anchor, "GetBottom")
     local function Rect(x, y)

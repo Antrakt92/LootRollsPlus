@@ -237,7 +237,10 @@ function view.VisiblePromptRects()
         local ok, visible = pcall(anchor.IsVisible, anchor)
         if not ok or isSecret(visible) or visible ~= true then return end
         local readable, box = pcall(frameRect, anchor, true)
-        if readable and box then rectangles[#rectangles + 1] = box end
+        if readable and box then
+            box.anchor = anchor
+            rectangles[#rectangles + 1] = box
+        end
     end
 
     -- The source omits rolls whose item cannot be read. Their buttons still need space.
@@ -897,7 +900,8 @@ local function sameRectangles(before, after)
     if #before ~= #after then return false end
     for i, a in ipairs(before) do
         local b = after[i]
-        if a.left ~= b.left or a.right ~= b.right or a.bottom ~= b.bottom or a.top ~= b.top then return false end
+        if a.left ~= b.left or a.right ~= b.right or a.bottom ~= b.bottom or a.top ~= b.top
+            or a.anchor ~= b.anchor then return false end
     end
     return true
 end

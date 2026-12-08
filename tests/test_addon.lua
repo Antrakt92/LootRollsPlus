@@ -1798,11 +1798,18 @@ do
     assert(live:IsVisible() and liveGear.alpha == 0 and not liveGear.mouseEnabled,
         "equipment tooltip must not fall through to covering the blocked Pawn lane")
     local sameItem = liveGear.tooltipLink
+    nativeLootFrame.mockTop = nil
+    geometry:GetScript("OnUpdate")(geometry, 0.2)
+    flushTimers()
+    assert(live:IsVisible() and liveGear.alpha == 0 and not liveGear.mouseEnabled,
+        "missing anchor height must not expose the tooltip in a known competing lane")
     UIParent:SetSize(1400, 900)
+    pawnAdvisor.mockLeft, pawnAdvisor.mockRight = 1100, 1250
     geometry:GetScript("OnUpdate")(geometry, 0.2)
     flushTimers()
     assert(liveGear.alpha == 1 and liveGear.mouseEnabled and liveGear.tooltipLink == sameItem,
         "an existing comparison must become visible and interactive when space returns")
+    nativeLootFrame.mockTop = 240
     pawnAdvisor:Hide()
 end
 latestNS.LiveView:Render({firstRoll}, false, false)
