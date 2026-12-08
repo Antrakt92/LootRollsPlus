@@ -19,6 +19,7 @@ for _, name in ipairs(methods) do widget[name] = noop end
 function widget:SetUserPlaced(placed) self.userPlaced = placed end
 function widget:SetWidth(w) self.width = w end
 function widget:EnableMouse(enabled) self.mouseEnabled = enabled end
+function widget:SetAlpha(alpha) self.alpha = alpha end
 function widget:SetHeight(h) self.height = h end
 function widget:SetSize(w, h) self.width, self.height = w, h end
 function widget:GetWidth() return self.width end
@@ -1784,6 +1785,26 @@ assert(liveGear.lastPoint[2] == UIParent and liveGear.lastPoint[3] == "BOTTOMLEF
     and not latestNS.LiveView.RectOverlaps({left = gearX, right = gearX + liveGear:GetWidth(),
         top = gearY, bottom = gearY - liveGear:GetHeight()}, latestNS.LiveView.VisiblePromptRects()),
     "equipped gear must avoid another native prompt even without Pawn")
+do
+    UIParent:SetSize(650, 300)
+    liveGear:SetSize(350, 180)
+    nativeLootFrame.mockLeft, nativeLootFrame.mockRight, nativeLootFrame.mockBottom, nativeLootFrame.mockTop = 270, 490, 60, 240
+    live.mockLeft, live.mockRight, live.mockBottom, live.mockTop = 100, 265, 100, 200
+    pawnAdvisor.mockLeft, pawnAdvisor.mockRight, pawnAdvisor.mockBottom, pawnAdvisor.mockTop = 490, 650, nil, nil
+    pawnAdvisor:Show()
+    latestNS.LiveView:Render({firstRoll}, false, false)
+    latestNS.LiveView.OnPlacementChanged()
+    flushTimers()
+    assert(live:IsVisible() and liveGear.alpha == 0 and not liveGear.mouseEnabled,
+        "equipment tooltip must not fall through to covering the blocked Pawn lane")
+    local sameItem = liveGear.tooltipLink
+    UIParent:SetSize(1400, 900)
+    geometry:GetScript("OnUpdate")(geometry, 0.2)
+    flushTimers()
+    assert(liveGear.alpha == 1 and liveGear.mouseEnabled and liveGear.tooltipLink == sameItem,
+        "an existing comparison must become visible and interactive when space returns")
+    pawnAdvisor:Hide()
+end
 latestNS.LiveView:Render({firstRoll}, false, false)
 nativeLootFrame.mockLeft, nativeLootFrame.mockRight = 40, 317
 nativeLootFrame.mockBottom, nativeLootFrame.mockTop = nil, nil

@@ -1409,8 +1409,8 @@ local function PlaceLiveEquipped(anchor, card, roster)
     local coordinate = view.ScreenCoordinate
     local right, top = coordinate(anchor, "GetRight"), coordinate(anchor, "GetTop")
     if not (finite(screenWidth) and finite(screenHeight) and finite(width) and finite(height)
-        and width > 0 and height > 0 and width <= screenWidth and height <= screenHeight
-        and finite(right) and finite(top)) then return false end
+        and width > 0 and height > 0 and finite(right) and finite(top)) then return false end
+    if width > screenWidth or height > screenHeight then return "blocked" end
 
     local gap = 7
     local rightTop = math.max(height + gap, math.min(top, screenHeight - gap))
@@ -1471,7 +1471,17 @@ local function PlaceLiveEquipped(anchor, card, roster)
     -- The blocked right column can still leave space above or below the left edge.
     local leftColumn = left and math.max(gap, math.min(left, screenWidth - width - gap))
     if leftColumn and leftColumn ~= x and TryClusterColumn(leftColumn) then return true end
-    return x ~= gap and leftColumn ~= gap and TryClusterColumn(gap)
+    if x ~= gap and leftColumn ~= gap and TryClusterColumn(gap) then return true end
+    return "blocked"
+end
+
+function equippedTooltip:SetPlacementBlocked(blocked)
+    if (self.placementBlocked == true) == blocked then return end
+    self.placementBlocked = blocked
+    -- Preserve the measured tooltip so geometry updates can place it again.
+    self:SetAlpha(blocked and 0 or 1)
+    self:EnableMouse(not blocked)
+    if blocked and self.leftPress then self.leftPress.cancelled = true end
 end
 
 PlaceComparison = function(anchor)
@@ -1483,7 +1493,9 @@ PlaceComparison = function(anchor)
         local screenWidth, width = UIParent:GetWidth(), equippedTooltip:GetWidth()
         local height = equippedTooltip:GetHeight()
         equippedTooltip:ClearAllPoints()
-        if not liveComparison.demo and PlaceLiveEquipped(detailAnchor, liveComparison.card, liveComparison.roster) then return end
+        local placement = not liveComparison.demo and PlaceLiveEquipped(detailAnchor, liveComparison.card, liveComparison.roster)
+        equippedTooltip:SetPlacementBlocked(placement == "blocked")
+        if placement then return end
         if finite(right) and finite(screenWidth) and finite(width) and right + width + 7 > screenWidth
             and finite(bottom) and finite(height) and bottom >= height + 14 then
             equippedTooltip:SetPoint("TOPRIGHT", UIParent, "BOTTOMRIGHT", -7, bottom - 7)
@@ -1492,6 +1504,7 @@ PlaceComparison = function(anchor)
         end
         return
     end
+    equippedTooltip:SetPlacementBlocked(false)
     local offset = detailAnchor:GetWidth() / 2
     local left, screenWidth = detailAnchor:GetLeft(), UIParent:GetWidth()
     local leftWidth, rightWidth = droppedTooltip:GetWidth(), equippedTooltip:GetWidth()
