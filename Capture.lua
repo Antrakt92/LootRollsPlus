@@ -96,7 +96,7 @@ local function missingSavedDetails(previous, roll, raw, sameState)
     return false
 end
 
-local function readRolls(rawRolls, stateTypes, previous, resolveLevels, playersByGUID, winningRoll, restored)
+local function readRolls(rawRolls, stateTypes, previous, resolveLevels, playersByGUID, winningRoll, restoredChoiceChanges)
     if not clean(rawRolls, "table") then return nil end
     local uniqueGUIDs = {}
     for _, raw in ipairs(rawRolls) do
@@ -144,8 +144,13 @@ local function readRolls(rawRolls, stateTypes, previous, resolveLevels, playersB
             if (not roll.class and isSecret(raw.playerClass)) or (not roll.value and isSecret(raw.roll)) then
                 retryDetails = true
             end
-            if restored and not missingSaved then
-                missingSaved = missingSavedDetails(previous, roll, raw, not known or state == known.state)
+            if restoredChoiceChanges then
+                -- A partial roster may advance the GUID cache without replacing the archive.
+                -- Remember a confirmed choice change until the new roster is accepted.
+                if known and state ~= known.state then restoredChoiceChanges[guid] = true end
+                if not missingSaved then
+                    missingSaved = missingSavedDetails(previous, roll, raw, not restoredChoiceChanges[guid])
+                end
             end
             maskedWinner = maskedWinner or isSecret(raw.isWinner)
             if guid and uniqueGUIDs[guid] then
@@ -1042,7 +1047,7 @@ function ns.NewCapture(callbacks)
             if callbacks.getExisting then
                 slot.entry = callbacks.getExisting(encounterID, lootListKey, startTime, link, slot.startedAt)
             end
-            slot.restoredCompleted = slot.entry and slot.entry.done == true
+            if slot.entry and slot.entry.done == true then slot.restoredChoiceChanges = {} end
             slot.ignored = not slot.entry and (baseline or (captureStart and startTime < captureStart))
             if slot.ignored then return true end
         end
@@ -1093,17 +1098,20 @@ function ns.NewCapture(callbacks)
             changed = true
         end
         local rolls, rosterComplete, retryDetails, maskedWinner, missingSaved = readRolls(rollInfos, states, entry.rolls,
-            not entry.done and not entry.closed and not baseline, slot.playersByGUID, presentationWinner, slot.restoredCompleted)
+            not entry.done and not entry.closed and not baseline, slot.playersByGUID, presentationWinner, slot.restoredChoiceChanges)
         -- Preserve the last roster as a unit when a masked refresh would discard known votes.
         local useCurrentRolls = rolls and (rosterComplete or coversRoster(rolls, entry.rolls))
         local complete = rosterComplete and not retryDetails
-        if slot.restoredCompleted and #entry.rolls > 0 and (not rosterComplete or #rolls == 0 or missingSaved) then
-            -- A restored row has no session GUID cache to recover restricted values.
+        if slot.restoredChoiceChanges and (not rosterComplete or not coversRoster(rolls, entry.rolls) or missingSaved) then
+            -- A readable subset does not prove that a saved participant should be removed.
             useCurrentRolls, complete = false, false
         end
-        if useCurrentRolls and not sameRolls(entry.rolls, rolls) then
-            entry.rolls = rolls
-            changed = true
+        if useCurrentRolls then
+            if slot.restoredChoiceChanges and next(slot.restoredChoiceChanges) then slot.restoredChoiceChanges = {} end
+            if not sameRolls(entry.rolls, rolls) then
+                entry.rolls = rolls
+                changed = true
+            end
         end
 
         local winner, winnerState = readRoll(winnerInfo, states)
@@ -1218,7 +1226,7 @@ function ns.NewCapture(callbacks)
         if fallbackAvailable and not baseline and entry.done and not wasDone then
             rememberNativeCompletion(slot, observedAt)
         end
-        if changed or bindingsChanged then callbacks.onDrop(entry, isNew, baseline or slot.restoredCompleted) end
+        if changed or bindingsChanged then callbacks.onDrop(entry, isNew, baseline or slot.restoredChoiceChanges ~= nil) end
         return complete
     end
 

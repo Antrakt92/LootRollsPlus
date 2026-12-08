@@ -2841,11 +2841,12 @@ do
     assert(#LootRollsPlusCharDB.days[date("%Y-%m-%d", when)] == 1, "the late result must update, not duplicate")
 end
 do
-    local oldScan, oldInspect = C_LootHistory.GetSortedDropsForEncounter, NotifyInspect
-    local oldSecret, oldCount = issecretvalue, GetNumGroupMembers
-    local oldCanInspect, oldCombat = CanInspect, InCombatLockdown
+    local old = {
+        scan = C_LootHistory.GetSortedDropsForEncounter, inspect = NotifyInspect,
+        secret = issecretvalue, count = GetNumGroupMembers, canInspect = CanInspect, combat = InCombatLockdown,
+    }
     local hiddenScore = {}
-    function issecretvalue(value) return value == hiddenScore or (oldSecret and oldSecret(value)) end
+    function issecretvalue(value) return value == hiddenScore or (old.secret and old.secret(value)) end
     function GetNumGroupMembers() return 2 end
     function CanInspect() return true end
     function InCombatLockdown() return false end
@@ -2856,10 +2857,14 @@ do
         local day, key = date("%Y-%m-%d", when), 3900 + offset
         local saved = {t = when, startTime = start, encounterID = 20, lootListKey = key,
             link = cloth, capture = "history", done = true, winner = "Other Mage", winnerType = "need",
-            rolls = {{name = "Other Mage", class = "MAGE", type = "need", value = 96}}}
+            rolls = {
+                {name = "Other Mage", class = "MAGE", type = "need", value = 96},
+                {name = "Second Voter", class = "ROGUE", type = "greed", value = 79},
+            }}
         local winner = {playerName = "Other Mage", playerClass = "MAGE", playerGUID = "Player-Mage",
             state = 0, roll = hiddenScore}
-        local result = {lootListKey = key, itemHyperlink = cloth, startTime = start, rollInfos = {winner}, winner = winner}
+        local other = {playerName = "Second Voter", playerClass = "ROGUE", playerGUID = "Player-Rogue", state = 3, roll = 79}
+        local result = {lootListKey = key, itemHyperlink = cloth, startTime = start, rollInfos = {winner, other}, winner = winner}
         LootRollsPlusCharDB.days = {[day] = {saved}}
         drops[key] = result
         C_LootHistory.GetSortedDropsForEncounter = function() return {result} end
@@ -2876,12 +2881,18 @@ do
             winner.roll = 0
             fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
             assert(saved.winnerValue == nil and saved.rolls[1].value == nil, "an invalid score clears the old score")
-            winner.roll = 98
-            fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
-            winner.state, winner.roll = 1, nil
-            fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
-            assert(saved.winnerValue == nil and saved.rolls[1].value == nil,
-                "a native Need choice change cannot retain a previous score")
+            for _, incomplete in ipairs({{}, {hiddenScore}}) do
+                winner.state, winner.roll = 0, 98
+                fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+                winner.state, winner.roll = 1, nil
+                result.rollInfos = {winner, unpack(incomplete)}
+                fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+                assert(#saved.rolls == 2, "an omitted or restricted participant must not shrink a restored roster")
+                result.rollInfos = {winner, other}
+                fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+                assert(saved.winnerValue == nil and saved.rolls[1].value == nil,
+                    "a recovered roster cannot retain a score from a different native Need choice")
+            end
             winner.roll = 99
             fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
             winner.state, winner.roll = 3, nil
@@ -2899,9 +2910,9 @@ do
         assert(requests == 0, "a restored completed roll must not inspect current gear automatically")
         drops[key] = nil
     end
-    C_LootHistory.GetSortedDropsForEncounter, NotifyInspect = oldScan, oldInspect
-    issecretvalue, GetNumGroupMembers = oldSecret, oldCount
-    CanInspect, InCombatLockdown = oldCanInspect, oldCombat
+    C_LootHistory.GetSortedDropsForEncounter, NotifyInspect = old.scan, old.inspect
+    issecretvalue, GetNumGroupMembers = old.secret, old.count
+    CanInspect, InCombatLockdown = old.canInspect, old.combat
 end
 do
     local ring = "|cnIQ2:|Hitem:2001::::::::|h[Dropped ring]|h|r"
