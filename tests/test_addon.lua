@@ -2896,11 +2896,16 @@ do
         if scenario ~= "ready" then C_LootHistory.GetLootHistoryTime = function() return nil end end
         loadAddon(true)
         if scenario ~= "ready" then
-            fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
             assert(saved.winnerValue == nil and #LootRollsPlusCharDB.days[day] == 1,
                 "a missing loot clock must not admit a duplicate or attach an unverified result")
         end
         C_LootHistory.GetLootHistoryTime = getLootClock
+        if scenario == "cold" then
+            winner.roll = 96
+            timerNow = timerNow + 0.5
+            flushTimers()
+            assert(saved.winnerValue == 96, "an exact saved roll must recover when the loot clock returns without another event")
+        end
         assert(saved.rolls[1].value == 96, "a masked reload snapshot cannot erase a saved score")
         winner.roll = nil
         fire("LOOT_HISTORY_UPDATE_DROP", 20, key)

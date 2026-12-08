@@ -1337,8 +1337,11 @@ function ns.NewCapture(callbacks)
                     local readable = snapshotDrop(encounterID, lootListKey, drop, sourceName, baseline, rows)
                     if readable then
                         if confirmed then confirmed[lootListKey] = startTime end
-                    elseif not baseline then
-                        retryDropUpdate(encounterID, lootListKey, drops[lootListKey], deadline)
+                    else
+                        slot = drops[lootListKey]
+                        if not baseline or (slot and slot.awaitingClock) then
+                            retryDropUpdate(encounterID, lootListKey, slot, deadline)
+                        end
                     end
                 end
             end
