@@ -1398,7 +1398,14 @@ local function PlayerListPosition()
     return "auto"
 end
 
-local function PlaceLiveEquipped(anchor, card, roster)
+local function LiveFallbackBelow(right, bottom, width, height, screenWidth)
+    if finite(right) and finite(screenWidth) and finite(width) and right + width + 7 > screenWidth
+        and finite(bottom) and finite(height) and bottom >= height + 14 then
+        return bottom - 7
+    end
+end
+
+function equippedTooltip:PlaceLive(anchor, card, roster)
     local view = ns.LiveView
     local obstacles = view.VisiblePawnRects()
     local pawnVisible = #obstacles > 0
@@ -1409,7 +1416,7 @@ local function PlaceLiveEquipped(anchor, card, roster)
     end
     if #obstacles == 0 then return false end
     local screenWidth, screenHeight = UIParent:GetWidth(), UIParent:GetHeight()
-    local width, height = equippedTooltip:GetWidth(), equippedTooltip:GetHeight()
+    local width, height = self:GetWidth(), self:GetHeight()
     local coordinate = view.ScreenCoordinate
     local right, top = coordinate(anchor, "GetRight"), coordinate(anchor, "GetTop")
     if not (finite(screenWidth) and finite(screenHeight) and finite(width) and finite(height)
@@ -1417,8 +1424,18 @@ local function PlaceLiveEquipped(anchor, card, roster)
     if width > screenWidth or height > screenHeight then return "blocked" end
 
     local gap = 7
+    local bottom = coordinate(anchor, "GetBottom")
+    local below = LiveFallbackBelow(right, bottom, width, height, screenWidth)
+    local function Rect(x, y)
+        return {left = x, right = x + width, bottom = y - height, top = y}
+    end
     if not finite(right) or not finite(top) then
         if not competing then return false end
+        if below then
+            local x = screenWidth - width - gap
+            if x >= 0 and below <= screenHeight and not view.RectOverlaps(Rect(x, below), obstacles) then return false end
+            return "blocked"
+        end
         -- With incomplete vertical coordinates, only an unobstructed
         -- horizontal band can prove the fallback is safe.
         local x = right and right + gap
@@ -1429,22 +1446,16 @@ local function PlaceLiveEquipped(anchor, card, roster)
         return false
     end
     local rightTop = math.max(height + gap, math.min(top, screenHeight - gap))
-    local bottom = coordinate(anchor, "GetBottom")
-    local function Rect(x, y)
-        return {left = x, right = x + width, bottom = y - height, top = y}
-    end
     if not pawnVisible then
         local x = math.max(0, math.min(right + gap, screenWidth - width))
         local y = math.max(height, math.min(top, screenHeight))
-        if right + gap + width > screenWidth and bottom and bottom >= height + 2 * gap then
-            x, y = screenWidth - width - gap, bottom - gap
-        end
+        if below then x, y = screenWidth - width - gap, below end
         if not view.RectOverlaps(Rect(x, y), obstacles) then return false end
     end
     local function Try(x, y)
         if x < gap or x + width > screenWidth - gap or y > screenHeight - gap or y - height < gap then return false end
         if view.RectOverlaps(Rect(x, y), obstacles) then return false end
-        equippedTooltip:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x, y)
+        self:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x, y)
         return true
     end
     if Try(right + gap, rightTop) then return true end
@@ -1508,12 +1519,12 @@ PlaceComparison = function(anchor)
         local screenWidth, width = UIParent:GetWidth(), equippedTooltip:GetWidth()
         local height = equippedTooltip:GetHeight()
         equippedTooltip:ClearAllPoints()
-        local placement = not liveComparison.demo and PlaceLiveEquipped(detailAnchor, liveComparison.card, liveComparison.roster)
+        local placement = not liveComparison.demo and equippedTooltip:PlaceLive(detailAnchor, liveComparison.card, liveComparison.roster)
         equippedTooltip:SetPlacementBlocked(placement == "blocked")
         if placement then return end
-        if finite(right) and finite(screenWidth) and finite(width) and right + width + 7 > screenWidth
-            and finite(bottom) and finite(height) and bottom >= height + 14 then
-            equippedTooltip:SetPoint("TOPRIGHT", UIParent, "BOTTOMRIGHT", -7, bottom - 7)
+        local below = LiveFallbackBelow(right, bottom, width, height, screenWidth)
+        if below then
+            equippedTooltip:SetPoint("TOPRIGHT", UIParent, "BOTTOMRIGHT", -7, below)
         else
             equippedTooltip:SetPoint("TOPLEFT", detailAnchor, "TOPRIGHT", 7, 0)
         end

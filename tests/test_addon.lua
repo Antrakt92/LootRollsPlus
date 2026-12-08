@@ -1675,6 +1675,29 @@ tickLiveSource()
 flushTimers()
 assert(liveGear.lastPoint[1] == "TOPRIGHT" and liveGear.lastPoint[2] == UIParent
     and liveGear.lastPoint[5] == 293, "an edge tooltip must use available space below instead of clamping over loot")
+do
+    (function()
+        local pawn = CreateFrame("Frame", nil, UIParent)
+        local watch = LootRollsPlusLiveGeometry
+        PawnUI_LootUpgradeAdvisor4 = pawn
+        pawn.mockLeft, pawn.mockRight, pawn.mockBottom, pawn.mockTop = 1230, 1390, 500, 700
+        watch:GetScript("OnUpdate")(watch, 0.2)
+        flushTimers()
+        assert(liveGear.alpha ~= 0 and liveGear.mouseEnabled and liveGear.lastPoint[5] == 293,
+            "known space below the prompt remains usable with an unreadable top")
+        pawn.mockBottom, pawn.mockTop = nil, 250
+        watch:GetScript("OnUpdate")(watch, 0.2)
+        flushTimers()
+        assert(liveGear.alpha == 0 and not liveGear.mouseEnabled,
+            "the below-anchor fallback must not overlap a partially known Pawn frame")
+        pawn.mockBottom, pawn.mockTop = 500, nil
+        watch:GetScript("OnUpdate")(watch, 0.2)
+        flushTimers()
+        assert(liveGear.alpha == 1 and liveGear.mouseEnabled and liveGear.lastPoint[5] == 293,
+            "a known Pawn bottom can establish usable space beneath it")
+        PawnUI_LootUpgradeAdvisor4 = nil
+    end)()
+end
 nativeLootFrame.mockBottom = nil
 nativeLootFrame.mockLeft, nativeLootFrame.mockRight = 40, 317
 tickLiveSource()

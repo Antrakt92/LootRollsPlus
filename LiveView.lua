@@ -205,7 +205,13 @@ local function frameRect(frame, reserveUnknownHeight)
         if not reserveUnknownHeight then return end
         local screenHeight = UIParent:GetHeight()
         if not finite(screenHeight) or screenHeight <= 0 then return end
-        bottom, top = 0, screenHeight
+        if bottom and not top and bottom < screenHeight then
+            bottom, top = math.max(0, bottom), screenHeight
+        elseif top and not bottom and top > 0 then
+            bottom, top = 0, math.min(screenHeight, top)
+        else
+            bottom, top = 0, screenHeight
+        end
     end
     return { left = left, right = right, bottom = bottom, top = top }
 end
