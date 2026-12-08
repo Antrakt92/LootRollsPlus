@@ -1450,7 +1450,7 @@ function equippedTooltip:PlaceLive(anchor, card, roster)
         local x = math.max(0, math.min(right + gap, screenWidth - width))
         local y = math.max(height, math.min(top, screenHeight))
         if below then x, y = screenWidth - width - gap, below end
-        if not view.RectOverlaps(Rect(x, y), obstacles) then return false end
+        if x >= 0 and y <= screenHeight and not view.RectOverlaps(Rect(x, y), obstacles) then return false end
     end
     local function Try(x, y)
         if x < gap or x + width > screenWidth - gap or y > screenHeight - gap or y - height < gap then return false end

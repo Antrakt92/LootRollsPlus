@@ -1696,6 +1696,34 @@ do
         assert(liveGear.alpha == 1 and liveGear.mouseEnabled and liveGear.lastPoint[5] == 293,
             "a known Pawn bottom can establish usable space beneath it")
         PawnUI_LootUpgradeAdvisor4 = nil
+
+        local screenWidth, screenHeight = UIParent:GetWidth(), UIParent:GetHeight()
+        local gearWidth, gearHeight = liveGear:GetWidth(), liveGear:GetHeight()
+        local oldPrompts = GroupLootContainer.rollFrames
+        local otherPrompt = CreateFrame("Frame", nil, UIParent)
+        GroupLootContainer.rollFrames = {nativeLootFrame, otherPrompt}
+        UIParent:SetSize(650, 900)
+        nativeLootFrame.mockLeft, nativeLootFrame.mockRight = 350, 627
+        live.mockLeft, live.mockRight, live.mockBottom, live.mockTop = 180, 345, 395, 505
+
+        for _, case in ipairs({
+            {645, 400, 500, 644, 200, 380}, -- The clamped tooltip moves right.
+            {640, 1040, 1100, 500, 760, 885}, -- The clamped tooltip moves down.
+        }) do
+            liveGear:SetSize(case[1], 150)
+            nativeLootFrame.mockBottom, nativeLootFrame.mockTop = case[2], case[3]
+            otherPrompt.mockLeft, otherPrompt.mockRight = case[4], 650
+            otherPrompt.mockBottom, otherPrompt.mockTop = case[5], case[6]
+            watch:GetScript("OnUpdate")(watch, 0.2)
+            flushTimers()
+            assert(live:IsVisible() and liveGear.alpha == 0 and not liveGear.mouseEnabled,
+                "an offscreen fallback must not become an overlap after the tooltip is clamped")
+        end
+        GroupLootContainer.rollFrames = oldPrompts
+        UIParent:SetSize(screenWidth, screenHeight)
+        liveGear:SetSize(gearWidth, gearHeight)
+        nativeLootFrame.mockTop = nil
+        live.mockLeft, live.mockRight, live.mockBottom, live.mockTop = nil, nil, nil, nil
     end)()
 end
 nativeLootFrame.mockBottom = nil
