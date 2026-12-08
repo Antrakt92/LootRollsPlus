@@ -83,7 +83,10 @@ def archive_game_version(data, addon, flavor, version, changelog, project_id):
         raise ValueError("Tagged changelog must start with the published version")
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         names = archive.namelist()
-        if len(set(names)) != len(names) or any(
+        entries = set(names)
+        if len({name.casefold() for name in names}) != len(names):
+            raise ValueError("ZIP contains duplicate paths on a case-insensitive filesystem")
+        if any(
             not name.startswith(f"{addon}/") or "\\" in name or ".." in PurePosixPath(name).parts
             for name in names
         ):
@@ -91,9 +94,21 @@ def archive_game_version(data, addon, flavor, version, changelog, project_id):
         tocs = [name for name in names if name.lower().endswith(".toc")]
         if tocs != [f"{addon}/{addon}.toc"]:
             raise ValueError("Expected one primary addon TOC")
+        corrupt_member = archive.testzip()
+        if corrupt_member is not None:
+            raise ValueError(f"Corrupt ZIP member {corrupt_member}")
         if text(archive.read(f"{addon}/CHANGELOG.md")) != changelog:
             raise ValueError("ZIP changelog differs from the tagged changelog")
         toc = text(archive.read(tocs[0]))
+    references = [
+        line.replace("\\", "/") for line in map(str.strip, toc.splitlines())
+        if line and not line.startswith("#")
+    ]
+    if not references:
+        raise ValueError("ZIP TOC contains no runtime files")
+    for reference in references:
+        if reference.endswith("/") or f"{addon}/{reference}" not in entries:
+            raise ValueError(f"TOC file is missing from the ZIP: {reference}")
     if re.findall(r"^## Version:[ \t]*(\S+)[ \t]*$", toc, re.MULTILINE) != [version]:
         raise ValueError("ZIP TOC version does not match the tag")
     project_ids = re.findall(r"^## X-Curse-Project-ID:[ \t]*(\S+)[ \t]*$", toc, re.MULTILINE)

@@ -16,14 +16,25 @@ SPEC.loader.exec_module(publish)
 HISTORY = "# Changelog\n\n## 1.4.6 — Current\n\n- Fix\n\n## 1.4.5 — Previous\n\n- Feature\n"
 REPO = "Antrakt92/LootRollsPlus"
 TAG = "v1.4.6"
+RUNTIME_MEMBER = "LootRollsPlus/Modules/Rolls.lua"
+RUNTIME_CODE = b"local validRoll = true"
 
 
-def fixture(changelog=HISTORY, interface=16001):
+def fixture(changelog=HISTORY, interface=16001, include_runtime=True, corrupt_runtime=False, case_collision=False):
     dest = io.BytesIO()
     with ZipFile(dest, "w") as archive:
         archive.writestr("LootRollsPlus/CHANGELOG.md", changelog)
-        archive.writestr("LootRollsPlus/LootRollsPlus.toc", f"## Interface: {interface}\n## Version: 1.4.6\n")
+        archive.writestr(
+            "LootRollsPlus/LootRollsPlus.toc",
+            f"## Interface: {interface}\n## Version: 1.4.6\n\nModules\\Rolls.lua\n",
+        )
+        if include_runtime:
+            archive.writestr(RUNTIME_MEMBER, RUNTIME_CODE)
+        if case_collision:
+            archive.writestr(RUNTIME_MEMBER.replace("Rolls.lua", "rolls.lua"), b"local validRoll = false")
     data = dest.getvalue()
+    if corrupt_runtime:
+        data = data.replace(RUNTIME_CODE, RUNTIME_CODE.upper(), 1)
     return data, {
         "draft": False, "tag_name": TAG, "published_at": "2026-12-03T20:00:00Z", "prerelease": False,
         "assets": [{
@@ -65,6 +76,21 @@ class CurseForgePublishTests(unittest.TestCase):
             publish.make_plan(REPO, TAG, event, HISTORY, lambda _: data)
         with self.assertRaisesRegex(ValueError, "digest mismatch"):
             publish.make_plan(REPO, TAG, event, HISTORY, lambda _: data + b"other")
+
+    def test_declines_zip_missing_a_toc_file(self):
+        data, event = fixture(include_runtime=False)
+        with self.assertRaisesRegex(ValueError, "TOC file .*Modules/Rolls.lua"):
+            publish.make_plan(REPO, TAG, event, HISTORY, lambda _: data)
+
+    def test_declines_zip_with_a_corrupt_runtime_member(self):
+        data, event = fixture(corrupt_runtime=True)
+        with self.assertRaisesRegex(ValueError, "Corrupt ZIP member .*Modules/Rolls.lua"):
+            publish.make_plan(REPO, TAG, event, HISTORY, lambda _: data)
+
+    def test_declines_zip_with_case_insensitive_name_collision(self):
+        data, event = fixture(case_collision=True)
+        with self.assertRaisesRegex(ValueError, "duplicate paths on a case-insensitive filesystem"):
+            publish.make_plan(REPO, TAG, event, HISTORY, lambda _: data)
 
     def test_release_snapshot_detects_replaced_zip_or_changed_channel(self):
         _, published = fixture()
