@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.8 — 08-Dec-2026 — Roll history and equipment comparisons
+
+- Preserve known votes and recover late details for completed rolls after reloading the UI.
+- Keep delayed inspection results from interfering with a new equipment comparison after changing zones.
+- Keep equipment comparisons clear of Pawn and other loot prompts, and bring them back when there is room.
+
 ## 1.4.7 — 05-Dec-2026 — Winner details and loot panel placement
 
 - Keep the winner’s roll and class when another player has the same name and the game provides the winner’s exact identity.
