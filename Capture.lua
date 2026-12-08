@@ -1031,7 +1031,8 @@ function ns.NewCapture(callbacks)
         end
         local newSlot = not slot
         if newSlot then
-            slot = { startTime = startTime, identity = identity, playersByGUID = {} }
+            slot = { startTime = startTime, identity = identity, playersByGUID = {},
+                ignoreUnmatched = baseline or (captureStart and startTime < captureStart) }
             drops[lootListKey] = slot
         end
         if slot.ignored then return true end
@@ -1043,12 +1044,14 @@ function ns.NewCapture(callbacks)
                 if candidate > 0 then slot.startedAt = candidate end
             end
         end
-        if newSlot then
+        if newSlot or slot.awaitingClock then
             if callbacks.getExisting then
-                slot.entry = callbacks.getExisting(encounterID, lootListKey, startTime, link, slot.startedAt)
+                slot.entry, slot.awaitingClock = callbacks.getExisting(encounterID, lootListKey, startTime, link, slot.startedAt)
             end
+            if slot.awaitingClock then return false end
             if slot.entry and slot.entry.done == true then slot.restoredChoiceChanges = {} end
-            slot.ignored = not slot.entry and (baseline or (captureStart and startTime < captureStart))
+            slot.ignored = not slot.entry and slot.ignoreUnmatched
+            slot.ignoreUnmatched = nil
             if slot.ignored then return true end
         end
         local rollInfos = clean(raw.rollInfos, "table")

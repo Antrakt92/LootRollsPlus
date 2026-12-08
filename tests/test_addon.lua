@@ -2852,7 +2852,8 @@ do
     function InCombatLockdown() return false end
     local requests = 0
     function NotifyInspect() requests = requests + 1 end
-    for _, offset in ipairs({0, 30}) do
+    for _, scenario in ipairs({"ready", "cold", "oldEpoch"}) do
+        local offset = scenario == "oldEpoch" and 30 or 0
         local when, start = wallTime - 20 - offset, historyTime - 20
         local day, key = date("%Y-%m-%d", when), 3900 + offset
         local saved = {t = when, startTime = start, encounterID = 20, lootListKey = key,
@@ -2868,7 +2869,15 @@ do
         LootRollsPlusCharDB.days = {[day] = {saved}}
         drops[key] = result
         C_LootHistory.GetSortedDropsForEncounter = function() return {result} end
+        local getLootClock = C_LootHistory.GetLootHistoryTime
+        if scenario ~= "ready" then C_LootHistory.GetLootHistoryTime = function() return nil end end
         loadAddon(true)
+        if scenario ~= "ready" then
+            fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+            assert(saved.winnerValue == nil and #LootRollsPlusCharDB.days[day] == 1,
+                "a missing loot clock must not admit a duplicate or attach an unverified result")
+        end
+        C_LootHistory.GetLootHistoryTime = getLootClock
         assert(saved.rolls[1].value == 96, "a masked reload snapshot cannot erase a saved score")
         winner.roll = nil
         fire("LOOT_HISTORY_UPDATE_DROP", 20, key)

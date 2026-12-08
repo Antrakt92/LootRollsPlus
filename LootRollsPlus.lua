@@ -2580,6 +2580,7 @@ local function FindSavedDrop(encounterID, lootListKey, startTime, link, startedA
     local itemIdentity = ns.GetItemLinkIdentity(link)
     if not itemIdentity then return end
     local now = time()
+    local awaitingClock
     for i = #dayKeys, math.max(#dayKeys - 1, 1), -1 do
         local list = days[dayKeys[i]]
         for j = #list, 1, -1 do
@@ -2587,14 +2588,17 @@ local function FindSavedDrop(encounterID, lootListKey, startTime, link, startedA
             if entry.capture == "history" and entry.encounterID == encounterID
                 and entry.lootListKey == lootListKey and entry.startTime == startTime
                 and ns.GetItemLinkIdentity(entry.link) == itemIdentity
-                and math.abs(now - entry.t) < 600
-                and (not entry.done or (startedAt and math.abs(startedAt - entry.t) <= 2)) then
-                entry.stale = nil
-                RecordDrop(entry, false, true)
-                return entry
+                and math.abs(now - entry.t) < 600 then
+                if not entry.done or (startedAt and math.abs(startedAt - entry.t) <= 2) then
+                    entry.stale = nil
+                    RecordDrop(entry, false, true)
+                    return entry
+                end
+                awaitingClock = not startedAt
             end
         end
     end
+    return nil, awaitingClock
 end
 
 local function MarkPendingHistoryStale()
