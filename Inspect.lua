@@ -171,15 +171,16 @@ function ns.NewInspect()
         C_Timer.After(INSPECT_TIMEOUT, function()
             if pending ~= request then return end
             pending = nil
-            onResult("timeout")
+            if request.onResult then request.onResult("timeout") end
         end)
-        return "loading"
+        return request.onResult and "loading"
     end
 
     function inspect:Ready(guid)
         local request = pending
         if not request or isSecret(guid) or type(guid) ~= "string" or guid ~= request.guid then return end
         pending = nil
+        if not request.onResult then return end
         if GetTime() >= request.deadline then
             request.onResult("timeout")
             return
@@ -197,7 +198,9 @@ function ns.NewInspect()
     end
 
     function inspect:CancelPending()
-        pending = nil
+        -- INSPECT_READY identifies the player, not the request. Drain the
+        -- cancelled response (or its timeout) before issuing another request.
+        if pending then pending.onResult = nil end
     end
 
     return inspect

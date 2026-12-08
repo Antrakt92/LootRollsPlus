@@ -312,4 +312,38 @@ do
         "an in-flight inspect survives a roster reorder of the same player")
 end
 
+do
+    local changingWorld = ns.NewInspect()
+    members.party1, members.party2 = {"Other Mage", "B", "MAGE"}, nil
+    GetNumGroupMembers = function() return 2 end
+    clock = 50
+    local cancelledResults, newResults = 0, 0
+    local function onNewResult() newResults = newResults + 1 end
+    assert(changingWorld:Request(drop, "Other Mage", "MAGE", function()
+        cancelledResults = cancelledResults + 1
+    end, "B") == "loading")
+    changingWorld:CancelPending()
+    clock = 53
+    assert(changingWorld:Request(drop, "Other Mage", "MAGE", onNewResult, "B") == "busy",
+        "a cancelled request must retain its event slot until the old response arrives or times out")
+    changingWorld:Ready("C")
+    assert(changingWorld:Request(drop, "Other Mage", "MAGE", onNewResult, "B") == "busy",
+        "an unrelated response must not free a cancelled request")
+    assert(changingWorld:Request(drop, "Self", "MAGE", receive, "P") == nil and status == "ready",
+        "local equipment remains available while a remote request is draining")
+    changingWorld:Ready("B")
+    assert(cancelledResults == 0 and newResults == 0, "the old response must not complete a new request")
+    assert(changingWorld:Request(drop, "Other Mage", "MAGE", onNewResult, "B") == "loading")
+    changingWorld:Ready("B")
+    assert(cancelledResults == 0 and newResults == 1)
+
+    clock = 56
+    assert(changingWorld:Request(drop, "Other Mage", "MAGE", onNewResult, "B") == "loading")
+    changingWorld:CancelPending()
+    clock = 61
+    timers[#timers]()
+    assert(newResults == 1 and changingWorld:Request(drop, "Other Mage", "MAGE", onNewResult, "B") == "loading",
+        "a cancelled request without a response must expire without dispatching a callback")
+end
+
 print("Inspect tests passed")
