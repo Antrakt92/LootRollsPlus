@@ -3083,6 +3083,37 @@ do
     assert(recorded() == 1, "a fresh event after entering the world should record the result once")
 end
 do
+    local oldScan, oldInspect, oldInstant = C_LootHistory.GetSortedDropsForEncounter, NotifyInspect, C_Item.GetItemInfoInstant
+    local oldCount, oldCanInspect, oldCombat = GetNumGroupMembers, CanInspect, InCombatLockdown
+    local requests = 0
+    function GetNumGroupMembers() return 2 end
+    function CanInspect() return true end
+    function InCombatLockdown() return false end
+    function NotifyInspect(unit) assert(unit == "party1"); requests = requests + 1 end
+    C_Item.GetItemInfoInstant = function() return 123, "Armor", "Cloth", "INVTYPE_CHEST", 84, 4, 1 end
+    C_LootHistory.GetSortedDropsForEncounter = function() return {} end
+    local saved = savedResult(cloth, 0, "Other Mage", "MAGE", "greed")
+    LootRollsPlusCharDB.days = {[date("%Y-%m-%d", wallTime)] = {saved}}
+    loadAddon(true)
+    local function clickSaved()
+        local row = nextVisibleRow(LootRollsPlusFrame)
+        assert(row.entry == saved)
+        row:GetScript("OnClick")(row)
+    end
+    clickSaved()
+    assert(requests == 1)
+    fire("PLAYER_LEAVING_WORLD")
+    timerNow = timerNow + 3
+    fire("INSPECT_READY", "Player-Mage")
+    assert(not saved.inspections, "a cancelled response must not persist inspected gear between worlds")
+    fire("PLAYER_ENTERING_WORLD", false, false)
+    clickSaved()
+    assert(requests == 2, "a cancelled response received between worlds must free the inspect slot")
+    fire("INSPECT_READY", "Player-Mage")
+    C_LootHistory.GetSortedDropsForEncounter, NotifyInspect, C_Item.GetItemInfoInstant = oldScan, oldInspect, oldInstant
+    GetNumGroupMembers, CanInspect, InCombatLockdown = oldCount, oldCanInspect, oldCombat
+end
+do
     instanceID = 189
     local previousVisit = {id = 52, startedAt = wallTime - 20, name = "Scarlet Monastery", instanceID = instanceID}
     local archived = {t = wallTime - 10, link = cloth, done = true, allpassed = true, visit = previousVisit}

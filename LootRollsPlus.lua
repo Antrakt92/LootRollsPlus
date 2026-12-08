@@ -2670,7 +2670,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, ...)
         elseif event == "GROUP_ROSTER_UPDATE" then
             UpdateVisibility()
         elseif event == "INSPECT_READY" then
-            if worldReady then inspector:Ready(a1) end
+            inspector:Ready(a1)
         elseif worldReady then
             if event == "START_LOOT_ROLL" and liveDemo then
                 liveDemo = nil
