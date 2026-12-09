@@ -85,7 +85,7 @@ def archive_game_version(data, addon, flavor, version, changelog, project_id):
         names = archive.namelist()
         entries = set(names)
         if any(
-            not name.startswith(f"{addon}/") or "\\" in name
+            not name.startswith(f"{addon}/") or re.search(r'[<>:"\\|?*\x00-\x1f]', name)
             or any(not part or part.endswith((".", " ")) for part in name.removesuffix("/").split("/"))
             for name in names
         ):

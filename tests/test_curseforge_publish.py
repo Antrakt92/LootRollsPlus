@@ -93,7 +93,7 @@ class CurseForgePublishTests(unittest.TestCase):
             publish.make_plan(REPO, TAG, event, HISTORY, lambda _: data)
 
     def test_declines_zip_with_path_aliases(self):
-        relative_aliases = ("./Rolls.lua", "/Rolls.lua", "Rolls.lua.", "Rolls.lua ")
+        relative_aliases = ("./Rolls.lua", "/Rolls.lua", "Rolls.lua.", "Rolls.lua ", "Rolls:Main.lua")
         for alias in relative_aliases:
             with self.subTest(alias=alias):
                 data, event = fixture(extra_member=f"LootRollsPlus/Modules/{alias}")
