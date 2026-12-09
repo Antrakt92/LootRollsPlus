@@ -6,6 +6,7 @@ ns.LiveSource = Source
 local REFRESH_INTERVAL = 0.12
 local START_TOLERANCE = 2
 local MAX_RECENT_RETIREMENTS = 40
+local MAX_DISABLED_UNKNOWN_CANCELS = 40
 local LINK_RECHECK_WINDOW = 2
 local HISTORY_RETRY_INTERVAL = 0.5
 local HISTORY_RETRY_WINDOW = 2
@@ -57,6 +58,20 @@ local function readActiveRollSet()
         active[id] = true
     end
     return active
+end
+
+local function visitReportedRollIDs(visit)
+    local container = clean(_G.GroupLootContainer, "table")
+    if not container then return end
+    local waiting = clean(container.waitingRolls, "table") or {}
+    local frames = clean(container.rollFrames, "table") or {}
+    -- If retention is limited, prefer frames that are already on screen.
+    for _, rolls in ipairs({waiting, frames}) do
+        for _, roll in pairs(rolls) do
+            local id = clean(roll, "table") and key(roll.rollID)
+            if id then visit(id) end
+        end
+    end
 end
 
 local function updateObservationStart(observation, id, historyTime, duration, allowFallback)
@@ -807,17 +822,36 @@ function Source:Wake(scanHistory)
     self.frame:Show()
 end
 
+local function forgetDisabledCancel(cancelled, id)
+    if not cancelled then return end
+    for index, previousID in ipairs(cancelled) do
+        if previousID == id then
+            table.remove(cancelled, index)
+            return true
+        end
+    end
+end
+
+local function rememberDisabledCancel(source, id)
+    if source.cancelled[id] then return end
+    local cancelled = source.disabledUnknownCancels or {}
+    forgetDisabledCancel(cancelled, id)
+    if #cancelled >= MAX_DISABLED_UNKNOWN_CANCELS then table.remove(cancelled, 1) end
+    cancelled[#cancelled + 1] = id
+    source.disabledUnknownCancels = cancelled
+end
+
 function Source:OnEvent(event, first, second, replay)
     if event == "PLAYER_LEAVING_WORLD" then
         self.frame:Hide()
         self.inWorld = false
-        self.disabledRollHints, self.disabledKnownRolls = nil, nil
+        self.disabledRollHints, self.disabledKnownRolls, self.disabledUnknownCancels = nil, nil, nil
         self:Reset()
         self:Publish({})
         return
     end
     if event == "PLAYER_ENTERING_WORLD" then
-        self.disabledRollHints, self.disabledKnownRolls = nil, nil
+        self.disabledRollHints, self.disabledKnownRolls, self.disabledUnknownCancels = nil, nil, nil
         self:Reset()
         self.inWorld = true
     end
@@ -825,9 +859,10 @@ function Source:OnEvent(event, first, second, replay)
     if not self.enabled then
         local id = key(first)
         local known = self.disabledKnownRolls
+        local unknownCancels = self.disabledUnknownCancels
         -- Keep lifecycle events only. Gathering item and history data stays disabled.
         if event == "START_LOOT_ROLL" and id then
-            local cancelled = self.cancelled[id]
+            local cancelled = self.cancelled[id] or forgetDisabledCancel(unknownCancels, id)
             local earlier = known and known[id]
             if cancelled and self.disabledRollHints then self.disabledRollHints[id] = nil end
             self.cancelled[id] = nil
@@ -850,15 +885,19 @@ function Source:OnEvent(event, first, second, replay)
             else
                 self.disabledKnownRolls[id] = true
             end
-        elseif event == "CANCEL_LOOT_ROLL" and known and id and known[id] then
-            local prior = known[id]
-            if type(prior) == "table" and prior.identity then
-                local now = number(read(_G.GetTime))
-                if not prior.restart and consumeChoiceCancel(prior.retained, now) then return end
-                retirePopup(self.retired, prior, now, true)
+        elseif event == "CANCEL_LOOT_ROLL" and id then
+            local prior = known and known[id]
+            if prior then
+                if type(prior) == "table" and prior.identity then
+                    local now = number(read(_G.GetTime))
+                    if not prior.restart and consumeChoiceCancel(prior.retained, now) then return end
+                    retirePopup(self.retired, prior, now, true)
+                end
+                self.cancelled[id], known[id] = true, nil
+            else
+                -- A native frame may predate the listener and remain visible after cancellation.
+                rememberDisabledCancel(self, id)
             end
-            self.cancelled[id] = true
-            known[id] = nil
         elseif event == "CANCEL_ALL_LOOT_ROLLS" then
             local now = number(read(_G.GetTime))
             for observedID, prior in pairs(known or {}) do
@@ -868,6 +907,7 @@ function Source:OnEvent(event, first, second, replay)
                 self.cancelled[observedID] = true
             end
             self.disabledKnownRolls = nil
+            visitReportedRollIDs(function(reportedID) rememberDisabledCancel(self, reportedID) end)
         end
         return
     end
@@ -1013,15 +1053,7 @@ function Source:OnEvent(event, first, second, replay)
             retirePopup(retired, popupEvidence(id, observation), now, true)
         end
         for id in pairs(readActiveRollSet() or {}) do cancelled[id] = true end
-        local container = clean(_G.GroupLootContainer, "table") or {}
-        local function cancelReportedRolls(rolls)
-            for _, roll in pairs(clean(rolls, "table") or {}) do
-                local id = clean(roll, "table") and key(roll.rollID)
-                if id then cancelled[id] = true end
-            end
-        end
-        cancelReportedRolls(container.rollFrames)
-        cancelReportedRolls(container.waitingRolls)
+        visitReportedRollIDs(function(id) cancelled[id] = true end)
         self.cancelled, self.retired = cancelled, retired
         self:Publish({})
     elseif event == "LOOT_HISTORY_CLEAR_HISTORY" then
@@ -1136,7 +1168,8 @@ function Source:SetEnabled(enabled)
     self.cancelled, self.retired = cancelled or {}, retired or {}
     if enabled then
         local known = self.disabledKnownRolls
-        self.disabledKnownRolls = nil
+        for _, id in ipairs(self.disabledUnknownCancels or {}) do self.cancelled[id] = true end
+        self.disabledKnownRolls, self.disabledUnknownCancels = nil, nil
         for _, event in ipairs(EVENTS) do self.frame:RegisterEvent(event) end
         if self.inWorld then
             -- Rebuild relevant starts only after reads are enabled. Lifecycle events

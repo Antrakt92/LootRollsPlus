@@ -1380,6 +1380,57 @@ for _, event in ipairs({"CANCEL_LOOT_ROLL", "CANCEL_ALL_LOOT_ROLLS"}) do
     assert(expect(source, 910).rolls[1].name == "Paladin", "a new START can reuse the canceled ID")
 end
 
+for _, scenario in ipairs({
+    { event = "CANCEL_LOOT_ROLL" }, { event = "CANCEL_LOOT_ROLL", restartBeforeEnable = true },
+    { event = "CANCEL_ALL_LOOT_ROLLS" }, { event = "CANCEL_ALL_LOOT_ROLLS", restartBeforeEnable = true },
+}) do
+    reset()
+    source = newSource()
+    source:SetEnabled(false)
+    popup(950, 1, link)
+    drops[77] = {drop(50, clock, link, {need})}
+    for unseenID = 1100, 1200 do emit("CANCEL_LOOT_ROLL", unseenID) end
+    local cancelAll = scenario.event == "CANCEL_ALL_LOOT_ROLLS"
+    if cancelAll then popup(951, nil, link) end
+    local readIDs, readLink = GetActiveLootRollIDs, GetLootRollItemLink
+    local reads = 0
+    GetActiveLootRollIDs = function()
+        reads = reads + 1
+        return readIDs()
+    end
+    GetLootRollItemLink = function(id)
+        reads = reads + 1
+        return readLink(id)
+    end
+    -- As after reloading mid-roll, the source never received START for this frame.
+    if cancelAll then emit(scenario.event) else emit(scenario.event, 950) end
+    GetActiveLootRollIDs, GetLootRollItemLink = readIDs, readLink
+    assert(reads == 0, "disabled cancellation must use lifecycle and frame data only")
+    assert(#(source.disabledUnknownCancels or {}) <= 40, "unseen cancellations cannot accumulate while disabled")
+    if cancelAll then
+        GroupLootContainer.waitingRolls = {}
+        popup(951, 2, link)
+    end
+    if not scenario.restartBeforeEnable then
+        source:SetEnabled(true)
+        advance()
+        assert(not lookup(source, 950), "a cancelled frame without a seen START must not reappear after re-enable")
+    end
+    popup(950, 1, scenario.restartBeforeEnable and link or separate)
+    drops[77][2] = drop(51, clock, separate, {offspec})
+    emit("START_LOOT_ROLL", 950, 60000)
+    if scenario.restartBeforeEnable then
+        source:SetEnabled(true)
+        advance()
+        assert(#expect(source, 950).rolls == 0, "an old link must not restore a canceled vote during restart")
+        rolls[950].link = separate
+        emit("LOOT_HISTORY_UPDATE_DROP", 77, 51)
+    end
+    advance()
+    assert(expect(source, 950).rolls[1].name == "Paladin", "a new START must clear an unseen cancellation")
+    assert(not lookup(source, 951), "a previously waiting roll must stay hidden after cancel all")
+end
+
 for _, scenario in ipairs({"immediate", "staleStart", "staleLink", "delayed"}) do
     reset()
     local originalFrame = popup(911, 1, link)
