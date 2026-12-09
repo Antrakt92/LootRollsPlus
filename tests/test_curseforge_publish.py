@@ -93,12 +93,18 @@ class CurseForgePublishTests(unittest.TestCase):
             publish.make_plan(REPO, TAG, event, HISTORY, lambda _: data)
 
     def test_declines_zip_with_path_aliases(self):
-        relative_aliases = ("./Rolls.lua", "/Rolls.lua", "Rolls.lua.", "Rolls.lua ", "Rolls:Main.lua")
+        relative_aliases = ("./Rolls.lua", "/Rolls.lua", "Rolls.lua.", "Rolls.lua ", "Rolls:Main.lua", "NUL.lua")
         for alias in relative_aliases:
             with self.subTest(alias=alias):
                 data, event = fixture(extra_member=f"LootRollsPlus/Modules/{alias}")
                 with self.assertRaisesRegex(ValueError, "Unsafe or unexpected ZIP layout"):
                     publish.make_plan(REPO, TAG, event, HISTORY, lambda _: data)
+
+    def test_declines_encoded_nul_in_member_name(self):
+        data, _ = fixture(extra_member="LootRollsPlus/Modules/Name#Suffix.lua")
+        data = data.replace(b"Name#Suffix.lua", b"Name\x00Suffix.lua")
+        with self.assertRaisesRegex(ValueError, "Unsafe or unexpected ZIP layout"):
+            publish.archive_game_version(data, "LootRollsPlus", "forever", "1.4.6", HISTORY, 1806323)
 
     def test_declines_zip_with_file_shadowing_a_directory(self):
         data, event = fixture(extra_member="LootRollsPlus/modules")

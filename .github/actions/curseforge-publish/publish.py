@@ -82,11 +82,15 @@ def archive_game_version(data, addon, flavor, version, changelog, project_id):
     if not changelog.lstrip().startswith("# ") or HEADING.findall(changelog)[:1] != [version]:
         raise ValueError("Tagged changelog must start with the published version")
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        names = archive.namelist()
+        names = [entry.orig_filename for entry in archive.infolist()]
         entries = set(names)
         if any(
             not name.startswith(f"{addon}/") or re.search(r'[<>:"\\|?*\x00-\x1f]', name)
-            or any(not part or part.endswith((".", " ")) for part in name.removesuffix("/").split("/"))
+            or any(
+                not part or part.endswith((".", " "))
+                or re.fullmatch(r"CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]", part.split(".", 1)[0].rstrip(), re.IGNORECASE)
+                for part in name.removesuffix("/").split("/")
+            )
             for name in names
         ):
             raise ValueError("Unsafe or unexpected ZIP layout")
