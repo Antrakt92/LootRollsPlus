@@ -2452,7 +2452,7 @@ do
                     end
                 end
                 local replaceIndex = queuedNeed or (#jobs >= 40 and lastNeed)
-                if replaceIndex then table.remove(jobs, replaceIndex) end
+                if replaceIndex then ForgetJob(table.remove(jobs, replaceIndex)) end
             end
             if #jobs >= 40 then return end
             local job = { entry = entry, name = name, class = class, guid = guid, phase = phase,

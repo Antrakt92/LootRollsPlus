@@ -3462,4 +3462,50 @@ do
     Item, C_Item.GetItemInfoInstant = originalItem, originalInstant
 end
 
+do
+    local function verifyQueueEviction()
+        LootRollsPlusCharDB.days = {}
+        LootRollsPlusDB.hidden, LootRollsPlusDB.hideSolo = false, false
+        C_LootHistory.GetSortedDropsForEncounter = function() return {} end
+        C_Item.GetItemInfoInstant = function() return 123, "Armor", "Cloth", "INVTYPE_CHEST", 84, 4, 1 end
+        C_PaperDollInfo = {GetInventorySlotInfo = function(name) if name == "ChestSlot" then return 5 end end}
+        function GetInventoryItemLink(unit) if unit == "player" then return equipped end end
+        function UnitGUID(unit) if unit == "player" then return "Player-Test" end end
+        function UnitClass() return "Paladin", "PALADIN" end
+        function GetNumGroupMembers() return 1 end
+        NameUtil = {GetUnmodifiedUnitFullName = function() return "Self" end}
+        loadAddon(true)
+        local function add(key, won)
+            local roll = {playerName = "Self", playerClass = "PALADIN", playerGUID = "Player-Test", state = won and 3 or 0, roll = 94}
+            historyTime = historyTime + 1
+            drops[key] = {lootListKey = key, itemHyperlink = cloth, startTime = historyTime, rollInfos = {roll}, winner = won and roll or nil}
+            fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+            return roll
+        end
+        local firstKey, lastKey = 91000, 91039
+        local lastRoll
+        for key = firstKey, lastKey do lastRoll = add(key, false) end
+        add(lastKey + 1, true)
+        local function advanceInspectionQueue(steps)
+            for _ = 1, steps do
+                timerNow = timerNow + 0.5
+                flushTimers()
+            end
+        end
+        advanceInspectionQueue(4)
+        lastRoll.roll = 98
+        fire("LOOT_HISTORY_UPDATE_DROP", 20, lastKey)
+        advanceInspectionQueue(41)
+        local function entry(key)
+            for _, day in pairs(LootRollsPlusCharDB.days) do
+                for _, e in ipairs(day) do if e.lootListKey == key then return e end end
+            end
+        end
+        assert(entry(firstKey).inspections and entry(lastKey + 1).inspections,
+            "both the occupied queue and the prioritized winner must be processed")
+        assert(entry(lastKey).inspections, "an evicted Need inspection must be eligible again once queue capacity returns")
+    end
+    verifyQueueEviction()
+end
+
 print("Addon TOC, event, and UI integration tests passed")
