@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.9 — 09-Dec-2026 — Roll tracking and equipment checks
+
+- Match unfinished rolls to the original drop after reloading the UI, even when the game reuses the roll ID.
+- Keep cancelled rolls hidden when the live panel is turned back on.
+- Keep equipment checks tied to the correct player and retry eligible checks displaced by a winner's inspection.
+
 ## 1.4.8 — 08-Dec-2026 — Roll history and equipment comparisons
 
 - Preserve known votes and recover late details for completed rolls after reloading the UI.
