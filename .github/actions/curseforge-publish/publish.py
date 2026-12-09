@@ -84,13 +84,18 @@ def archive_game_version(data, addon, flavor, version, changelog, project_id):
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         names = archive.namelist()
         entries = set(names)
-        if len({name.casefold() for name in names}) != len(names):
-            raise ValueError("ZIP contains duplicate paths on a case-insensitive filesystem")
         if any(
-            not name.startswith(f"{addon}/") or "\\" in name or ".." in PurePosixPath(name).parts
+            not name.startswith(f"{addon}/") or "\\" in name
+            or any(not part or part.endswith((".", " ")) for part in name.removesuffix("/").split("/"))
             for name in names
         ):
             raise ValueError("Unsafe or unexpected ZIP layout")
+        paths = {name: PurePosixPath(name.casefold()) for name in names}
+        if len(set(paths.values())) != len(names):
+            raise ValueError("ZIP contains duplicate paths on a case-insensitive filesystem")
+        files = {path for name, path in paths.items() if not name.endswith("/")}
+        if any(files.intersection(path.parents) for path in paths.values()):
+            raise ValueError("ZIP path is both a file and a directory")
         tocs = [name for name in names if name.lower().endswith(".toc")]
         if tocs != [f"{addon}/{addon}.toc"]:
             raise ValueError("Expected one primary addon TOC")

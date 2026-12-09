@@ -20,7 +20,7 @@ RUNTIME_MEMBER = "LootRollsPlus/Modules/Rolls.lua"
 RUNTIME_CODE = b"local validRoll = true"
 
 
-def fixture(changelog=HISTORY, interface=16001, include_runtime=True, corrupt_runtime=False, case_collision=False):
+def fixture(changelog=HISTORY, interface=16001, include_runtime=True, corrupt_runtime=False, extra_member=None):
     dest = io.BytesIO()
     with ZipFile(dest, "w") as archive:
         archive.writestr("LootRollsPlus/CHANGELOG.md", changelog)
@@ -30,8 +30,8 @@ def fixture(changelog=HISTORY, interface=16001, include_runtime=True, corrupt_ru
         )
         if include_runtime:
             archive.writestr(RUNTIME_MEMBER, RUNTIME_CODE)
-        if case_collision:
-            archive.writestr(RUNTIME_MEMBER.replace("Rolls.lua", "rolls.lua"), b"local validRoll = false")
+        if extra_member:
+            archive.writestr(extra_member, b"local validRoll = false")
     data = dest.getvalue()
     if corrupt_runtime:
         data = data.replace(RUNTIME_CODE, RUNTIME_CODE.upper(), 1)
@@ -88,8 +88,21 @@ class CurseForgePublishTests(unittest.TestCase):
             publish.make_plan(REPO, TAG, event, HISTORY, lambda _: data)
 
     def test_declines_zip_with_case_insensitive_name_collision(self):
-        data, event = fixture(case_collision=True)
+        data, event = fixture(extra_member=RUNTIME_MEMBER.replace("Rolls.lua", "rolls.lua"))
         with self.assertRaisesRegex(ValueError, "duplicate paths on a case-insensitive filesystem"):
+            publish.make_plan(REPO, TAG, event, HISTORY, lambda _: data)
+
+    def test_declines_zip_with_path_aliases(self):
+        relative_aliases = ("./Rolls.lua", "/Rolls.lua", "Rolls.lua.", "Rolls.lua ")
+        for alias in relative_aliases:
+            with self.subTest(alias=alias):
+                data, event = fixture(extra_member=f"LootRollsPlus/Modules/{alias}")
+                with self.assertRaisesRegex(ValueError, "Unsafe or unexpected ZIP layout"):
+                    publish.make_plan(REPO, TAG, event, HISTORY, lambda _: data)
+
+    def test_declines_zip_with_file_shadowing_a_directory(self):
+        data, event = fixture(extra_member="LootRollsPlus/modules")
+        with self.assertRaisesRegex(ValueError, "ZIP path is both a file and a directory"):
             publish.make_plan(REPO, TAG, event, HISTORY, lambda _: data)
 
     def test_release_snapshot_detects_replaced_zip_or_changed_channel(self):
