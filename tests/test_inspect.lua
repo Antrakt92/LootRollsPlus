@@ -346,4 +346,21 @@ do
         "a cancelled request without a response must expire without dispatching a callback")
 end
 
+do
+    local recycled = ns.NewInspect()
+    members.party1 = {"Other Mage", "B", "MAGE"}
+    clock = 65
+    function GetInventoryItemLink(unit, slot)
+        if slot == 16 then
+            members[unit] = {"Different Mage", "C", "MAGE"}
+            return weapon
+        end
+        return offhand
+    end
+    assert(recycled:Request(drop, "Other Mage", "MAGE", receive, "B") == "loading")
+    recycled:Ready("B")
+    assert(status == "unavailable" and not result and not resultGUID,
+        "equipment read across a recycled party token must not be attributed to either player")
+end
+
 print("Inspect tests passed")

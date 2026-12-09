@@ -194,6 +194,10 @@ function ns.NewInspect()
             return
         end
         local result = equipment(unit, request.slots)
+        if read(UnitGUID, unit) ~= guid then
+            request.onResult("unavailable")
+            return
+        end
         request.onResult(result and "ready" or "noData", result, result and guid)
     end
 
