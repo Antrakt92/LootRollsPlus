@@ -2600,7 +2600,9 @@ local function FindSavedDrop(encounterID, lootListKey, startTime, link, startedA
                 and entry.lootListKey == lootListKey and entry.startTime == startTime
                 and ns.GetItemLinkIdentity(entry.link) == itemIdentity
                 and math.abs(now - entry.t) < 600 then
-                if not entry.done or (startedAt and math.abs(startedAt - entry.t) <= 2) then
+                -- A game history key and relative start can be reused after a
+                -- clock reset, including while our archived row is unfinished.
+                if startedAt and math.abs(startedAt - entry.t) <= 2 then
                     entry.stale = nil
                     RecordDrop(entry, false, true)
                     return entry

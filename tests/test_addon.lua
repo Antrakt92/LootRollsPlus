@@ -2870,26 +2870,36 @@ do
     assert(not itemScroll.ScrollBar:IsShown(), "History should not scroll through empty bottom space")
 end
 do
-    local when, start = wallTime - 20, historyTime - 20
-    local closed = {t = when, startTime = start, encounterID = 20, lootListKey = 39,
-        link = cloth, capture = "history", closed = true,
-        rolls = {{name = "Other Mage", class = "MAGE", type = "need", value = 94}}}
-    local finished = {playerName = "Other Mage", playerClass = "MAGE", state = 0, roll = 94}
-    local result = {lootListKey = 39, itemHyperlink = cloth, startTime = start, rollInfos = {finished}}
-    LootRollsPlusCharDB.days = {[date("%Y-%m-%d", when)] = {closed}}
-    drops[39] = result
-    C_LootHistory.GetSortedDropsForEncounter = function() return {result} end
-    loadAddon(true)
-    assert(closed.closed and not closed.done, "reload must not reopen a closed roll without a final result")
-    inspectedUnit = nil
-    timerNow = timerNow + 0.5
-    flushTimers()
-    assert(not inspectedUnit, "rebinding a closed roll must not inspect gear before confirmation")
-    result.winner = finished
-    fire("LOOT_HISTORY_UPDATE_DROP", 20, 39)
-    assert(closed.done and closed.winner == "Other Mage" and closed.winnerValue == 94,
-        "an exact closed roll should accept a confirmed native result after reload")
-    assert(#LootRollsPlusCharDB.days[date("%Y-%m-%d", when)] == 1, "the late result must update, not duplicate")
+    for _, scenario in ipairs({"matching", "coldClock", "differentEpoch"}) do
+        local when, start = wallTime - (scenario == "differentEpoch" and 50 or 20), historyTime - 20
+        local closed = {t = when, startTime = start, encounterID = 20, lootListKey = 39,
+            link = cloth, capture = "history", closed = true,
+            rolls = {{name = "Other Mage", class = "MAGE", type = "need", value = 94}}}
+        local finished = {playerName = "Other Mage", playerClass = "MAGE", state = 0, roll = 94}
+        local result = {lootListKey = 39, itemHyperlink = cloth, startTime = start, rollInfos = {finished}}
+        LootRollsPlusCharDB.days = {[date("%Y-%m-%d", when)] = {closed}}
+        drops[39] = result
+        local clock = C_LootHistory.GetLootHistoryTime
+        if scenario == "coldClock" then C_LootHistory.GetLootHistoryTime = function() return nil end end
+        C_LootHistory.GetSortedDropsForEncounter = function() return {result} end
+        loadAddon(true)
+        C_LootHistory.GetLootHistoryTime = clock
+        assert(closed.closed and not closed.done, "reload must not reopen a closed roll without a final result")
+        inspectedUnit = nil
+        timerNow = timerNow + 0.5
+        flushTimers()
+        assert(not inspectedUnit, "rebinding a closed roll must not inspect gear before confirmation")
+        result.winner = finished
+        fire("LOOT_HISTORY_UPDATE_DROP", 20, 39)
+        if scenario == "differentEpoch" then
+            assert(closed.closed and not closed.done and not closed.winner,
+                "a contradictory clock must not assign unrelated loot to an archived closed roll")
+        else
+            assert(closed.done and closed.winner == "Other Mage" and closed.winnerValue == 94,
+                "an exact closed roll should accept a confirmed native result after reload")
+        end
+        assert(#LootRollsPlusCharDB.days[date("%Y-%m-%d", when)] == 1, "the late result must not duplicate the saved roll")
+    end
 end
 do
     local old = {
