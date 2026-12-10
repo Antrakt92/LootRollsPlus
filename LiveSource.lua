@@ -545,7 +545,8 @@ function Source:Refresh(scanHistory)
         observation = observation or {}
         self.observations[id] = observation
         local recheckUntil = observation.recheckLinkUntil
-        if not observation.identity or (recheckUntil and (now <= recheckUntil or recheckLinks)) then
+        local recheckDetached = observation.recheckStart == "detached"
+        if not observation.identity or recheckDetached or (recheckUntil and (now <= recheckUntil or recheckLinks)) then
             local link = clean(read(_G.GetLootRollItemLink, id), "string")
             local identity = itemLink(link)
             if identity then
@@ -565,6 +566,8 @@ function Source:Refresh(scanHistory)
                     observation.unboundRetirements = {{identity = identity}}
                     observation.recheckLinkUntil = now + LINK_RECHECK_WINDOW
                 end
+            elseif recheckDetached then
+                observation.linkUnconfirmed = true
             end
         end
         if not observation.linkUnconfirmed then
@@ -572,7 +575,9 @@ function Source:Refresh(scanHistory)
             if hint and hint.recheckStart and observation.identity == hint.identity and not observation.start then
                 observation.start = hint.start
                 observation.historyKey, observation.historyStart = hint.historyKey, hint.historyStart
-                observation.recheckStart, observation.recheckLinkUntil = true, now + LINK_RECHECK_WINDOW
+                observation.recheckStart, observation.recheckDuration = hint.recheckStart, hint.recheckDuration
+                observation.recheckLinkUntil = now + LINK_RECHECK_WINDOW
+                recheckDetached = observation.recheckStart == "detached"
                 observation.retiredHistory, observation.unboundRetirements = hint.retiredHistory, hint.unboundRetirements
                 observation.maskedRetirements = hint.maskedRetirements
                 hint.recheckStart = nil
@@ -580,10 +585,12 @@ function Source:Refresh(scanHistory)
             -- A restricted countdown can outlast the window for rereading a stale item link.
             if observation.recheckStart then
                 local timing = {}
-                updateObservationStart(timing, id, historyTime, duration)
+                updateObservationStart(timing, id, historyTime, duration or observation.recheckDuration)
                 if timing.start then
-                    observation.recheckStart = nil
-                    if isReplacementStart(observation, timing.start) then
+                    observation.recheckStart, observation.recheckDuration = nil, nil
+                    local replacement = recheckDetached and not sameStart(timing.start, observation.start)
+                        or isReplacementStart(observation, timing.start)
+                    if replacement then
                         preserveUnresolvedOverlap(self.observations, observation)
                         timing.seenAt, timing.link, timing.identity = observation.seenAt, observation.link, observation.identity
                         timing.recheckLinkUntil = observation.recheckLinkUntil
@@ -625,7 +632,8 @@ function Source:Refresh(scanHistory)
                 -- A selected roll can finish while the panel is off. Its bound result
                 -- must not be counted as a second active occurrence on resume.
                 if not anchor and awaitingResumeProof(observation, now) then
-                    if not observation.linkUnconfirmed and confirmedStart(other) and not other.linkUnconfirmed then
+                    if not observation.linkUnconfirmed and not observation.recheckStart
+                        and confirmedStart(other) and not other.linkUnconfirmed then
                         observation.resumeFinished = observation.resumeFinished or hasBoundResult(api, observation)
                         local activeIDs = observation.resumeFinished and readActiveRollSet()
                         if activeIDs and activeIDs[otherID] and not activeIDs[id] then
@@ -828,7 +836,8 @@ function Source:Refresh(scanHistory)
         local choices = self.history[observation.identity]
         local bound = item.detached and observation.historyKey and choices and choices[observation.historyKey]
         -- A proven terminal result can close its card even while overlap prevents showing the votes.
-        if item.detached and (finished or observation.resumeFinished or bound and bound.finished and bound.start == observation.historyStart) then
+        if item.detached and observation.recheckStart ~= "detached"
+            and (finished or observation.resumeFinished or bound and bound.finished and bound.start == observation.historyStart) then
             if resumeOverlaps[observation] then
                 -- Keep only the proof until the active-ID check can succeed.
                 observation.resumeFinished = true
@@ -988,8 +997,15 @@ function Source:OnEvent(event, first, second, replay)
             if retained then
                 -- A repeated START can refer to the same roll after its buttons disappear.
                 -- The remaining countdown reports milliseconds, so allow that rounding only.
-                if identity and identity == observation.identity and start and timing.start
-                    and sameStart(timing.start, start) and now and keepAfterChoice(observation, now) then
+                if start and now and keepAfterChoice(observation, now)
+                    and (not identity or identity == observation.identity)
+                    and (not timing.start or sameStart(timing.start, start)) then
+                    if identity and timing.start then
+                        observation.recheckStart, observation.recheckDuration, observation.linkUnconfirmed = nil, nil, nil
+                    else
+                        observation.recheckStart, observation.recheckDuration = "detached", number(second)
+                        observation.linkUnconfirmed = not identity or nil
+                    end
                     self:Wake(true)
                     return
                 end
@@ -1201,12 +1217,13 @@ function Source:SetEnabled(enabled)
             local ambiguous = observation.ambiguous or observation.provisionalOverlap
             local finished = hasProvenCompletion(observation) and observation.historyKey ~= nil
                 and confirmedStart(observation) ~= nil
-            if observation.identity and (finished or ambiguous or observation.recheckLinkUntil
+            if observation.identity and (finished or ambiguous or observation.recheckLinkUntil or observation.recheckStart
                 or observation.retiredHistory or observation.unboundRetirements or observation.maskedRetirements) then
                 hints[id] = {
                     identity = observation.identity, start = observation.start,
                     ambiguous = ambiguous, recheckLinkUntil = observation.recheckLinkUntil,
-                    recheckStart = observation.recheckStart, historyKey = observation.historyKey,
+                    recheckStart = observation.recheckStart, recheckDuration = observation.recheckDuration,
+                    historyKey = observation.historyKey,
                     historyStart = observation.historyStart,
                     retiredHistory = observation.retiredHistory, unboundRetirements = observation.unboundRetirements,
                     maskedRetirements = observation.maskedRetirements,

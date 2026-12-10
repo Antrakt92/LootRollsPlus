@@ -1866,4 +1866,77 @@ do
         "a restored recheck hint must precede overlap classification, even if the other frame is observed first")
 end
 
+for _, scenario in ipairs({"countdown", "item", "replacement", "expiredHint", "disable", "completion", "cancel", "expiry"}) do
+    reset()
+    local id = 45010
+    local prompt = popup(id, 1, link)
+    function prompt:GetLeft() return 300 end
+    function prompt:GetRight() return 510 end
+    function prompt:GetTop() return 450 end
+    function prompt:GetBottom() return 400 end
+    function prompt:GetEffectiveScale() return 1 end
+    local start = clock
+    local current = drop(45011, start, link, {waiting})
+    drops[77] = {current}
+    local liveSource = newSource()
+    local generation = expect(liveSource, id).generation
+    choiceHooks.RollOnLoot(id, 1)
+    GroupLootContainer.rollFrames[1] = nil
+    current.rollInfos = {player("Me", "WARRIOR", 0, 72, true), need}
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, 45011)
+    advance()
+    assert(expect(liveSource, id).detached)
+    local cleanRemaining, fullDuration, activeIDs = GetLootRollTimeLeft, C_Loot.GetLootRollDuration, GetActiveLootRollIDs
+    if scenario == "item" then
+        rolls[id].link = secret
+    else
+        GetLootRollTimeLeft = function() return secret end
+        C_Loot.GetLootRollDuration = nil
+    end
+    GetActiveLootRollIDs = function() return {} end
+    if scenario == "disable" then liveSource:SetEnabled(false) end
+    emit("START_LOOT_ROLL", id, 60000)
+    if scenario == "disable" then liveSource:SetEnabled(true) end
+    advance()
+    local unresolved = lookup(liveSource, id)
+    assert(not unresolved or #unresolved.rolls == 0, "an uncertain detached START must not retain visible old votes")
+    if scenario == "cancel" then
+        advance(2)
+        emit("CANCEL_LOOT_ROLL", id)
+        advance()
+    elseif scenario == "expiry" then
+        advance(60)
+    elseif scenario == "replacement" then
+        prompt = popup(id, 1, link, start + 0.6)
+    elseif scenario == "expiredHint" then
+        clock = start + 60.1
+        liveSource:SetEnabled(false)
+        prompt = popup(id, 1, link, start + 1.5)
+    elseif scenario == "completion" then
+        current.winner = current.rollInfos[1]
+        emit("LOOT_HISTORY_UPDATE_DROP", 77, 45011)
+        advance()
+        assert(lookup(liveSource, id), "masked timing must defer completion until the detached item is confirmed")
+    end
+    GetLootRollTimeLeft, GetActiveLootRollIDs = cleanRemaining, activeIDs
+    if scenario ~= "countdown" then C_Loot.GetLootRollDuration = fullDuration end
+    if scenario == "item" then rolls[id].link = link end
+    if scenario == "expiredHint" then liveSource:SetEnabled(true) end
+    advance()
+    C_Loot.GetLootRollDuration = fullDuration
+    if scenario == "cancel" or scenario == "expiry" then
+        assert(not lookup(liveSource, id), "an unresolved detached START must stop on cancel or its original deadline")
+    elseif scenario == "replacement" or scenario == "expiredHint" then
+        local restarted = expect(liveSource, id)
+        assert(restarted.anchor == prompt and restarted.generation ~= generation and #restarted.rolls == 0,
+            "a newly readable different countdown must retire the detached generation without transferring its votes")
+    elseif scenario == "completion" then
+        assert(not lookup(liveSource, id), "a confirmed original detached roll may close with its bound result")
+    else
+        local resumed = expect(liveSource, id)
+        assert(resumed.detached and resumed.generation == generation and #resumed.rolls == 2,
+            "an exact detached duplicate must recover when the missing START data becomes readable")
+    end
+end
+
 print("Live source timing, attribution, privacy, and lifecycle tests passed")
