@@ -521,6 +521,33 @@ do
     legacy = nextVisibleRow(LootRollsPlusFrame)
 end
 do
+    local originalLocale = GetLocale
+    local labels = {
+        ruRU = { "В группе", "Активные роллы" },
+        deDE = { "In Gruppen", "Nur laufende Würfe" },
+        esES = { "En grupo", "Tiradas activas" },
+        esMX = { "En grupo", "Tiradas activas" },
+        frFR = { "En groupe", "Jets en cours" },
+        ptBR = { "Em grupo", "Só rolagens ativas" },
+    }
+    for locale, expected in pairs(labels) do
+        GetLocale = function() return locale end
+        loadAddon(true)
+        for _, parent in ipairs({ LootRollsPlusOptions, settingsCategory.panel }) do
+            local modes = parent.displayControls.modes
+            local alwaysLabel, groupLabel = modes.always.children[1], modes.group.children[1]
+            assert(groupLabel:GetText() == expected[1] and modes.active.children[1]:GetText() == expected[2],
+                locale .. " must keep the display mode labels translated in both settings panels")
+            assert(modes.group.lastPoint[2] == alwaysLabel and modes.group.lastPoint[4] > 0
+                and modes.active.lastPoint[2] == groupLabel and modes.active.lastPoint[4] > 0,
+                "radio buttons must stay to the right of the localized label instead of overlapping its hit area")
+        end
+    end
+    GetLocale = originalLocale
+    loadAddon(true)
+    legacy = nextVisibleRow(LootRollsPlusFrame)
+end
+do
     LootRollsPlusDB.windowMode, LootRollsPlusDB.hideSolo = nil, true
     loadAddon(true)
     assert(LootRollsPlusDB.windowMode == "group" and LootRollsPlusDB.hideSolo == nil)
@@ -529,6 +556,14 @@ do
     assert(not LootRollsPlusFrame:IsShown(), "active mode must hide the recent list in a group")
     loadAddon(true)
     assert(LootRollsPlusDB.windowMode == "active" and not LootRollsPlusFrame:IsShown())
+    local getItemIcon = C_Item.GetItemIconByID
+    local iconReads = 0
+    C_Item.GetItemIconByID = function(...)
+        iconReads = iconReads + 1
+        return getItemIcon(...)
+    end
+    fire("PLAYER_ENTERING_WORLD", false, false)
+    assert(iconReads == 0, "hidden recent rows must not request item icons when history refreshes")
     SettingsPanel:Show()
     LootRollsPlusOpenHistory:GetScript("OnClick")()
     assert(LootRollsPlusHistory:IsVisible() and not SettingsPanel:IsShown())
@@ -536,7 +571,10 @@ do
     assert(LootRollsPlusHistory:IsVisible(), "Open History must not toggle an open history closed")
     mouseDown("LeftButton", UIParent)
     assert(not LootRollsPlusFrame:IsShown() and LootRollsPlusDB.windowMode == "active")
+    iconReads = 0
     SlashCmdList.LOOTROLLSPLUS("show")
+    assert(iconReads > 0, "showing the recent list must draw its rows")
+    C_Item.GetItemIconByID = getItemIcon
     legacy = nextVisibleRow(LootRollsPlusFrame)
 end
 assert(legacy.classUnknown:IsShown() and not legacy.classIcon:IsShown())

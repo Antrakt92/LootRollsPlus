@@ -88,16 +88,28 @@ L.daysSet = DAYS_SET[GetLocale()] or DAYS_SET.enUS
 
 local OPT_STRINGS = {
     ruRU = { options = "Настройки",
+             windowDisplay = "Показ окна роллов", always = "Всегда", inGroup = "В группе",
+             activeOnly = "Активные роллы", showMinimap = "Показывать кнопку на миникарте",
              soloHidden = "Окно скрыто вне группы. Настройки открываются командой /lrplus config." },
     enUS = { options = "Options",
+             windowDisplay = "Roll window display", always = "Always", inGroup = "In a group",
+             activeOnly = "Active rolls only", showMinimap = "Show minimap button",
              soloHidden = "The window is hidden because you are not in a group (see /lrplus config)." },
     esES = { options = "Opciones",
+             windowDisplay = "Ventana de tiradas", always = "Siempre", inGroup = "En grupo",
+             activeOnly = "Tiradas activas", showMinimap = "Mostrar botón del minimapa",
              soloHidden = "La ventana está oculta porque no estás en grupo (ver /lrplus config)." },
     deDE = { options = "Optionen",
+             windowDisplay = "Würfelfenster anzeigen", always = "Immer", inGroup = "In Gruppen",
+             activeOnly = "Nur laufende Würfe", showMinimap = "Minikartenschaltfläche anzeigen",
              soloHidden = "Das Fenster ist ausgeblendet, da du in keiner Gruppe bist (siehe /lrplus config)." },
     frFR = { options = "Options",
+             windowDisplay = "Affichage de la fenêtre", always = "Toujours", inGroup = "En groupe",
+             activeOnly = "Jets en cours", showMinimap = "Afficher le bouton de la minicarte",
              soloHidden = "La fenêtre est masquée car vous n'êtes pas en groupe (voir /lrplus config)." },
     ptBR = { options = "Opções",
+             windowDisplay = "Janela de rolagens", always = "Sempre", inGroup = "Em grupo",
+             activeOnly = "Só rolagens ativas", showMinimap = "Mostrar botão do minimapa",
              soloHidden = "A janela está oculta porque você não está em grupo (veja /lrplus config)." },
 }
 OPT_STRINGS.esMX = OPT_STRINGS.esES
@@ -645,6 +657,7 @@ end
 local function DrawMain()
     if main.options and main.options:IsShown() or main.history and main.history:IsShown() then return end
     if not sizing then ApplyWindowHeight() end
+    if not main:IsShown() then return end
     local latest = Latest(sizing and dragRows or FitRows(main:GetHeight()))
     for i, entry in ipairs(latest) do
         local row = mainRows[i]
@@ -2012,8 +2025,8 @@ hist:SetScript("OnHide", function(self)
     main:SetResizeBounds(MAIN_WIDTH, MIN_WINDOW_HEIGHT, MAIN_WIDTH, WindowHeightLimit())
     main:SetWidth(MAIN_WIDTH)
     grip:Show()
-    DrawMain()
     if main:IsShown() then UpdateVisibility() end
+    DrawMain()
 end)
 hist:SetScript("OnEvent", function(self)
     DismissOutside(self, function(focus) return detailAnchor == self and focus == details end)
@@ -2090,8 +2103,10 @@ local function SoloHidden()
 end
 
 UpdateVisibility = function()
+    local wasShown = main:IsShown()
     main:SetShown(main.options:IsShown() or hist:IsShown()
         or (not db.hidden and db.windowMode ~= "active" and not SoloHidden()))
+    if not wasShown and main:IsShown() then DrawMain() end
 end
 
 function main:ShowsLiveRolls()
@@ -2215,25 +2230,31 @@ end
 function main:CreateDisplayControls(parent, anchor, point, x, y)
     local heading = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     heading:SetPoint("TOPLEFT", anchor, point, x, y)
-    heading:SetText(Label("Roll window display", "Показ окна роллов"))
+    heading:SetText(L.windowDisplay)
     local controls = { modes = {} }
     local modes = {
-        { "always", Label("Always", "Всегда") },
-        { "group", Label("In a group", "В группе") },
-        { "active", Label("Active rolls only", "Только активные роллы") },
+        { "always", L.always },
+        { "group", L.inGroup },
+        { "active", L.activeOnly },
     }
-    local offsets = { 0, 68, 148 }
-    for index, option in ipairs(modes) do
+    local previousLabel
+    for _, option in ipairs(modes) do
         local mode, text = option[1], option[2]
         local button = CreateFrame("CheckButton", parent:GetName() .. "Mode_" .. mode, parent, "UIRadioButtonTemplate")
         button:SetSize(18, 18)
-        button:SetPoint("TOPLEFT", heading, "BOTTOMLEFT", offsets[index], -2)
+        if previousLabel then
+            button:SetPoint("LEFT", previousLabel, "RIGHT", 12, 0)
+        else
+            button:SetPoint("TOPLEFT", heading, "BOTTOMLEFT", 0, -2)
+        end
         local label = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         label:SetPoint("LEFT", button, "RIGHT", 3, 0)
+        label:SetWordWrap(false)
         label:SetText(text)
         button:SetHitRectInsets(0, -label:GetStringWidth() - 3, 0, 0)
         button:SetScript("OnClick", function() self:SetWindowMode(mode) end)
         controls.modes[mode] = button
+        previousLabel = label
     end
 
     local minimap = CreateFrame("CheckButton", parent:GetName() .. "Minimap", parent, "UICheckButtonTemplate")
@@ -2241,7 +2262,7 @@ function main:CreateDisplayControls(parent, anchor, point, x, y)
     minimap:SetPoint("TOPLEFT", controls.modes.always, "BOTTOMLEFT", -2, -2)
     local label = minimap:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     label:SetPoint("LEFT", minimap, "RIGHT", 2, 0)
-    label:SetText(Label("Show minimap button", "Показывать кнопку на миникарте"))
+    label:SetText(L.showMinimap)
     minimap:SetHitRectInsets(0, -label:GetStringWidth() - 2, 0, 0)
     minimap:SetScript("OnClick", function(button)
         if not db then return end
@@ -2339,8 +2360,8 @@ do
         optBtn.active = nil
         PaintButton(optBtn)
         grip:Show()
-        DrawMain()
         if main:IsShown() then UpdateVisibility() end
+        DrawMain()
     end)
 
     opts:SetScript("OnEvent", function(self) DismissOutside(self) end)
@@ -2366,11 +2387,8 @@ if Minimap then
         GameTooltip:AddLine(Label("Right-click to open Options", "ПКМ — открыть настройки"), 1, 1, 1)
         GameTooltip:Show()
     end)
-    local function HideMinimapTooltip(self)
-        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
-    end
-    button:SetScript("OnLeave", HideMinimapTooltip)
-    button:SetScript("OnHide", HideMinimapTooltip)
+    button:SetScript("OnLeave", ReleaseTooltip)
+    button:SetScript("OnHide", ReleaseTooltip)
     button:Hide()
 end
 
