@@ -41,7 +41,7 @@ Choices and numbers appear as the game reports them. Loot Rolls Plus tries to in
 
 ## Installation
 
-For **WoW Forever 1.60.1**. Install from CurseForge or extract the addon ZIP from GitHub Releases into `Interface/AddOns`. Restart the client for a first installation.
+For **WoW Forever 1.60.1**. The CurseForge app installs Antrakt Fonts as a required dependency. For manual installation, extract the addon ZIP from GitHub Releases into `Interface/AddOns` and install the Forever build of Antrakt Fonts for additional font choices. Restart the client for a first installation.
 
 To import saved per-character rolls, open the game once with Loot Rolls Inspector and Loot Rolls Plus both enabled. You can disable Loot Rolls Inspector after the import.
 
@@ -49,7 +49,7 @@ Choose **Always**, **In a group**, or **Active rolls only** under **Roll window 
 
 Open History from the game's AddOns settings even when the roll window is hidden. You can also enable **Show minimap button** in either settings panel. Left-click the minimap button for History or right-click for Options.
 
-**Language** follows the game by default. Choose a language and font in Options or **Settings → AddOns → Loot Rolls Plus**. Hover to preview and click to save. Star fonts to show them first the next time you open the font picker. Loot names and the game's own item text follow the client language.
+**Language** follows the game by default. Choose a language and font in Options or **Settings → AddOns → Loot Rolls Plus**. In Options, the lists open beside the window and grow when you resize it. Hover to preview and click to save. Star fonts to show them first the next time you open the font picker. Loot names and the game's own item text follow the client language.
 
 [Antrakt Fonts](https://www.curseforge.com/wow/addons/antrakt-fonts) adds more font choices and can make languages such as Japanese available on clients without a matching font. The addon uses the game's fonts by default.
 

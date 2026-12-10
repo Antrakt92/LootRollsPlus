@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.6.0 — 10-Dec-2026 — Languages and fonts
+
+- The interface follows the game language by default. Choose a different language or font in Options or WoW's AddOns settings. Hover to preview, click to apply, and star your favorite fonts.
+- Language and font lists open next to Options, grow as you resize the window, and scroll when there are more choices than fit.
+- Antrakt Fonts is now a required CurseForge dependency. Game fonts are still available, and mixed-script player and item names pick a font with the right characters.
+- Keep votes and results with the right roll when the game repeats a start event or reuses an ID. A late result from an earlier roll no longer closes the new panel after you vote.
+- Recover rolls saved outside boss encounters and match Cyrillic names in History regardless of case.
+- Read the disenchant estimate when Mastercraft changes the order of its tooltip sections.
+
 ## 1.5.0 — 10-Dec-2026 — Active rolls and minimap access
 
 - Choose **Always**, **In a group**, or **Active rolls only** in the addon's Options or WoW's AddOns settings. Existing settings that hid the window outside a group carry over to **In a group**.

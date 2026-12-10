@@ -182,7 +182,9 @@ def game_version_id(rows, version, flavor):
 def font_relation(repository, optional, required="false"):
     if optional == "false" and required == "false":
         return {}
-    if optional == "false" and required == "true" and repository == "Antrakt92/LFGPartyFinder":
+    if optional == "false" and required == "true" and repository in {
+        "Antrakt92/LFGPartyFinder", "Antrakt92/LootRollsPlus",
+    }:
         relation_type = "requiredDependency"
     elif required == "false" and optional == "true" and repository in {
         "Antrakt92/AntraktGuildRecruiter", "Antrakt92/LootRollsPlus",

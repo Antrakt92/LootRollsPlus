@@ -65,15 +65,16 @@ class CurseForgePublishTests(unittest.TestCase):
         ])
         self.assertIs(type(body["relations"]["projects"][0]["projectID"]), int)
 
-    def test_lfg_font_relation_serializes_as_a_required_project(self):
-        repository = "Antrakt92/LFGPartyFinder"
-        self.assertEqual(publish.font_relation(repository, "false"), {})
-        for owner, optional, required in ((REPO, "false", "true"), (repository, "true", "true"),
-                                           (repository, "false", "required")):
+    def test_font_relation_serializes_as_a_required_project(self):
+        lfg = "Antrakt92/LFGPartyFinder"
+        self.assertEqual(publish.font_relation(lfg, "false"), {})
+        for owner, optional, required in (("Antrakt92/AntraktGuildRecruiter", "false", "true"),
+                                           (REPO, "true", "true"), (lfg, "false", "required")):
             with self.subTest(owner=owner, optional=optional, required=required):
                 with self.assertRaises(ValueError):
                     publish.font_relation(owner, optional, required)
-        relation = publish.font_relation(repository, "false", "true")
+        relation = publish.font_relation(REPO, "false", "true")
+        self.assertEqual(publish.font_relation(lfg, "false", "true"), relation)
         _, payload = publish.form(relation, "test.zip", b"ZIP")
         body = json.loads(payload.split(b"\r\n\r\n", 1)[1].split(b"\r\n--", 1)[0])
         self.assertEqual(body["relations"]["projects"], [
