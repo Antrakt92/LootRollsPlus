@@ -2708,31 +2708,39 @@ end
 
 local function FindSavedDrop(encounterID, lootListKey, startTime, link, startedAt)
     local itemIdentity = ns.GetItemLinkIdentity(link)
-    if not itemIdentity and (isSecret(link) or link ~= nil) then return end
+    if not itemIdentity and (not startTime or isSecret(link) or link ~= nil) then return end
     local now = time()
-    local awaitingClock
+    local awaitingClock, archivedStart, matched
     for i = #dayKeys, math.max(#dayKeys - 1, 1), -1 do
         local list = days[dayKeys[i]]
         for j = #list, 1, -1 do
             local entry = list[j]
             if entry.capture == "history" and entry.encounterID == encounterID
-                and entry.lootListKey == lootListKey and entry.startTime == startTime
+                and entry.lootListKey == lootListKey and (not startTime or entry.startTime == startTime)
                 and (not itemIdentity or ns.GetItemLinkIdentity(entry.link) == itemIdentity)
                 and math.abs(now - entry.t) < 600 then
-                -- A missing link only probes whether a retry is worth scheduling.
-                if not itemIdentity then return nil, true end
-                -- A game history key and relative start can be reused after a
-                -- clock reset, including while our archived row is unfinished.
-                if startedAt and math.abs(startedAt - entry.t) <= 2 then
-                    entry.stale = nil
-                    RecordDrop(entry, false, true)
-                    return entry
+                -- A missing field only probes whether a retry is worth scheduling.
+                if not startTime then
+                    if archivedStart ~= nil or not finite(entry.startTime) then return end
+                    archivedStart = entry.startTime
+                elseif not itemIdentity then
+                    return nil, true
+                elseif startedAt and math.abs(startedAt - entry.t) <= 2 then
+                    -- A game history key and relative start can be reused after a clock reset.
+                    if matched then return end
+                    matched = entry
+                else
+                    awaitingClock = not startedAt
                 end
-                awaitingClock = not startedAt
             end
         end
     end
-    return nil, awaitingClock
+    if matched then
+        matched.stale = nil
+        RecordDrop(matched, false, true)
+        return matched
+    end
+    return nil, awaitingClock, archivedStart
 end
 
 local function MarkPendingHistoryStale()

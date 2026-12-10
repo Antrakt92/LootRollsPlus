@@ -3042,9 +3042,11 @@ do
     function InCombatLockdown() return false end
     local requests = 0
     function NotifyInspect() requests = requests + 1 end
-    for _, scenario in ipairs({"ready", "cold", "oldEpoch", "maskedLink", "maskedLinkOldEpoch"}) do
+    for _, scenario in ipairs({"ready", "cold", "oldEpoch", "maskedLink", "maskedLinkOldEpoch",
+        "maskedStart", "maskedStartOldEpoch"}) do
         local maskedLink = scenario:find("maskedLink", 1, true) == 1
-        local offset = (scenario == "oldEpoch" or scenario == "maskedLinkOldEpoch") and 30 or 0
+        local maskedStart = scenario:find("maskedStart", 1, true) == 1
+        local offset = (scenario == "oldEpoch" or scenario:find("OldEpoch", 1, true)) and 30 or 0
         local when, start = wallTime - 20 - offset, historyTime - 20
         local day, key = date("%Y-%m-%d", when), 3900 + offset
         local saved = {t = when, startTime = start, encounterID = 20, lootListKey = key,
@@ -3057,7 +3059,7 @@ do
             state = 0, roll = hiddenScore}
         local other = {playerName = "Second Voter", playerClass = "ROGUE", playerGUID = "Player-Rogue", state = 3, roll = 79}
         local result = {lootListKey = key, itemHyperlink = maskedLink and hiddenScore or cloth,
-            startTime = start, rollInfos = {winner, other}, winner = winner}
+            startTime = maskedStart and hiddenScore or start, rollInfos = {winner, other}, winner = winner}
         LootRollsPlusCharDB.days = {[day] = {saved}}
         drops[key] = result
         C_LootHistory.GetSortedDropsForEncounter = function() return {result} end
@@ -3071,8 +3073,8 @@ do
                 "missing loot metadata must not admit a duplicate or attach an unverified result")
         end
         C_LootHistory.GetLootHistoryTime = getLootClock
-        if scenario == "cold" or maskedLink then
-            winner.roll, result.itemHyperlink = 96, cloth
+        if scenario == "cold" or maskedLink or maskedStart then
+            winner.roll, result.itemHyperlink, result.startTime = 96, cloth, start
             timerNow = timerNow + 0.5
             flushTimers()
             assert(saved.winnerValue == (offset == 0 and 96 or nil),
@@ -3117,6 +3119,57 @@ do
         timerNow = timerNow + 0.5
         flushTimers()
         assert(requests == 0, "a restored completed roll must not inspect current gear automatically")
+        drops[key] = nil
+    end
+    for _, scenario in ipairs({"same epoch", "different epochs", "other item"}) do
+        local start, now, key = historyTime - 20, wallTime - 20, 3990
+        local winner = {playerName = "Other Mage", playerClass = "MAGE", playerGUID = "Player-Mage",
+            state = 0, roll = 96}
+        local function savedRow(when, at)
+            return {t = when, startTime = at, encounterID = 20, lootListKey = key,
+                link = cloth, capture = "history", done = true, winner = "Other Mage", rolls = {}}
+        end
+        local first = savedRow(now - 14, scenario == "same epoch" and start - 14 or start)
+        local second = savedRow(now, start)
+        local day = date("%Y-%m-%d", now)
+        LootRollsPlusCharDB.days = {[day] = scenario == "other item" and {second} or {first, second}}
+        local result = {lootListKey = key, itemHyperlink = scenario == "other item" and shield or cloth,
+            startTime = hiddenScore, rollInfos = {winner}, winner = winner}
+        drops[key] = result
+        C_LootHistory.GetSortedDropsForEncounter = function() return {result} end
+        local readDrop, reads = C_LootHistory.GetSortedInfoForDrop, 0
+        C_LootHistory.GetSortedInfoForDrop = function(encounter, seenKey)
+            if seenKey == key then reads = reads + 1 end
+            return readDrop(encounter, seenKey)
+        end
+        loadAddon(true)
+        result.startTime, result.itemHyperlink = start, cloth
+        timerNow = timerNow + 0.5
+        flushTimers()
+        assert(reads == 0 and not first.winnerValue and not second.winnerValue,
+            "ambiguous or unrelated archived candidates must not schedule an exact-start retry")
+        C_LootHistory.GetSortedInfoForDrop = readDrop
+        drops[key] = nil
+    end
+    for _, offset in ipairs({1, 3}) do
+        local start, now, key = historyTime - 20, wallTime - 20, 3991
+        local function savedRow(when)
+            return {t = when, startTime = start, encounterID = 20, lootListKey = key,
+                link = cloth, capture = "history", done = true, winner = "Other Mage", rolls = {}}
+        end
+        local exact, neighbor = savedRow(now), savedRow(now + offset)
+        local day = date("%Y-%m-%d", now)
+        LootRollsPlusCharDB.days = {[day] = {exact, neighbor}}
+        local winner = {playerName = "Other Mage", playerClass = "MAGE", playerGUID = "Player-Mage",
+            state = 0, roll = 96}
+        local result = {lootListKey = key, itemHyperlink = cloth, startTime = start,
+            rollInfos = {winner}, winner = winner}
+        drops[key] = result
+        C_LootHistory.GetSortedDropsForEncounter = function() return {result} end
+        loadAddon(true)
+        assert(not neighbor.winnerValue and exact.winnerValue == (offset == 3 and 96 or nil),
+            "a result can only update the unique archive row in its absolute-time window")
+        assert(#LootRollsPlusCharDB.days[day] == 2, "ambiguous archive recovery must not import a third drop")
         drops[key] = nil
     end
     C_LootHistory.GetSortedDropsForEncounter, NotifyInspect = old.scan, old.inspect

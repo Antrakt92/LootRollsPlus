@@ -28,8 +28,9 @@ local function new()
             replacements[drop] = replacement and { entry = replacement, winnerValue = replacement.winnerValue }
         end,
         getExisting = function(e, k, t, value)
-            if oldEntry and e == oldEntry.encounterID and k == oldEntry.lootListKey
-                and t == oldEntry.startTime then
+            if oldEntry and e == oldEntry.encounterID and k == oldEntry.lootListKey then
+                if t == nil and value == oldEntry.link then return nil, nil, oldEntry.startTime end
+                if t ~= oldEntry.startTime then return end
                 if value == nil then return nil, true end
                 if value == oldEntry.link then return oldEntry end
             end
@@ -264,6 +265,48 @@ for _, result in ipairs({"same start", "stale first", "recycled key", "no archiv
     if result == "same start" or result == "stale first" then
         assert(archive.winnerValue == 92 and #notices == 1 and notices[1].skipInspection,
             "reload must recover the saved drop once its link becomes readable")
+    else
+        assert(not archive.done and #notices == 0)
+    end
+    C_LootHistory.GetSortedInfoForDrop = readDrop
+    oldEntry = nil
+end
+
+for _, result in ipairs({"same start", "stale start", "wrong item", "recycled key", "no archive", "both masked"}) do
+    local readDrop, reads = C_LootHistory.GetSortedInfoForDrop, 0
+    local winner = roll("Priest", "PRIEST", 3, 92)
+    local matchingStart = clock - 1
+    local saved = drop(2704, secret, {winner}, winner)
+    if result == "both masked" then saved.itemHyperlink = secret end
+    local archive = { encounterID = 7, lootListKey = saved.lootListKey, startTime = matchingStart, link = link, rolls = {} }
+    if result ~= "no archive" then oldEntry = archive end
+    function C_LootHistory.GetSortedInfoForDrop(encounter, key)
+        if key == saved.lootListKey then reads = reads + 1 end
+        return readDrop(encounter, key)
+    end
+    setDrops(saved)
+    engine = new()
+    engine:Start()
+    assert(#notices == 0)
+    if result == "stale start" or result == "wrong item" then
+        local unrelated = drop(saved.lootListKey, result == "stale start" and matchingStart - 1 or matchingStart,
+            {winner}, winner)
+        if result == "wrong item" then unrelated.itemHyperlink = otherLink end
+        setDrops(unrelated)
+        advance(0.5)
+        assert(#notices == 0, "a masked-start retry must require both the archived start and initial item")
+    end
+    saved.startTime = result == "recycled key" and clock or matchingStart
+    saved.itemHyperlink = link
+    setDrops(saved)
+    advance(0.5)
+    assert(#row == 0, "a masked-start retry during reload must never import unrelated drops")
+    if result == "no archive" or result == "both masked" then
+        assert(reads == 0, "insufficient archive evidence must not schedule a native read")
+    end
+    if result == "same start" or result == "stale start" or result == "wrong item" then
+        assert(archive.winnerValue == 92 and #notices == 1 and notices[1].skipInspection,
+            "reload must recover the saved drop once its exact start and link become readable")
     else
         assert(not archive.done and #notices == 0)
     end
