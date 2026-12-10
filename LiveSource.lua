@@ -352,6 +352,13 @@ local function hasProvenCompletion(observation)
         and not (observation.recheckStart or observation.linkUnconfirmed or observation.retirementUnconfirmed)
 end
 
+local function isReplacementStart(observation, start)
+    if start - observation.start > START_TOLERANCE then return true end
+    -- A settled occurrence cannot acquire a fresh countdown. Keep millisecond
+    -- rounding for repeated STARTs, but retire its result for a forward start.
+    return observation.finished == true and start > observation.start and not sameStart(start, observation.start)
+end
+
 local function clearHistoryBinding(observation)
     observation.historyKey, observation.historyStart, observation.finished = nil, nil, nil
     observation.retiredHistory, observation.maskedRetirements, observation.resumeFinished = nil, nil, nil
@@ -576,7 +583,7 @@ function Source:Refresh(scanHistory)
                 updateObservationStart(timing, id, historyTime, duration)
                 if timing.start then
                     observation.recheckStart = nil
-                    if timing.start - observation.start > START_TOLERANCE then
+                    if isReplacementStart(observation, timing.start) then
                         preserveUnresolvedOverlap(self.observations, observation)
                         timing.seenAt, timing.link, timing.identity = observation.seenAt, observation.link, observation.identity
                         timing.recheckLinkUntil = observation.recheckLinkUntil
@@ -1004,7 +1011,7 @@ function Source:OnEvent(event, first, second, replay)
             elseif confirmedStart(observation) then
                 observation.recheckStart = previousIdentity and not timing.start or nil
                 -- A clean countdown can prove ID reuse before a cancel reaches us.
-                if timing.start and timing.start - observation.start > START_TOLERANCE then
+                if timing.start and isReplacementStart(observation, timing.start) then
                     preserveUnresolvedOverlap(self.observations, observation)
                     observation = carryPreviousPopup(id, observation, timing, true)
                 end

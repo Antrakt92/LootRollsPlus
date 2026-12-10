@@ -689,6 +689,67 @@ do
     end
 end
 
+for _, scenario in ipairs({"replaced frame", "reused frame", "masked countdown", "masked START",
+    "rounding +1", "rounding -1"}) do
+    reset()
+    local id = 649
+    local oldFrame = popup(id, 1, link)
+    local past = drop(17, clock, link, {need})
+    drops[77] = {past}
+    source = newSource()
+    past.winner = need
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, 17)
+    advance()
+    local before = expect(source, id)
+    assert(before.finished and before.winner)
+
+    local originalTimeLeft, originalHistoryTime = GetLootRollTimeLeft, C_LootHistory.GetLootHistoryTime
+    local readLink = GetLootRollItemLink
+    local rounding = tonumber(scenario:match("^rounding ([+-]%d)$"))
+    local newFrame, newStart = oldFrame, clock
+    if rounding then
+        C_LootHistory.GetLootHistoryTime = function() return past.startTime + rounding / 1000 end
+        GetLootRollTimeLeft = function() return 60000 end
+    elseif scenario == "replaced frame" then
+        newFrame = popup(id, 1, link, newStart)
+    else
+        rolls[id].finish = newStart + 60
+        if scenario == "masked countdown" or scenario == "masked START" then
+            GetLootRollTimeLeft = function() return secret end
+        end
+        if scenario == "masked START" then GetLootRollItemLink = function() return secret end end
+    end
+    emit("START_LOOT_ROLL", id, 60000)
+    if scenario == "masked START" then
+        GetLootRollTimeLeft, GetLootRollItemLink = originalTimeLeft, readLink
+        emit("START_LOOT_ROLL", id, 60000)
+    end
+    advance()
+    local current = expect(source, id)
+    assert(current.anchor == newFrame)
+    if rounding then
+        assert(current.generation == before.generation and current.finished,
+            "a 1 ms repeat START must keep the original completed occurrence: " .. scenario)
+    elseif scenario == "masked countdown" then
+        assert(not current.finished and not current.winner and #current.rolls == 0,
+            "a masked replacement countdown must withhold the old completion")
+    else
+        assert(current.generation ~= before.generation and not current.finished and not current.winner
+            and #current.rolls == 0, "a rapid reuse must not inherit the old completion: " .. scenario)
+    end
+    GetLootRollTimeLeft, C_LootHistory.GetLootHistoryTime = originalTimeLeft, originalHistoryTime
+
+    if not rounding then
+        drops[77][2] = drop(18, newStart, link, {offspec})
+        emit("LOOT_HISTORY_UPDATE_DROP", 77, 18)
+        advance()
+        current = expect(source, id)
+        assert(current.anchor == newFrame and current.generation ~= before.generation and not current.finished
+            and #current.rolls == 1 and current.rolls[1].name == "Paladin",
+            "a close same-item replacement can bind its own history once its countdown is proven: " .. scenario)
+    end
+end
+
 for _, result in ipairs({"same", "masked result", "masked countdown", "replaced", "cleared history", "started while disabled",
     "started just after enabling", "different item", "countdown shift +1", "countdown shift -1",
     "countdown shift +2", "countdown shift -2"}) do
