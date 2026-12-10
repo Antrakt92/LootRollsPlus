@@ -21,7 +21,7 @@ local comparisonNeedsItem, liveItemRequestStarved
 local activeEntries = {}
 local nextActiveOrder = 0
 local isSecret = issecretvalue or function() return false end
-local pendingItems = { active = 0, count = 0 }
+local pendingItems = { active = 0, count = 0, deferred = {}, deferredCount = 0 }
 local MAIN_WIDTH, HISTORY_WIDTH = 305, 430
 local STATUS_WIDTH = 137
 local ALERT_MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
@@ -221,13 +221,60 @@ local function ClearItemRequest(link)
     if not request.loaded then pendingItems.active = pendingItems.active - 1 end
 end
 
-local function RequestItemData(link)
-    if pendingItems[link] then return pendingItems[link] end
-    if pendingItems.active >= MAX_PENDING_ITEMS or pendingItems.count >= 2 * MAX_PENDING_ITEMS then return nil, true end
+function pendingItems:HasRoom()
+    return self.active < MAX_PENDING_ITEMS and self.count < 2 * MAX_PENDING_ITEMS
+end
+
+function pendingItems:DeferWarning(link, class)
+    if not self.deferred[link] and self.deferredCount < MAX_PENDING_ITEMS then
+        self.deferred[link] = class
+        self.deferredCount = self.deferredCount + 1
+    end
+end
+
+function pendingItems:KeepLiveWarnings()
+    if self.deferredCount == 0 then return end
+    local deferred = self.deferred
+    self.deferred, self.deferredCount = {}, 0
+    -- Recent and History rows will queue their own warnings during this redraw.
+    for _, roll in ipairs(ns.LiveSource:GetRolls()) do
+        local class = deferred[roll.link]
+        if class then
+            local card = ns.LiveView:FindCard(roll.id, roll.link)
+            if card and card:IsVisible() then self:DeferWarning(roll.link, class) end
+        end
+    end
+end
+
+function pendingItems:NeedsForegroundRefresh(link, request)
+    return liveItemRequestStarved
+        or comparisonNeedsItem and (comparisonNeedsItem(link, request) or comparisonNeedsItem())
+end
+
+function pendingItems:ResumeWaitingRequests(link, request)
+    if self:NeedsForegroundRefresh(link, request) then
+        queueRefresh(nil, nil, true)
+    elseif self.deferredCount > 0 and not self.warningRetryQueued then
+        self.warningRetryQueued = true
+        C_Timer.After(0, function()
+            self.warningRetryQueued = nil
+            if self:NeedsForegroundRefresh() then queueRefresh(nil, nil, true)
+            else self:RetryWarnings() end
+        end)
+    end
+end
+
+local function RequestItemData(link, warningClass)
+    local existing = pendingItems[link]
+    if existing then
+        if not warningClass then existing.warningClass = nil end
+        return existing
+    end
+    if not pendingItems:HasRoom() then return nil, true end
     if Item and type(Item.CreateFromItemLink) == "function" then
         local created, item = pcall(Item.CreateFromItemLink, Item, link)
         if created and not isSecret(item) and type(item) == "table" and type(item.ContinueOnItemLoad) == "function" then
-            local request = {}
+            local request = { warningClass = warningClass }
             pendingItems[link] = request
             pendingItems.active = pendingItems.active + 1
             pendingItems.count = pendingItems.count + 1
@@ -238,7 +285,11 @@ local function RequestItemData(link)
                     if current and not request.loaded then pendingItems.active = pendingItems.active - 1 end
                     request.loaded = true
                     -- Deduplicate until the existing timeout even when instant metadata remains incomplete.
-                    queueRefresh(nil, true, true)
+                    if request.warningClass and select(2, ns.Gear.Classify(link, request.warningClass, "need")) then
+                        if current then pendingItems:ResumeWaitingRequests(link, request) end
+                    else
+                        queueRefresh(nil, true, true)
+                    end
                 end
             end)
             if not ok then
@@ -247,10 +298,7 @@ local function RequestItemData(link)
                 C_Timer.After(15, function()
                     if pendingItems[link] ~= request then return end
                     ClearItemRequest(link)
-                    if liveItemRequestStarved
-                        or comparisonNeedsItem and (comparisonNeedsItem(link, request) or comparisonNeedsItem()) then
-                        queueRefresh(nil, nil, true)
-                    end
+                    pendingItems:ResumeWaitingRequests(link, request)
                 end)
             end
         end
@@ -258,9 +306,25 @@ local function RequestItemData(link)
     return pendingItems[link]
 end
 
+function pendingItems:RetryWarnings()
+    if not worldReady or self.deferredCount == 0 or not self:HasRoom() then return end
+    local deferred = self.deferred
+    self.deferred, self.deferredCount = {}, 0
+    -- Request deferred visible links without redrawing all the timed-out rows.
+    for link, class in pairs(deferred) do
+        if self.isShown(link) then
+            local _, full = RequestItemData(link, class)
+            if full then self:DeferWarning(link, class) end
+        end
+    end
+end
+
 local function ClassifyGear(link, class, rollType, level)
     local kind, pending = ns.Gear.Classify(link, class, rollType, level)
-    if pending then RequestItemData(link) end
+    if pending then
+        local _, full = RequestItemData(link, class)
+        if full then pendingItems:DeferWarning(link, class) end
+    end
     return kind
 end
 
@@ -658,6 +722,7 @@ local function DrawMain()
     if main.options and main.options:IsShown() or main.history and main.history:IsShown() then return end
     if not sizing then ApplyWindowHeight() end
     if not main:IsShown() then return end
+    pendingItems:KeepLiveWarnings()
     local latest = Latest(sizing and dragRows or FitRows(main:GetHeight()))
     for i, entry in ipairs(latest) do
         local row = mainRows[i]
@@ -946,6 +1011,7 @@ local function BuildEntries(presentationOnly)
     hist.searchPageText:SetShown(page > 1 or more)
     hist.searchPageText:SetText(Label("Page %d", "Страница %d"):format(page))
 
+    pendingItems:KeepLiveWarnings()
     local rowIndex, headerIndex, offset = 0, 0, 0
     for groupIndex, group in ipairs(groups) do
         if groupIndex > 1 then offset = offset + 4 end
@@ -2048,6 +2114,7 @@ refresh = function(key, presentationOnly)
         if equippedTooltip.waitingForCapacity then RequestItemData(equippedTooltip.requestedLink) end
     end
     if liveItemRequestStarved then RenderLiveRolls() end
+    pendingItems:RetryWarnings()
     DrawMain()
     if hist:IsShown() then
         local changedDay = EnsureSelected()

@@ -3711,4 +3711,54 @@ do
     verifyQueueEviction()
 end
 
+do
+    local function verifyWarningRequests(otherDate, incompleteCallback, saturatedDate)
+        local recentDay, previousDay = date("%Y-%m-%d", wallTime), date("%Y-%m-%d", wallTime - 86400)
+        local recent, requests, total = {}, {}, 0
+        local limit = incompleteCallback and 200 or 100
+        local shieldLink = "|Hitem:720001|h[Uncached shield]|h"
+        local target = savedResult(shieldLink, otherDate and -86400 or 0, "Mage", "MAGE", "need")
+        if not otherDate then recent[1] = target end
+        for id = 710001, 710000 + (saturatedDate and 201 or limit) do
+            local link = ("|Hitem:%d|h[Uncached item]|h"):format(id)
+            recent[#recent + 1] = savedResult(link, 0, "Mage", "MAGE", "need")
+        end
+        LootRollsPlusCharDB.days = {[recentDay] = recent, [previousDay] = otherDate and {target} or nil}
+        LootRollsPlusDB.windowMode = "active"
+        C_LootHistory.GetSortedDropsForEncounter = function() return {} end
+        C_Item.GetItemInfoInstant = function() return nil end
+        Item = {CreateFromItemLink = function(_, link)
+            return {ContinueOnItemLoad = function(_, callback)
+                requests[link], total = callback, total + 1
+                if incompleteCallback then callback() end
+            end}
+        end}
+        loadAddon(true)
+        local _, dates, history = openHistory()
+        if otherDate then selectDate(dates, previousDay) end
+        assert(total == limit and not requests[shieldLink], "the warning must respect the request cap")
+        for _ = 1, 3 do
+            timerNow = timerNow + 15
+            flushTimers()
+            flushTimers()
+        end
+        assert(requests[shieldLink], "visible history warnings must retry when the item load cap frees up")
+        assert(total == limit + 1, "exhausted item metadata must not repeatedly refill the request cap")
+        if otherDate then
+            local row = nextVisibleRow(history.scrollChild)
+            assert(row.entry.link == shieldLink and not row.alert:IsShown())
+            C_Item.GetItemInfoInstant = function(link)
+                if link == shieldLink then return 720001, "Armor", "Shield", "INVTYPE_SHIELD", 84, 4, 6 end
+            end
+            requests[shieldLink]()
+            flushTimers()
+            assert(row.alert:IsVisible(), "the deferred warning must appear for the visible row")
+        end
+    end
+    verifyWarningRequests(true, false)
+    verifyWarningRequests(true, false, true)
+    verifyWarningRequests(false, false)
+    verifyWarningRequests(false, true)
+end
+
 print("Addon TOC, event, and UI integration tests passed")
