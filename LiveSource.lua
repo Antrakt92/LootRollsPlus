@@ -354,9 +354,16 @@ end
 
 local function isReplacementStart(observation, start)
     if start - observation.start > START_TOLERANCE then return true end
-    -- A settled occurrence cannot acquire a fresh countdown. Keep millisecond
-    -- rounding for repeated STARTs, but retire its result for a forward start.
-    return observation.finished == true and start > observation.start and not sameStart(start, observation.start)
+    -- A settled occurrence or a newly mounted frame with a forward countdown
+    -- supplies stronger evidence. Keep millisecond rounding for repeated STARTs.
+    return (observation.finished == true or observation.recheckStart == "anchor")
+        and start > observation.start and not sameStart(start, observation.start)
+end
+
+local function confirmsAnchorStart(observation, start, now)
+    return start and sameStart(start, observation.start)
+        and (observation.anchorCheckUntil == false
+            or observation.anchorCheckUntil and now and now >= observation.anchorCheckUntil)
 end
 
 local function clearHistoryBinding(observation)
@@ -576,28 +583,45 @@ function Source:Refresh(scanHistory)
                 observation.start = hint.start
                 observation.historyKey, observation.historyStart = hint.historyKey, hint.historyStart
                 observation.recheckStart, observation.recheckDuration = hint.recheckStart, hint.recheckDuration
+                observation.anchorCheckUntil = hint.anchorCheckUntil
                 observation.recheckLinkUntil = now + LINK_RECHECK_WINDOW
                 recheckDetached = observation.recheckStart == "detached"
                 observation.retiredHistory, observation.unboundRetirements = hint.retiredHistory, hint.unboundRetirements
                 observation.maskedRetirements = hint.maskedRetirements
                 hint.recheckStart = nil
             end
-            -- A restricted countdown can outlast the window for rereading a stale item link.
-            if observation.recheckStart then
+            -- A restricted countdown can outlast the stale-link reread window.
+            -- A different visible frame also warrants a fresh countdown read:
+            -- the next START can arrive before the first roll's result or cancel.
+            local previousAnchor = observation.rendered and observation.rendered.anchor
+            if anchor and previousAnchor and anchor ~= previousAnchor and confirmedStart(observation) and not recheckDetached then
+                observation.recheckStart = "anchor"
+                observation.anchorCheckUntil = nil
+            end
+            local recheckAnchor = observation.recheckStart == "anchor"
+            if observation.recheckStart and (not recheckAnchor or observation.anchorCheckUntil ~= false) then
                 local timing = {}
                 updateObservationStart(timing, id, historyTime, duration or observation.recheckDuration)
-                if timing.start then
-                    observation.recheckStart, observation.recheckDuration = nil, nil
-                    local replacement = recheckDetached and not sameStart(timing.start, observation.start)
-                        or isReplacementStart(observation, timing.start)
-                    if replacement then
-                        preserveUnresolvedOverlap(self.observations, observation)
-                        timing.seenAt, timing.link, timing.identity = observation.seenAt, observation.link, observation.identity
-                        timing.recheckLinkUntil = observation.recheckLinkUntil
-                        timing.maskedRetirements = observation.maskedRetirements
-                        observation = carryPreviousPopup(id, observation, timing, true)
-                        self.observations[id] = observation
-                    end
+                if recheckAnchor and timing.start and not observation.anchorCheckUntil then
+                    -- The first readable countdown can still belong to the old frame.
+                    -- Bound extra checks from that sample without limiting masked reads.
+                    observation.anchorCheckUntil = now + LINK_RECHECK_WINDOW
+                end
+                local replacement = timing.start and (recheckDetached and not sameStart(timing.start, observation.start)
+                    or isReplacementStart(observation, timing.start))
+                if replacement then
+                    preserveUnresolvedOverlap(self.observations, observation)
+                    timing.seenAt, timing.link, timing.identity = observation.seenAt, observation.link, observation.identity
+                    timing.recheckLinkUntil = observation.recheckLinkUntil
+                    timing.maskedRetirements = observation.maskedRetirements
+                    observation = carryPreviousPopup(id, observation, timing, true)
+                    self.observations[id] = observation
+                elseif not recheckAnchor and timing.start or recheckAnchor and confirmsAnchorStart(observation, timing.start, now) then
+                    observation.recheckStart, observation.recheckDuration, observation.anchorCheckUntil = nil, nil, nil
+                elseif recheckAnchor and observation.anchorCheckUntil and now >= observation.anchorCheckUntil then
+                    -- Keep old votes suppressed but stop polling the unproven frame.
+                    -- A later START or another anchor change can supply fresh evidence.
+                    observation.anchorCheckUntil = false
                 end
             end
             updateObservationStart(observation, id, historyTime, duration)
@@ -1025,11 +1049,18 @@ function Source:OnEvent(event, first, second, replay)
                 -- A bound history record still proves the earlier item while its link is being rechecked.
                 observation = carryPreviousPopup(id, observation, {}, observation.historyKey or not observation.recheckLinkUntil)
             elseif confirmedStart(observation) then
-                observation.recheckStart = previousIdentity and not timing.start or nil
                 -- A clean countdown can prove ID reuse before a cancel reaches us.
                 if timing.start and isReplacementStart(observation, timing.start) then
                     preserveUnresolvedOverlap(self.observations, observation)
                     observation = carryPreviousPopup(id, observation, timing, true)
+                elseif observation.recheckStart == "anchor" then
+                    if confirmsAnchorStart(observation, timing.start, now) then
+                        observation.recheckStart, observation.recheckDuration, observation.anchorCheckUntil = nil, nil, nil
+                    end
+                elseif timing.start or not previousIdentity then
+                    observation.recheckStart, observation.recheckDuration = nil, nil
+                else
+                    observation.recheckStart = observation.recheckStart or true
                 end
             end
             updateObservationStart(observation, id, historyTime, second, true)
@@ -1223,6 +1254,7 @@ function Source:SetEnabled(enabled)
                     identity = observation.identity, start = observation.start,
                     ambiguous = ambiguous, recheckLinkUntil = observation.recheckLinkUntil,
                     recheckStart = observation.recheckStart, recheckDuration = observation.recheckDuration,
+                    anchorCheckUntil = observation.anchorCheckUntil,
                     historyKey = observation.historyKey,
                     historyStart = observation.historyStart,
                     retiredHistory = observation.retiredHistory, unboundRetirements = observation.unboundRetirements,

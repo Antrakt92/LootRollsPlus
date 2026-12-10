@@ -1939,4 +1939,140 @@ for _, scenario in ipairs({"countdown", "item", "replacement", "expiredHint", "d
     end
 end
 
+for _, scenario in ipairs({"reused countdown", "same countdown", "first anchor"}) do
+    reset()
+    local id = 65900
+    local start = clock
+    local slot = scenario ~= "first anchor" and 1 or nil
+    popup(id, slot, link)
+    local earlier = drop(65901, start, link, {need})
+    drops[77] = {earlier}
+    local observed = newSource()
+    local old = lookup(observed, id)
+    if slot then
+        assert(old and #old.rolls == 1, "the old anchored occurrence must establish a history binding")
+    else
+        assert(not old, "an unanchored roll does not draw a card")
+        GroupLootContainer.waitingRolls[1] = nil
+    end
+    advance(0.35)
+    local replacementStart = scenario == "reused countdown" and clock or start
+    local replacement = popup(id, 1, link, replacementStart)
+    emit("START_LOOT_ROLL", id, 60000)
+    advance()
+    local current = expect(observed, id)
+    assert(current.anchor == replacement)
+    if scenario == "reused countdown" then
+        assert(current.generation ~= old.generation and #current.rolls == 0,
+            "an exact forward countdown on a replacement frame cannot inherit the earlier roll")
+        local nextDrop = drop(65902, replacementStart, link, {offspec})
+        drops[77][2] = nextDrop
+        emit("LOOT_HISTORY_UPDATE_DROP", 77, nextDrop.lootListKey)
+        advance()
+        current = expect(observed, id)
+        assert(#current.rolls == 1 and current.rolls[1].name == "Paladin" and not current.ambiguous,
+            "the replacement can bind to its own record even when the previous record remains nearby")
+    else
+        if scenario == "same countdown" then
+            assert(current.generation == old.generation and #current.rolls == 0,
+                "the first equal countdown on a new frame could still belong to the previous prompt")
+            advance(2.1)
+            current = expect(observed, id)
+        end
+        assert((not old or current.generation == old.generation) and #current.rolls == 1
+            and current.rolls[1].name == "Mage", "a frame change alone cannot displace the original binding")
+    end
+end
+
+for _, scenario in ipairs({"remount", "forward refresh", "forward START"}) do
+    reset()
+    local id = 65910
+    local start = clock
+    popup(id, 1, link)
+    drops[77] = {drop(65911, start, link, {need})}
+    local observed = newSource()
+    local old = expect(observed, id)
+    assert(#old.rolls == 1)
+    advance(0.35)
+    local nextStart = scenario == "remount" and start or clock
+    local replacement = popup(id, 1, link, nextStart)
+    local readCountdown = GetLootRollTimeLeft
+    GetLootRollTimeLeft = function() return secret end
+    for update = 1, 3 do
+        advance()
+        local masked = expect(observed, id)
+        assert(masked.anchor == replacement and #masked.rolls == 0,
+            "a newly discovered frame cannot expose old votes while its countdown is masked: " .. update)
+    end
+    GetLootRollTimeLeft = readCountdown
+    if scenario == "forward START" then emit("START_LOOT_ROLL", id, 60000) end
+    advance()
+    local current = expect(observed, id)
+    if scenario == "remount" then
+        assert(current.generation == old.generation and #current.rolls == 0,
+            "wait for the stale-countdown window even after the first readable result")
+        advance(2.1)
+        current = expect(observed, id)
+        assert(current.generation == old.generation and #current.rolls == 1 and current.rolls[1].name == "Mage",
+            "a stable exact countdown can restore the old votes without manufacturing a new generation")
+    else
+        assert(current.generation ~= old.generation and #current.rolls == 0,
+            "a forward countdown must retire the old generation even after several masked reads")
+        local nextDrop = drop(65912, nextStart, link, {offspec})
+        drops[77][2] = nextDrop
+        emit("LOOT_HISTORY_UPDATE_DROP", 77, nextDrop.lootListKey)
+        advance()
+        current = expect(observed, id)
+        assert(#current.rolls == 1 and current.rolls[1].name == "Paladin" and not current.ambiguous)
+    end
+end
+
+for _, scenario in ipairs({"stale equal", "stale backward", "expired backward"}) do
+    reset()
+    local id = 65920
+    local start = clock
+    popup(id, 1, link)
+    drops[77] = {drop(65921, start, link, {need})}
+    local observed = newSource()
+    local old = expect(observed, id)
+    assert(#old.rolls == 1)
+    advance(0.35)
+    -- START can arrive while the old frame and its clean timer are still readable.
+    emit("START_LOOT_ROLL", id, 60000)
+    local nextStart = clock
+    local replacement = popup(id, 1, link, nextStart)
+    local readCountdown, reads = GetLootRollTimeLeft, 0
+    local staleStart = scenario == "stale equal" and start or start - 0.15
+    GetLootRollTimeLeft = function(rollID)
+        assert(rollID == id)
+        reads = reads + 1
+        return (staleStart + 60 - clock) * 1000
+    end
+    for update = 1, 3 do
+        advance()
+        local current = expect(observed, id)
+        assert(current.anchor == replacement and #current.rolls == 0,
+            "a readable stale countdown must not expose old votes: " .. update)
+    end
+    if scenario == "expired backward" then
+        advance(2.1)
+        local atExpiry = reads
+        advance()
+        assert(reads == atExpiry and #expect(observed, id).rolls == 0,
+            "expired anchor checks stop polling and keep old votes withheld")
+    end
+    GetLootRollTimeLeft = readCountdown
+    if scenario == "expired backward" then emit("START_LOOT_ROLL", id, 60000) end
+    advance()
+    local current = expect(observed, id)
+    assert(current.generation ~= old.generation and #current.rolls == 0,
+        "the fresh forward countdown must retire the stale generation")
+    local own = drop(65922, nextStart, link, {offspec})
+    drops[77][2] = own
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, own.lootListKey)
+    advance()
+    current = expect(observed, id)
+    assert(#current.rolls == 1 and current.rolls[1].name == "Paladin" and not current.ambiguous)
+end
+
 print("Live source timing, attribution, privacy, and lifecycle tests passed")
