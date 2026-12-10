@@ -2303,7 +2303,7 @@ do
         if db.windowMode == "active" then return end
         db.liveRolls = self:GetChecked() and true or false
         liveDemo = nil
-        if worldReady then ns.LiveSource:SetEnabled(main:ShowsLiveRolls()) end
+        ns.LiveSource:SetEnabled(main:ShowsLiveRolls())
         RenderLiveRolls()
     end)
 

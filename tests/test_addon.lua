@@ -1650,6 +1650,22 @@ assert(not firstLive:IsVisible(), "an old demo tick reopened a dismissed preview
 if not LootRollsPlusOptions:IsShown() then SlashCmdList.LOOTROLLSPLUS("config") end
 local liveCheck = LootRollsPlusShowLiveRolls
 assert(liveCheck:IsVisible() and liveCheck:GetChecked())
+do
+    local originalLink, originalIDs = GetLootRollItemLink, GetActiveLootRollIDs
+    GetLootRollItemLink = function(...) return read(originalLink(...)) end
+    GetActiveLootRollIDs = function(...) return read(originalIDs and originalIDs(...)) end
+    for _, enabled in ipairs({false, true}) do
+        fire("PLAYER_LEAVING_WORLD")
+        local before = lootApiReads
+        liveCheck:SetChecked(enabled)
+        liveCheck:GetScript("OnClick")(liveCheck)
+        tickLiveSource()
+        assert(lootApiReads == before, "changing live choices between worlds must not read loot data")
+        fire("PLAYER_ENTERING_WORLD", false, false)
+        assert(latestNS.LiveSource.enabled == enabled, "the live source must use the changed preference on world entry")
+    end
+    GetLootRollItemLink, GetActiveLootRollIDs = originalLink, originalIDs
+end
 liveCheck:SetChecked(false)
 liveCheck:GetScript("OnClick")(liveCheck)
 assert(LootRollsPlusDB.liveRolls == false)
