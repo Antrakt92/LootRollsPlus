@@ -35,7 +35,8 @@ def main():
         re.fullmatch(r"[A-Za-z][A-Za-z0-9]*\.lua", name) for name in modules
     ):
         parser.error("Expected unique Lua modules in the TOC.")
-    names = [*modules, "LICENSE", "README.md", "CHANGELOG.md", "media/addon-icon.png"]
+    names = [*modules, "LICENSE", "README.md", "CHANGELOG.md", "media/addon-icon.png",
+             "media/font-star-filled.tga", "media/font-star-outline.tga"]
     expected = {f"{ADDON_NAME}/{toc.name}": toc_bytes}
     expected.update((f"{ADDON_NAME}/{name}", (root / name).read_bytes()) for name in names)
     archive.parent.mkdir(parents=True, exist_ok=True)

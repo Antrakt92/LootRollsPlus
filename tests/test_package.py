@@ -21,7 +21,8 @@ class PackageTest(unittest.TestCase):
         metadata = self.metadata
         version = re.search(r"^## Version: (\S+)$", metadata, re.MULTILINE).group(1)
         self.files = ["LootRollsPlus.toc", "LICENSE", "README.md", "CHANGELOG.md",
-                      "media/addon-icon.png", *re.findall(r"^\w+\.lua$", metadata, re.MULTILINE)]
+                      "media/addon-icon.png", "media/font-star-filled.tga", "media/font-star-outline.tga",
+                      *re.findall(r"^\w+\.lua$", metadata, re.MULTILINE)]
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name) / "review-checkout"

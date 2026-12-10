@@ -170,7 +170,7 @@ local function resolve(code, id)
     return false
 end
 
-local function apply(code, id)
+local function apply(code, id, updateCaption)
     local readable, path, font = resolve(code, id)
     if not readable then
         code = locale.Client()
@@ -178,7 +178,7 @@ local function apply(code, id)
     end
     -- Faces with only partial Latin coverage omit punctuation such as the middle dot.
     local basic = font and not font.latin and font.latinLocales and font.latinLocales.enUS or nil
-    if code == locale.Current() and path == effectivePath and basic == locale.basicPunctuation then return end
+    if code == locale.Current() and path == effectivePath and basic == locale.basicPunctuation and not updateCaption then return end
     locale.Set(code, basic)
     if path ~= effectivePath then
         for tooltip in pairs(tooltipFonts) do restoreTooltip(tooltip) end
@@ -191,8 +191,8 @@ local function apply(code, id)
     changed()
 end
 
-local function restore()
-    apply(db.uiLocale or locale.Client(), db.fontID)
+local function restore(updateCaption)
+    apply(db.uiLocale or locale.Client(), db.fontID, updateCaption)
 end
 
 function appearance.Refresh()
@@ -201,13 +201,14 @@ function appearance.Refresh()
     usablePaths = {}
     for _, font in ipairs(gameFonts) do byID[font.id] = font end
     if activePicker then activePicker:Hide() end
-    if db then restore() end
+    if db then restore(true) end
 end
 
 function appearance.Init(settings, onChanged)
     db, changed = settings, onChanged
     if not locale.IsSupported(db.uiLocale) then db.uiLocale = nil end
     if type(db.fontID) ~= "string" then db.fontID = nil end
+    if type(db.fontFavorites) ~= "table" then db.fontFavorites = {} end
     appearance.Refresh()
 end
 
@@ -227,114 +228,312 @@ local function choices(kind)
     local _, autoFont = resolve(code)
     local label = autoFont and T("Auto", "Авто") or T("Game font", "Шрифт игры")
     local list = { { label = label, code = code } }
+    local other = {}
     for _, fonts in ipairs({ gameFonts, catalog }) do
         for _, font in ipairs(fonts) do
             if compatible(font, code) and canLoad(font.path) then
-                list[#list + 1] = { key = font.id, code = code, label = font.name }
+                local group = db.fontFavorites[font.id] == true and list or other
+                group[#group + 1] = { key = font.id, code = code, label = font.name }
             end
         end
     end
+    for _, option in ipairs(other) do list[#list + 1] = option end
     return list
 end
 
--- The sample stays in place on hover, so previewing a wider font cannot move the choice under the pointer.
-function appearance.CreatePicker(parent, createButton)
+-- Appearance uses the StatsPro raised fields, blue selection, and flat font rows.
+local colors = {
+    raised = { 0.090, 0.120, 0.165, 0.99 },
+    viewport = { 0.040, 0.050, 0.070, 0.985 },
+    border = { 0.160, 0.270, 0.390, 0.68 },
+    focus = { 0.300, 0.500, 0.680, 0.84 },
+    accent = { 0.420, 0.650, 0.820, 1 },
+    primary = { 0.930, 0.940, 0.965, 1 },
+    secondary = { 0.700, 0.750, 0.820, 1 },
+}
+local media = "Interface\\AddOns\\LootRollsPlus\\media\\"
+local fieldHeight, rowHeight, cellWidth, padding = 22, 24, 152, 8
+local pickerScrollWidth = 22
+
+local function fill(parent, layer, color)
+    local texture = parent:CreateTexture(nil, layer)
+    texture:SetAllPoints()
+    texture:SetColorTexture(unpack(color))
+    return texture
+end
+
+local function mark(frame, width, x, angle)
+    local stroke = frame:CreateTexture(nil, "ARTWORK")
+    stroke:SetSize(width, 1.4)
+    stroke:SetPoint("CENTER", x, 0)
+    stroke:SetColorTexture(unpack(colors.accent))
+    stroke:SetRotation(angle)
+    return stroke
+end
+
+local function fieldState(field)
+    field.edge:SetColorTexture(unpack((field.expanded or field.hovered) and colors.focus or colors.border))
+    local angle = field.expanded and math.pi / 4 or -math.pi / 4
+    field.arrowLeft:SetRotation(angle)
+    field.arrowRight:SetRotation(-angle)
+end
+
+local function committed()
+    local code = db and db.uiLocale or locale.Client()
+    local readable, path, font = resolve(code, db and db.fontID)
+    if not readable then
+        code = locale.Client()
+        readable, path, font = resolve(code, db and db.fontID)
+    end
+    return code, path, font
+end
+
+function appearance.CreateField(parent, field, width)
+    local language = field == "uiLocale"
+    local button = CreateFrame("Button", parent:GetName() .. (language and "Language" or "Font"), parent)
+    button:SetSize(width, fieldHeight)
+    button:RegisterForClicks("LeftButtonUp")
+    button.edge = fill(button, "BACKGROUND", colors.border)
+    local surface = fill(button, "BORDER", colors.raised)
+    surface:ClearAllPoints()
+    surface:SetPoint("TOPLEFT", 1, -1)
+    surface:SetPoint("BOTTOMRIGHT", -1, 1)
+    local arrow = CreateFrame("Frame", nil, button)
+    arrow:SetSize(12, 12)
+    arrow:SetPoint("RIGHT", -4, 0)
+    button.arrowLeft, button.arrowRight = mark(arrow, 5, -1.5, 0), mark(arrow, 5, 1.5, 0)
+    local label = appearance.Text(parent, nil, "OVERLAY", "GameFontHighlightSmall")
+    label:SetTextColor(unpack(colors.secondary))
+    local value = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    value:SetPoint("LEFT", 7, 0)
+    value:SetPoint("RIGHT", -19, 0)
+    value:SetJustifyH("LEFT")
+    value:SetWordWrap(false)
+    value:SetMaxLines(1)
+    value:SetTextColor(unpack(colors.primary))
+    button.text, button.label = value, label
+    local original = { value:GetFont() }
+    local function caption()
+        local code, path, font = committed()
+        if language then
+            for _, entry in ipairs(locale.Languages) do
+                if entry[1] == code then return entry[2], path end
+            end
+        end
+        return font and font.name or locale.Text("Game font", "Шрифт игры", code), path
+    end
+    appearance.Bind(function()
+        local text, path = caption()
+        value:SetText(text)
+        if original[1] then applyFont(value, original, path) end
+        label:SetText(language and locale.Text("Language", "Язык") or locale.Text("Font", "Шрифт"))
+    end)
+    button:SetScript("OnEnter", function(self)
+        self.hovered = true
+        fieldState(self)
+        if not self.expanded and self.text:GetStringWidth() > width - 26 then
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine(self.text:GetText())
+            appearance.StyleTooltip(GameTooltip, 1)
+            GameTooltip:Show()
+        end
+    end)
+    local function leave(self)
+        self.hovered = nil
+        fieldState(self)
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end
+    button:SetScript("OnLeave", leave)
+    button:SetScript("OnHide", leave)
+    fieldState(button)
+    return button
+end
+
+function appearance.CreatePicker(parent)
     local name = parent:GetName() .. "AppearancePicker"
     local display = ns.RollDisplay
-    local panel = display.NewPanel(name, parent, nil, nil, 0.98)
+    local panel = display.NewPanel(name, parent, nil, nil, colors.viewport[4])
+    panel:SetBackdropColor(unpack(colors.viewport))
+    panel:SetBackdropBorderColor(unpack(colors.border))
     panel:SetFrameStrata("FULLSCREEN_DIALOG")
-    panel:SetWidth(250)
     panel:SetClampedToScreen(true)
     panel:EnableMouse(true)
-    panel:EnableMouseWheel(true)
     panel:Hide()
     tinsert(UISpecialFrames, name)
-    local heading = appearance.Text(panel, nil, "OVERLAY", "GameFontNormalSmall")
-    heading:SetPoint("TOPLEFT", 8, -8)
-    local sample = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    sample:SetPoint("BOTTOMLEFT", 8, 8)
-    sample:SetPoint("RIGHT", -8, 0)
-    sample:SetJustifyH("LEFT")
-    sample:SetWordWrap(false)
-    local fallback = { sample:GetFont() }
-    local rows, kind, list, offset, selected = {}, nil, {}, 0, nil
-    local previewed
-    local function optionFont(option)
+
+    local scroll = CreateFrame("ScrollFrame", name .. "Scroll", panel, "UIPanelScrollFrameTemplate")
+    scroll.scrollBarHideable = true
+    local content = CreateFrame("Frame", nil, scroll)
+    scroll:SetScrollChild(content)
+    panel.scroll = scroll
+    local rows = {}
+    panel.rows = rows
+    local kind, list
+    local previewed, launcher
+
+    local function fontFor(option)
         if kind == "fontID" and option then return option.key end
         return db.fontID
     end
+
     local function preview(option)
         local cancelled = previewed and not option
         previewed = option
         if cancelled then restore() end
-        local code = option and option.code or locale.Current()
-        local id = optionFont(option)
-        if option then apply(code, id) end
-        local _, path = resolve(code, id)
-        if fallback[1] then applyFont(sample, fallback, path) end
-        local T = locale.Text
-        local separator = locale.Separator(code)
-        sample:SetText(T("History", "История", code) .. separator
-            .. T("Need", "Нужда", code) .. " 96" .. separator .. T("Greed", "Алчность", code) .. " 64")
+        if option then apply(option.code, fontFor(option)) end
     end
-    local pageText = appearance.Text(panel, nil, "OVERLAY", "GameFontHighlightSmall")
-    pageText:SetPoint("TOPRIGHT", -61, -9)
-    local previous = createButton("<", panel)
-    previous:SetPoint("TOPRIGHT", -32, -4)
-    local nextPage = createButton(">", panel)
-    nextPage:SetPoint("TOPRIGHT", -5, -4)
-    local function draw()
-        preview(nil)
-        panel:SetHeight(50 + 19 * math.min(#rows, #list - offset))
-        local pages = math.max(1, math.ceil(#list / #rows))
-        pageText:SetText(pages > 1 and (offset / #rows + 1) .. "/" .. pages or "")
-        previous:SetShown(offset > 0)
-        nextPage:SetShown(offset + #rows < #list)
-        for i, button in ipairs(rows) do
-            local option = list[offset + i]
-            button.option = option
-            button:SetShown(option ~= nil)
-            if option then
-                local text = option == selected and "> " .. option.label or option.label
-                button.text:SetText(text)
-                local _, path = resolve(option.code, optionFont(option))
-                if button.originalFont[1] then applyFont(button.text, button.originalFont, path) end
-            end
+
+    local function paint(row)
+        row.selected:SetShown(row.isSelected)
+        row.hover:SetShown(row.option ~= nil and not not (row.hovered or row.starHovered))
+        row.check:SetShown(row.isSelected)
+        row.text:SetTextColor(unpack(row.isSelected and colors.primary or colors.secondary))
+        if row.option and row.star:IsShown() then
+            local favorite = db.fontFavorites[row.option.key] == true
+            row.star.icon:SetTexture(media .. (favorite and "font-star-filled.tga" or "font-star-outline.tga"))
+            if favorite then row.star.icon:SetVertexColor(1, 0.8, 0.25, 1)
+            else row.star.icon:SetVertexColor(0.55, 0.65, 0.70, 0.85) end
         end
     end
-    local function step(direction)
-        offset = math.max(0, math.min(math.floor((#list - 1) / #rows) * #rows, offset + direction * #rows))
-        draw()
-    end
-    for i = 1, 8 do
-        local button = createButton("", panel)
-        button:SetPoint("TOPLEFT", 6, -25 - (i - 1) * 19)
-        button:SetWidth(238)
-        button.text:ClearAllPoints()
-        button.text:SetPoint("LEFT", 5, 0)
-        button.text:SetPoint("RIGHT", -5, 0)
-        button.text:SetJustifyH("LEFT")
-        button.text:SetWordWrap(false)
-        button.originalFont = textRegions[button.text] or { button.text:GetFont() }
-        textRegions[button.text] = nil
-        button:HookScript("OnEnter", function(self) preview(self.option) end)
-        button:HookScript("OnLeave", function() preview(nil) end)
-        display.TrackLeftPress(button, function(self) return self.option end)
+
+    local function handleRelease(button, row, action)
+        display.TrackLeftPress(button, function() return row.option end)
         button:RegisterForClicks("LeftButtonUp")
         button:SetScript("OnClick", function(self, click)
             local press = display.TakeLeftPress(self, click)
-            if not panel:IsVisible() or not self.option or click and click ~= "LeftButton"
-                or press and (press.cancelled or press.target ~= self.option) then return end
-            db[kind] = self.option.key
+            if not panel:IsVisible() or not row.option or click and click ~= "LeftButton"
+                or press and (press.cancelled or press.target ~= row.option) then return end
+            action(row.option)
+        end)
+    end
+
+    local function makeRow()
+        local row = CreateFrame("Button", nil, content)
+        row.selected = fill(row, "BACKGROUND", { 0.420, 0.650, 0.820, 0.22 })
+        row.hover = fill(row, "BORDER", { 0.420, 0.650, 0.820, 0.18 })
+        row.check = CreateFrame("Frame", nil, row)
+        row.check:SetPoint("LEFT", 3, -1)
+        row.check:SetSize(14, 14)
+        mark(row.check, 4, -2.5, -math.pi / 4)
+        mark(row.check, 7, 1, math.pi / 4):SetPoint("CENTER", 1, 1)
+        row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.text:SetPoint("LEFT", 21, 0)
+        row.text:SetJustifyH("LEFT")
+        row.text:SetWordWrap(false)
+        row.text:SetMaxLines(1)
+        row.original = { row.text:GetFont() }
+
+        row.star = CreateFrame("Button", nil, row)
+        row.star:SetPoint("RIGHT")
+        row.star:SetSize(24, rowHeight)
+        row.star.icon = row.star:CreateTexture(nil, "ARTWORK")
+        row.star.icon:SetPoint("CENTER")
+        row.star.icon:SetSize(14, 14)
+        row.star:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
+        row.star:GetHighlightTexture():SetVertexColor(1, 0.8, 0.25, 0.18)
+        row.star:Hide()
+
+        row:SetScript("OnEnter", function()
+            row.hovered = true
+            paint(row)
+            preview(row.option)
+        end)
+        row:SetScript("OnLeave", function()
+            row.hovered = nil
+            paint(row)
+            if previewed == row.option and not row.starHovered then preview(nil) end
+        end)
+        local function starTooltip(self)
+            if not row.option then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            local favorite = db.fontFavorites[row.option.key]
+            GameTooltip:AddLine(favorite and locale.Text("Remove favorite", "Убрать из избранного")
+                or locale.Text("Add favorite", "Добавить в избранное"))
+            GameTooltip:AddLine(row.option.label, unpack(colors.primary))
+            appearance.StyleTooltip(GameTooltip, 1)
+            GameTooltip:Show()
+        end
+        row.star:SetScript("OnEnter", function(self)
+            row.starHovered = true
+            paint(row)
+            preview(row.option)
+            starTooltip(self)
+        end)
+        local function starLeave(self)
+            row.starHovered = nil
+            paint(row)
+            if previewed == row.option and not row.hovered then preview(nil) end
+            if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+        end
+        row.star:SetScript("OnLeave", starLeave)
+        row.star:SetScript("OnHide", starLeave)
+        handleRelease(row, row, function(option)
+            db[kind] = option.key
             previewed = nil
             panel:Hide()
-            restore()
+            restore(true)
         end)
-        rows[i] = button
+        handleRelease(row.star, row, function(option)
+            if kind ~= "fontID" or not option.key then return end
+            db.fontFavorites[option.key] = not db.fontFavorites[option.key] or nil
+            paint(row)
+            starTooltip(row.star)
+        end)
+        return row
     end
-    previous:SetScript("OnClick", function() step(-1) end)
-    nextPage:SetScript("OnClick", function() step(1) end)
-    panel:SetScript("OnMouseWheel", function(_, delta) step(delta > 0 and -1 or 1) end)
+
+    local function draw()
+        local isFont = kind == "fontID"
+        local screenW, screenH = UIParent:GetWidth(), UIParent:GetHeight()
+        local room = math.max(cellWidth, screenW - padding * 2 - pickerScrollWidth - 8)
+        local columns = isFont and math.min(3, math.floor(room / cellWidth)) or 1
+        local width = isFont and columns * cellWidth or math.min(234, room)
+        local rowCount = math.ceil(#list / columns)
+        local visible = math.min(rowCount, isFont and 14 or 13, math.max(1, math.floor((screenH - 50) / rowHeight)))
+        local hasScroll = rowCount > visible
+        local gutter = hasScroll and pickerScrollWidth or 0
+        panel:SetSize(width + 2 * padding + gutter, visible * rowHeight + 2 * padding)
+        scroll:ClearAllPoints()
+        scroll:SetPoint("TOPLEFT", padding, -padding)
+        scroll:SetSize(width, visible * rowHeight)
+        scroll.ScrollBar:SetShown(hasScroll)
+        content:SetSize(width, rowCount * rowHeight)
+
+        local selectedIndex = 1
+        for index, option in ipairs(list) do
+            if option.key == db[kind] then selectedIndex = index; break end
+        end
+        local rowWidth = width / columns
+        for index, option in ipairs(list) do
+            local row = rows[index] or makeRow()
+            rows[index] = row
+            row.option, row.isSelected = option, index == selectedIndex
+            row.hovered, row.starHovered = nil, nil
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", ((index - 1) % columns) * rowWidth, -math.floor((index - 1) / columns) * rowHeight)
+            row:SetSize(rowWidth, rowHeight)
+            local hasStar = isFont and option.key ~= nil
+            row.text:ClearAllPoints()
+            row.text:SetPoint("LEFT", 21, 0)
+            row.text:SetPoint("RIGHT", hasStar and -25 or -5, 0)
+            row.text:SetText(option.label)
+            local _, path = resolve(option.code, fontFor(option))
+            if row.original[1] then applyFont(row.text, row.original, path) end
+            row.star:SetShown(hasStar)
+            paint(row)
+            row:Show()
+        end
+        for index = #list + 1, #rows do
+            rows[index]:Hide()
+            rows[index].option = nil
+        end
+        return math.max(0, math.min((rowCount - visible) * rowHeight,
+            (math.floor((selectedIndex - 1) / columns) - math.floor(visible / 2)) * rowHeight))
+    end
+
+    scroll:HookScript("OnVerticalScroll", function()
+        if previewed then preview(nil) end
+    end)
     panel:SetScript("OnShow", function(self)
         activePicker = self
         self:RegisterEvent("GLOBAL_MOUSE_DOWN")
@@ -342,37 +541,39 @@ function appearance.CreatePicker(parent, createButton)
     panel:SetScript("OnHide", function(self)
         if activePicker == self then activePicker = nil end
         self:UnregisterEvent("GLOBAL_MOUSE_DOWN")
+        if launcher then
+            launcher.expanded = nil
+            fieldState(launcher)
+        end
         if previewed then preview(nil) end
         if self:IsShown() then self:Hide() end
     end)
     panel:SetScript("OnEvent", function(self)
         for _, focus in ipairs(GetMouseFoci()) do
             while focus do
-                if focus == self or focus == self.launcher then return end
+                if focus == self or focus == launcher then return end
                 focus = focus:GetParent()
             end
         end
         self:Hide()
     end)
-    function panel:Toggle(launcher, field, title)
+    function panel:Toggle(fieldButton, field)
         if not db then return end
         if activePicker and activePicker ~= self then activePicker:Hide() end
-        if self:IsShown() and self.launcher == launcher then self:Hide(); return end
-        if previewed then preview(nil) end
-        self.launcher, kind, list, offset = launcher, field, choices(field), 0
-        selected = list[1]
-        for i, option in ipairs(list) do
-            if option.key == db[kind] then
-                selected = option
-                offset = math.floor((i - 1) / #rows) * #rows
-                break
-            end
+        if self:IsShown() then
+            local same = launcher == fieldButton
+            self:Hide()
+            if same then return end
         end
-        heading:SetText(title)
+        launcher, kind, list = fieldButton, field, choices(field)
+        if GameTooltip:IsOwned(launcher) then GameTooltip:Hide() end
+        launcher.expanded = true
+        fieldState(launcher)
         self:ClearAllPoints()
-        self:SetPoint("TOPLEFT", launcher, "BOTTOMLEFT", 0, -3)
-        draw()
+        self:SetPoint("TOPRIGHT", launcher, "BOTTOMRIGHT", 0, -4)
+        local position = draw()
         self:Show()
+        scroll:SetVerticalScroll(position)
     end
     return panel
 end

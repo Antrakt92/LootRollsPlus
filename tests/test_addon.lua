@@ -7,7 +7,7 @@ local noop = function() end
 local widget = {}
 local methods = {
     "SetBackdrop", "SetBackdropColor", "SetBackdropBorderColor", "SetPoint", "ClearAllPoints",
-    "SetTexCoord", "SetJustifyH", "SetWordWrap", "SetVertexColor", "SetTexture",
+    "SetTexCoord", "SetJustifyH", "SetWordWrap", "SetVertexColor", "SetTexture", "SetRotation",
     "SetHighlightTexture", "SetMovable", "EnableMouse", "RegisterForDrag", "SetClampedToScreen",
     "StartMoving", "StopMovingOrSizing", "SetFrameStrata", "SetTextColor", "SetAllPoints",
     "SetColorTexture", "SetVerticalScroll", "SetChecked", "SetAlpha", "SetFontObject",
@@ -562,7 +562,7 @@ do
     local originalSetFont = widget.SetFont
     local fontPath = "Interface\\AddOns\\AntraktFonts\\fonts\\Test-JP.ttf"
     local function pickerRow(picker, key)
-        for _, row in ipairs(picker.children) do
+        for _, row in ipairs(picker.rows) do
             if row:IsShown() and row.option and row.option.key == key then return row end
         end
     end
@@ -599,34 +599,49 @@ do
     click(language)
     local previousPageRow = assert(pickerRow(picker, "deDE"))
     previousPageRow:GetScript("OnMouseDown")(previousPageRow, "LeftButton")
-    picker:GetScript("OnMouseWheel")(picker, -1)
+    click(LootRollsPlusOptionsFont)
     previousPageRow:GetScript("OnMouseUp")(previousPageRow, "LeftButton")
     previousPageRow:GetScript("OnClick")(previousPageRow, "LeftButton")
-    assert(picker:IsShown() and LootRollsPlusDB.uiLocale == nil, "recycled rows must not commit a different language")
+    assert(picker:IsShown() and LootRollsPlusDB.uiLocale == nil and LootRollsPlusDB.fontID == nil,
+        "a press recorded before switching menus must not commit a different row")
+    click(language)
     local japanese = assert(pickerRow(picker, "jaJP"))
     japanese:GetScript("OnEnter")(japanese)
     assert(latestNS.RollDisplay.FormatDate(2026, 12, 10) == "10-12月-2026")
-    assert(language.text:GetFont() == fontPath and LootRollsPlusDB.uiLocale == nil)
+    assert(language.label:GetFont() == fontPath and language.text:GetText() == "English" and LootRollsPlusDB.uiLocale == nil)
     useFontProvider(fontPath)
     assert(not picker:IsShown() and latestNS.Locale.Current() == "enUS",
         "refreshing the font catalog must close its old choices and cancel an active preview")
     click(language)
-    picker:GetScript("OnMouseWheel")(picker, -1)
     japanese = assert(pickerRow(picker, "jaJP"))
     click(japanese)
-    assert(language.text:GetText() == "言語" and LootRollsPlusDB.uiLocale == "jaJP")
+    assert(language.text:GetText() == "日本語" and language.label:GetText() == "言語" and LootRollsPlusDB.uiLocale == "jaJP")
     assert(settingsCategory.panel.displayControls.modes.active.children[1]:GetText() == "ロール中のみ")
     loadAddon(true)
     assert(latestNS.Locale.Current() == "jaJP", "the chosen language must survive reload")
+    do
+        local width, height = UIParent:GetWidth(), UIParent:GetHeight()
+        UIParent:SetSize(420, 160)
+        options()
+        click(LootRollsPlusOptionsLanguage)
+        local narrow = LootRollsPlusOptionsAppearancePicker
+        assert(narrow.scroll.ScrollBar:IsShown() and narrow.scroll:GetVerticalScroll() > 0,
+            "a short viewport scrolls to the saved language and shows the scrollbar")
+        click(LootRollsPlusOptionsLanguage)
+        UIParent:SetSize(width, height)
+    end
 
     options()
     local font = LootRollsPlusOptionsFont
     picker = LootRollsPlusOptionsAppearancePicker
     click(font)
-    assert(picker:GetHeight() < 100 and pickerRow(picker, nil).text:GetText() == "> 自動",
+    assert(picker:GetHeight() < 100 and pickerRow(picker, nil).check:IsShown() and pickerRow(picker, nil).text:GetText() == "自動",
         "a short list should only occupy the space it needs and show that the fallback font is automatic")
     assert(not pickerRow(picker, "test-tw"), "a Traditional Chinese face with kana is not sufficient for Japanese")
     local owned = assert(pickerRow(picker, "test-jp"))
+    click(owned.star)
+    assert(LootRollsPlusDB.fontFavorites["test-jp"] and not LootRollsPlusDB.fontID and picker:IsShown(),
+        "starring a font must keep the picker open and leave the selected font alone")
     click(owned)
     assert(LootRollsPlusDB.fontID == "test-jp" and font.text:GetFont() == fontPath)
     local tooltip = CreateFrame("GameTooltip", nil, UIParent, "GameTooltipTemplate")
@@ -652,11 +667,12 @@ do
     assert(LootRollsPlusDB.fontID == nil and font.text:GetFont() == fontPath,
         "automatic font must resolve a readable font for the chosen language")
     click(LootRollsPlusOptionsLanguage)
-    picker:GetScript("OnMouseWheel")(picker, 1)
     click(assert(pickerRow(picker, nil)))
     assert(latestNS.Locale.Current() == "enUS" and font.text:GetFont() == "Fonts\\FRIZQT__.TTF")
     click(font)
     local limited = assert(pickerRow(picker, "test-jp"))
+    assert(picker.rows[2] == limited, "favorites appear directly below the automatic font on reopening")
+    assert(picker.rows[3].lastPoint[2] > limited.lastPoint[2], "fonts use a grid")
     limited:GetScript("OnEnter")(limited)
     assert(latestNS.Locale.Separator() == " / " and latestNS.Locale.Text("Inspecting…") == "Inspecting...")
     limited:GetScript("OnLeave")(limited)
@@ -1691,7 +1707,7 @@ do
     local language = LootRollsPlusOptionsLanguage
     language:GetScript("OnClick")(language)
     local french
-    for _, row in ipairs(LootRollsPlusOptionsAppearancePicker.children) do
+    for _, row in ipairs(LootRollsPlusOptionsAppearancePicker.rows) do
         if row.option and row.option.key == "frFR" then
             french = row
             break

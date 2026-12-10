@@ -2318,33 +2318,23 @@ function main:CreateDisplayControls(parent, anchor, point, x, y)
     return controls
 end
 
-function main:CreateAppearanceControls(parent, anchor, point, relativePoint, x, y)
-    local picker = ns.Appearance.CreatePicker(parent, TextButton)
-    local function languageText() return Label("Language", "Язык") end
-    local function fontText() return Label("Font", "Шрифт") end
-    local language = TextButton("", parent, parent:GetName() .. "Language")
-    local font = TextButton("", parent, parent:GetName() .. "Font")
-    for _, button in ipairs({ language, font }) do
-        button.text:ClearAllPoints()
-        button.text:SetPoint("LEFT", 3, 0)
-        button.text:SetPoint("RIGHT", -3, 0)
-        button.text:SetWordWrap(false)
-    end
-    language:SetWidth(67)
-    font:SetWidth(52)
-    if point == "TOPRIGHT" then
-        font:SetPoint(point, anchor, relativePoint, x, y)
-        language:SetPoint("RIGHT", font, "LEFT", -4, 0)
+function main:CreateAppearanceControls(parent, anchor, inline)
+    local picker = ns.Appearance.CreatePicker(parent)
+    local language = ns.Appearance.CreateField(parent, "uiLocale", inline and 84 or 180)
+    local font = ns.Appearance.CreateField(parent, "fontID", inline and 84 or 180)
+    if inline then
+        font:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -6, -105)
+        language:SetPoint("RIGHT", font, "LEFT", -5, 0)
+        language.label:SetPoint("BOTTOMLEFT", language, "TOPLEFT", 0, 2)
+        font.label:SetPoint("BOTTOMLEFT", font, "TOPLEFT", 0, 2)
     else
-        language:SetPoint(point, anchor, relativePoint, x, y)
-        font:SetPoint("LEFT", language, "RIGHT", 4, 0)
+        language:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 96, -14)
+        font:SetPoint("TOPLEFT", language, "BOTTOMLEFT", 0, -6)
+        language.label:SetPoint("RIGHT", language, "LEFT", -10, 0)
+        font.label:SetPoint("RIGHT", font, "LEFT", -10, 0)
     end
-    ns.Appearance.Bind(function()
-        language.text:SetText(languageText())
-        font.text:SetText(fontText())
-    end)
-    language:SetScript("OnClick", function(self) picker:Toggle(self, "uiLocale", languageText()) end)
-    font:SetScript("OnClick", function(self) picker:Toggle(self, "fontID", fontText()) end)
+    language:SetScript("OnClick", function(self) picker:Toggle(self, "uiLocale") end)
+    font:SetScript("OnClick", function(self) picker:Toggle(self, "fontID") end)
     parent.appearancePicker = picker
 end
 
@@ -2359,7 +2349,7 @@ do
     local section = opts:CreateTexture(nil, "BACKGROUND")
     section:SetPoint("TOPLEFT", 2, -72)
     section:SetPoint("TOPRIGHT", -2, -72)
-    section:SetHeight(33)
+    section:SetHeight(20)
     section:SetColorTexture(0.09, 0.13, 0.18, 0.85)
 
     local controls = main:CreateDisplayControls(opts, opts, "TOPLEFT", 7, -4)
@@ -2384,7 +2374,7 @@ do
     local positionHeading = ns.Appearance.Text(opts, nil, "OVERLAY", "GameFontNormalSmall")
     positionHeading:SetPoint("TOPLEFT", liveCheck, "BOTTOMLEFT", 4, -2)
     ns.Appearance.Bind(function()
-        positionHeading:SetText(Label("Show comparison on roll click", "Сравнение по клику на бросок"))
+        positionHeading:SetText(Label("Comparison", "Сравнение"))
     end)
     local positionChoices = {
         { value = "auto", en = "Auto", ru = "Авто" },
@@ -2395,10 +2385,11 @@ do
         local position = PlayerListPosition()
         for _, choice in ipairs(positionChoices) do choice.button:SetChecked(choice.value == position) end
     end
-    for i, choice in ipairs(positionChoices) do
+    local previousPosition
+    for _, choice in ipairs(positionChoices) do
         local button = CreateFrame("CheckButton", nil, opts, "UIRadioButtonTemplate")
         button:SetSize(18, 18)
-        button:SetPoint("TOPLEFT", positionHeading, "BOTTOMLEFT", (i - 1) * 86, -3)
+        button:SetPoint("LEFT", previousPosition or positionHeading, "RIGHT", 7, 0)
         local label = ns.Appearance.Text(button, nil, "OVERLAY", "GameFontHighlightSmall")
         label:SetPoint("LEFT", button, "RIGHT", 3, 0)
         ns.Appearance.Bind(function()
@@ -2412,15 +2403,21 @@ do
             if details:IsShown() then DrawComparison() end
         end)
         choice.button = button
+        previousPosition = label
     end
 
     local clearHistory = TextButton(function() return Label("Clear History...", "Очистить историю...") end,
         opts, "LootRollsPlusClearHistory", true)
     clearHistory:SetPoint("TOPLEFT", 5, -106)
+    clearHistory.text:ClearAllPoints()
+    clearHistory.text:SetPoint("LEFT", 5, 0)
+    clearHistory.text:SetPoint("RIGHT", -5, 0)
+    clearHistory.text:SetWordWrap(false)
+    ns.Appearance.Bind(function() clearHistory:SetWidth(math.min(108, clearHistory:GetWidth())) end)
     clearHistory:SetScript("OnClick", function()
         StaticPopup_Show("LOOTROLLSPLUS_CLEAR")
     end)
-    main:CreateAppearanceControls(opts, opts, "TOPRIGHT", "TOPRIGHT", -6, -106)
+    main:CreateAppearanceControls(opts, nil, true)
 
     opts:SetScript("OnShow", function(self)
         self:RegisterEvent("GLOBAL_MOUSE_DOWN")
@@ -2522,7 +2519,7 @@ if Settings and type(Settings.RegisterCanvasLayoutCategory) == "function"
         CloseSettings()
     end)
 
-    main:CreateAppearanceControls(page, restore, "TOPLEFT", "BOTTOMLEFT", 0, -10)
+    main:CreateAppearanceControls(page, restore, false)
     page:SetScript("OnShow", function() main:RefreshDisplayControls() end)
     Settings.RegisterAddOnCategory(Settings.RegisterCanvasLayoutCategory(page, "Loot Rolls Plus"))
 end

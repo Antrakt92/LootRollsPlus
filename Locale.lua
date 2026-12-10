@@ -114,7 +114,7 @@ Equipment slot is empty|Ausrüstungsplatz ist leer|Ranura de equipo vacía|Empla
 Slot %d/2 · Click to switch|Platz %d/2 · Klicken zum Wechseln|Ranura %d/2 · Clic para cambiar|Emplacement %d/2 · Cliquer pour changer|Slot %d/2 · Clic per cambiare|Espaço %d/2 · Clique para alternar|슬롯 %d/2 / 클릭하여 전환|栏位 %d/2 / 点击切换|欄位 %d/2 / 點擊切換|装備枠 %d/2 / クリックで切替
 No player to compare|Kein Spieler zum Vergleichen|No hay jugador para comparar|Aucun joueur à comparer|Nessun giocatore da confrontare|Nenhum jogador para comparar|비교할 플레이어 없음|没有可比较的玩家|沒有可比較的玩家|比較できるプレイヤーがいません
 Show choices next to loot rolls|Auswahl neben Beutewürfen anzeigen|Mostrar elecciones junto al botín|Afficher les choix près des jets|Mostra le scelte accanto ai tiri|Mostrar escolhas ao lado da rolagem|아이템 주사위 옆에 선택 표시|在战利品掷骰旁显示选择|在戰利品擲骰旁顯示選擇|ロールの横に選択を表示
-Show comparison on roll click|Vergleich beim Klick anzeigen|Comparar al hacer clic|Comparer au clic sur un jet|Confronta al clic sul tiro|Comparar ao clicar na rolagem|클릭하여 장비 비교 표시|点击掷骰记录时显示比较|點擊擲骰記錄時顯示比較|クリックで装備を比較
+Comparison|Vergleich|Comparación|Comparaison|Confronto|Comparação|장비 비교|装备比较|裝備比較|装備比較
 Auto|Auto|Auto|Auto|Auto|Auto|자동|自动|自動|自動
 Above|Oben|Arriba|Au-dessus|Sopra|Acima|위|上方|上方|上
 Below|Unten|Abajo|En dessous|Sotto|Abaixo|아래|下方|下方|下
@@ -128,6 +128,8 @@ Language|Sprache|Idioma|Langue|Lingua|Idioma|언어|语言|語言|言語
 Font|Schrift|Fuente|Police|Carattere|Fonte|글꼴|字体|字型|フォント
 Game language|Spielsprache|Idioma del juego|Langue du jeu|Lingua del gioco|Idioma do jogo|게임 언어|游戏语言|遊戲語言|ゲームの言語
 Game font|Spielschrift|Fuente del juego|Police du jeu|Carattere del gioco|Fonte do jogo|게임 글꼴|游戏字体|遊戲字型|ゲームのフォント
+Add favorite|Zu Favoriten hinzufügen|Añadir a favoritos|Ajouter aux favoris|Aggiungi ai preferiti|Adicionar aos favoritos|즐겨찾기 추가|添加到收藏|加入最愛|お気に入りに追加
+Remove favorite|Aus Favoriten entfernen|Quitar de favoritos|Retirer des favoris|Rimuovi dai preferiti|Remover dos favoritos|즐겨찾기 삭제|从收藏中移除|從最愛移除|お気に入りから削除
 Loot Rolls Plus: close the active loot rolls before starting the preview.|Loot Rolls Plus: Schließe aktive Würfe vor der Vorschau.|Loot Rolls Plus: cierra las tiradas activas antes de la vista previa.|Loot Rolls Plus : fermez les jets en cours avant l’aperçu.|Loot Rolls Plus: chiudi i tiri in corso prima dell’anteprima.|Loot Rolls Plus: feche as rolagens em andamento antes da prévia.|Loot Rolls Plus: 미리 보기 전에 진행 중인 주사위를 닫으세요.|Loot Rolls Plus：请结束当前掷骰后再打开预览。|Loot Rolls Plus：請結束目前的擲骰後再開啟預覽。|Loot Rolls Plus：プレビューの前に進行中のロールを閉じてください。
 Loot Rolls Plus: /lrplus history opens History. /lrplus show restores the roll window.|Loot Rolls Plus: /lrplus history öffnet den Verlauf. /lrplus show blendet das Würfelfenster ein.|Loot Rolls Plus: /lrplus history abre el historial. /lrplus show restaura la ventana de tiradas.|Loot Rolls Plus : /lrplus history ouvre l’historique. /lrplus show réaffiche la fenêtre de jets.|Loot Rolls Plus: /lrplus history apre la cronologia. /lrplus show ripristina la finestra dei tiri.|Loot Rolls Plus: /lrplus history abre o histórico. /lrplus show restaura a janela.|Loot Rolls Plus: /lrplus history 기록 열기. /lrplus show 주사위 창 다시 표시.|Loot Rolls Plus：/lrplus history 打开历史，/lrplus show 恢复掷骰窗口。|Loot Rolls Plus：/lrplus history 開啟歷史，/lrplus show 恢復擲骰視窗。|Loot Rolls Plus：/lrplus history で履歴、/lrplus show でロールウィンドウを表示。
 ]=]):gmatch("[^\n]+") do
