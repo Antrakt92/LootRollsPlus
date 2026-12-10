@@ -645,10 +645,10 @@ local function TextButton(label, parent, name, destructive)
     return b
 end
 
-local histBtn = TextButton(function() return L.history end)
+local histBtn = TextButton(function() return L.history end, main, "LootRollsPlusHistoryTab")
 histBtn:SetPoint("TOPRIGHT", -4, -3)
 
-local optBtn = TextButton(function() return L.options end)
+local optBtn = TextButton(function() return L.options end, main, "LootRollsPlusOptionsTab")
 optBtn:SetPoint("RIGHT", histBtn, "LEFT", -4, 0)
 
 local mainRows = {}
@@ -2435,6 +2435,7 @@ do
     opts:SetScript("OnHide", function(self)
         -- A hidden parent can trigger OnHide without clearing the child's shown flag.
         if self:IsShown() then self:Hide() end
+        self.appearancePicker:Hide()
         self:UnregisterEvent("GLOBAL_MOUSE_DOWN")
         optBtn.active = nil
         PaintButton(optBtn)
@@ -2523,6 +2524,7 @@ if Settings and type(Settings.RegisterCanvasLayoutCategory) == "function"
 
     main:CreateAppearanceControls(page, restore, false)
     page:SetScript("OnShow", function() main:RefreshDisplayControls() end)
+    page:SetScript("OnHide", function(self) self.appearancePicker:Hide() end)
     Settings.RegisterAddOnCategory(Settings.RegisterCanvasLayoutCategory(page, "Loot Rolls Plus"))
 end
 

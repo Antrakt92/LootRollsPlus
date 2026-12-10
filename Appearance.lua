@@ -372,13 +372,12 @@ function appearance.CreatePicker(parent, inline)
     panel.slider = slider
     slider:SetWidth(8)
     slider:SetOrientation("VERTICAL")
-    slider:SetValueStep(1)
+    slider:SetValueStep(rowHeight)
     slider:SetObeyStepOnDrag(true)
     slider:EnableMouse(true)
     fill(slider, "BACKGROUND", colors.normal)
     slider:SetThumbTexture("Interface\\Buttons\\UI-ScrollBar-Knob")
     slider:GetThumbTexture():SetSize(8, 12)
-    slider:SetScript("OnValueChanged", function(_, value) scroll:SetVerticalScroll(value) end)
 
     local function scrollArrow(suffix, direction)
         local button = CreateFrame("Button", name .. suffix, panel)
@@ -414,6 +413,23 @@ function appearance.CreatePicker(parent, inline)
         if option then apply(option.code, fontFor(option)) end
     end
 
+    local function updateScroll(offset)
+        if previewed then preview(nil) end
+        local moved = offset ~= scroll:GetVerticalScroll()
+        scroll:SetVerticalScroll(offset)
+        local bottom = offset + scroll:GetHeight()
+        -- ScrollFrame clips pixels, but rows outside the viewport must also
+        -- stop receiving input above the picker or over the footer.
+        for _, row in ipairs(rows) do
+            if moved then
+                if row.leftPress then row.leftPress.cancelled = true end
+                if row.star.leftPress then row.star.leftPress.cancelled = true end
+            end
+            row:SetShown(row.option ~= nil and row.top >= offset and row.top + rowHeight <= bottom)
+        end
+    end
+    slider:SetScript("OnValueChanged", function(_, value) updateScroll(value) end)
+
     local function paint(row)
         row.selected:SetShown(row.isSelected)
         row.hover:SetShown(row.option ~= nil and not not (row.hovered or row.starHovered))
@@ -432,7 +448,7 @@ function appearance.CreatePicker(parent, inline)
         button:RegisterForClicks("LeftButtonUp")
         button:SetScript("OnClick", function(self, click)
             local press = display.TakeLeftPress(self, click)
-            if not panel:IsVisible() or not row.option or click and click ~= "LeftButton"
+            if not panel:IsVisible() or not button:IsVisible() or not row.option or click and click ~= "LeftButton"
                 or press and (press.cancelled or press.target ~= row.option) then return end
             action(row.option)
         end)
@@ -588,7 +604,8 @@ function appearance.CreatePicker(parent, inline)
             row.option, row.isSelected = option, index == selectedIndex
             row.hovered, row.starHovered = nil, nil
             row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", ((index - 1) % columns) * rowWidth, -math.floor((index - 1) / columns) * rowHeight)
+            row.top = math.floor((index - 1) / columns) * rowHeight
+            row:SetPoint("TOPLEFT", ((index - 1) % columns) * rowWidth, -row.top)
             row:SetSize(rowWidth, rowHeight)
             local hasStar = isFont and option.key ~= nil
             row.textWidth = rowWidth - 21 - (hasStar and 25 or 5)
@@ -600,7 +617,6 @@ function appearance.CreatePicker(parent, inline)
             if row.original[1] then applyFont(row.text, row.original, path) end
             row.star:SetShown(hasStar)
             paint(row)
-            row:Show()
         end
         for index = #list + 1, #rows do
             rows[index]:Hide()
@@ -610,9 +626,6 @@ function appearance.CreatePicker(parent, inline)
             (math.floor((selectedIndex - 1) / columns) - math.floor(visible / 2)) * rowHeight))
     end
 
-    scroll:HookScript("OnVerticalScroll", function()
-        if previewed then preview(nil) end
-    end)
     panel:SetScript("OnShow", function(self)
         activePicker = self
         self:RegisterEvent("GLOBAL_MOUSE_DOWN")
@@ -656,7 +669,7 @@ function appearance.CreatePicker(parent, inline)
         local position = draw()
         self:Show()
         slider:SetValue(position)
-        scroll:SetVerticalScroll(position)
+        updateScroll(position)
     end
     return panel
 end

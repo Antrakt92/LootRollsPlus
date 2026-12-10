@@ -563,7 +563,11 @@ do
     local fontPath = "Interface\\AddOns\\AntraktFonts\\fonts\\Test-JP.ttf"
     local function pickerRow(picker, key)
         for _, row in ipairs(picker.rows) do
-            if row:IsShown() and row.option and row.option.key == key then return row end
+            if row.option and row.option.key == key then
+                if not row:IsShown() then picker.slider:SetValue(row.top) end
+                assert(row:IsShown(), "scrolling must show the requested row")
+                return row
+            end
         end
     end
     local function useFontProvider(path)
@@ -598,6 +602,24 @@ do
     assert(picker.scroll:GetVerticalScroll() == 0, "the mouse wheel scrolls back to the first row")
     assert(not LootRollsPlusOptions.displayControls.heading:IsShown(),
         "the list replaces the overview while the picker is open")
+    local offscreen = picker.rows[5]
+    assert(not offscreen:IsShown(), "rows below the visible list must be hidden")
+    offscreen:GetScript("OnClick")(offscreen, "LeftButton")
+    assert(picker:IsShown() and LootRollsPlusDB.uiLocale == nil, "a hidden row must not save a language")
+    local shifted = assert(pickerRow(picker, "deDE"))
+    shifted:GetScript("OnMouseDown")(shifted, "LeftButton")
+    LootRollsPlusOptionsAppearancePickerDown:GetScript("OnClick")()
+    assert(shifted:IsVisible(), "the pressed row remains visible after a single scroll step")
+    shifted:GetScript("OnClick")(shifted, "LeftButton")
+    assert(picker:IsShown() and LootRollsPlusDB.uiLocale == nil, "a scroll step must cancel the press")
+    picker.slider:SetValue(picker.slider.maxValue)
+    assert(not picker.rows[1]:IsShown(), "rows above the visible list must be hidden")
+    mouseDown("LeftButton", LootRollsPlusHistoryTab)
+    click(LootRollsPlusHistoryTab)
+    assert(LootRollsPlusHistory:IsShown() and not LootRollsPlusOptions:IsShown() and not picker:IsShown(),
+        "the History tab must work after scrolling the language picker")
+    click(LootRollsPlusOptionsTab)
+    click(language)
     local german = assert(pickerRow(picker, "deDE"))
     german:GetScript("OnEnter")(german)
     assert(latestNS.Locale.Current() == "deDE" and GetLocale() == "enUS" and LootRollsPlusDB.uiLocale == nil)
@@ -605,6 +627,12 @@ do
     mouseDown("LeftButton", UIParent)
     assert(not picker:IsShown() and latestNS.Locale.Current() == "enUS", "outside click must cancel a language preview")
     assert(LootRollsPlusOptions.displayControls.heading:IsShown(), "dismissal must restore the overview")
+    options()
+    click(language)
+    picker.slider:SetValue(picker.slider.maxValue)
+    mouseDown("LeftButton", LootRollsPlusOptionsTab)
+    click(LootRollsPlusOptionsTab)
+    assert(not LootRollsPlusOptions:IsShown() and not picker:IsShown(), "the Options tab must close both views")
 
     options()
     click(language)
@@ -1739,6 +1767,7 @@ do
     for _, row in ipairs(LootRollsPlusOptionsAppearancePicker.rows) do
         if row.option and row.option.key == "frFR" then
             french = row
+            LootRollsPlusOptionsAppearancePicker.slider:SetValue(row.top)
             break
         end
     end
