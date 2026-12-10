@@ -27,8 +27,8 @@ Gear.lua
 Capture.lua
 Inspect.lua
 Locale.lua
-Appearance.lua
 RollDisplay.lua
+Appearance.lua
 LiveRolls.lua
 LiveSource.lua
 LiveView.lua

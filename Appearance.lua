@@ -241,19 +241,11 @@ local function choices(kind)
     return list
 end
 
--- Appearance uses the StatsPro raised fields, blue selection, and flat font rows.
-local colors = {
-    raised = { 0.090, 0.120, 0.165, 0.99 },
-    viewport = { 0.040, 0.050, 0.070, 0.985 },
-    border = { 0.160, 0.270, 0.390, 0.68 },
-    focus = { 0.300, 0.500, 0.680, 0.84 },
-    accent = { 0.420, 0.650, 0.820, 1 },
-    primary = { 0.930, 0.940, 0.965, 1 },
-    secondary = { 0.700, 0.750, 0.820, 1 },
-}
+local colors = ns.RollDisplay.ControlColors
 local media = "Interface\\AddOns\\LootRollsPlus\\media\\"
-local fieldHeight, rowHeight, cellWidth, padding = 22, 24, 152, 8
-local pickerScrollWidth = 22
+local fieldHeight, rowHeight, cellWidth, padding = 17, 19, 116, 4
+local inlineInset, inlineHeight = 5, 85
+local pickerScrollWidth = 18
 
 local function fill(parent, layer, color)
     local texture = parent:CreateTexture(nil, layer)
@@ -266,13 +258,20 @@ local function mark(frame, width, x, angle)
     local stroke = frame:CreateTexture(nil, "ARTWORK")
     stroke:SetSize(width, 1.4)
     stroke:SetPoint("CENTER", x, 0)
-    stroke:SetColorTexture(unpack(colors.accent))
+    stroke:SetColorTexture(unpack(colors.gold))
     stroke:SetRotation(angle)
     return stroke
 end
 
+local function textOverflows(text, width)
+    local unbounded = text.GetUnboundedStringWidthForText
+    local measured = unbounded and unbounded(text, text:GetText()) or text:GetStringWidth()
+    return measured > width
+end
+
 local function fieldState(field)
-    field.edge:SetColorTexture(unpack((field.expanded or field.hovered) and colors.focus or colors.border))
+    field.surface:SetColorTexture(unpack(field.expanded and colors.active or field.hovered and colors.hover or colors.normal))
+    field.text:SetTextColor(unpack((field.expanded or field.hovered) and colors.white or colors.gold))
     local angle = field.expanded and math.pi / 4 or -math.pi / 4
     field.arrowLeft:SetRotation(angle)
     field.arrowRight:SetRotation(-angle)
@@ -293,8 +292,9 @@ function appearance.CreateField(parent, field, width)
     local button = CreateFrame("Button", parent:GetName() .. (language and "Language" or "Font"), parent)
     button:SetSize(width, fieldHeight)
     button:RegisterForClicks("LeftButtonUp")
-    button.edge = fill(button, "BACKGROUND", colors.border)
-    local surface = fill(button, "BORDER", colors.raised)
+    fill(button, "BACKGROUND", colors.edge)
+    local surface = fill(button, "BORDER", colors.normal)
+    button.surface = surface
     surface:ClearAllPoints()
     surface:SetPoint("TOPLEFT", 1, -1)
     surface:SetPoint("BOTTOMRIGHT", -1, 1)
@@ -303,14 +303,13 @@ function appearance.CreateField(parent, field, width)
     arrow:SetPoint("RIGHT", -4, 0)
     button.arrowLeft, button.arrowRight = mark(arrow, 5, -1.5, 0), mark(arrow, 5, 1.5, 0)
     local label = appearance.Text(parent, nil, "OVERLAY", "GameFontHighlightSmall")
-    label:SetTextColor(unpack(colors.secondary))
+    label:SetTextColor(unpack(colors.gold))
     local value = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     value:SetPoint("LEFT", 7, 0)
     value:SetPoint("RIGHT", -19, 0)
     value:SetJustifyH("LEFT")
     value:SetWordWrap(false)
     value:SetMaxLines(1)
-    value:SetTextColor(unpack(colors.primary))
     button.text, button.label = value, label
     local original = { value:GetFont() }
     local function caption()
@@ -331,7 +330,7 @@ function appearance.CreateField(parent, field, width)
     button:SetScript("OnEnter", function(self)
         self.hovered = true
         fieldState(self)
-        if not self.expanded and self.text:GetStringWidth() > width - 26 then
+        if not self.expanded and textOverflows(self.text, width - 26) then
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
             GameTooltip:AddLine(self.text:GetText())
             appearance.StyleTooltip(GameTooltip, 1)
@@ -349,20 +348,18 @@ function appearance.CreateField(parent, field, width)
     return button
 end
 
-function appearance.CreatePicker(parent)
+function appearance.CreatePicker(parent, inline)
     local name = parent:GetName() .. "AppearancePicker"
     local display = ns.RollDisplay
-    local panel = display.NewPanel(name, parent, nil, nil, colors.viewport[4])
-    panel:SetBackdropColor(unpack(colors.viewport))
-    panel:SetBackdropBorderColor(unpack(colors.border))
+    local panel = display.NewPanel(name, parent, nil, nil, 0.98)
+    panel:SetBackdropBorderColor(unpack(colors.edge))
     panel:SetFrameStrata("FULLSCREEN_DIALOG")
     panel:SetClampedToScreen(true)
     panel:EnableMouse(true)
     panel:Hide()
     tinsert(UISpecialFrames, name)
 
-    local scroll = CreateFrame("ScrollFrame", name .. "Scroll", panel, "UIPanelScrollFrameTemplate")
-    scroll.scrollBarHideable = true
+    local scroll = CreateFrame("ScrollFrame", name .. "Scroll", panel)
     local content = CreateFrame("Frame", nil, scroll)
     scroll:SetScrollChild(content)
     panel.scroll = scroll
@@ -370,6 +367,40 @@ function appearance.CreatePicker(parent)
     panel.rows = rows
     local kind, list
     local previewed, launcher
+
+    local slider = CreateFrame("Slider", name .. "Slider", panel)
+    panel.slider = slider
+    slider:SetWidth(8)
+    slider:SetOrientation("VERTICAL")
+    slider:SetValueStep(1)
+    slider:SetObeyStepOnDrag(true)
+    slider:EnableMouse(true)
+    fill(slider, "BACKGROUND", colors.normal)
+    slider:SetThumbTexture("Interface\\Buttons\\UI-ScrollBar-Knob")
+    slider:GetThumbTexture():SetSize(8, 12)
+    slider:SetScript("OnValueChanged", function(_, value) scroll:SetVerticalScroll(value) end)
+
+    local function scrollArrow(suffix, direction)
+        local button = CreateFrame("Button", name .. suffix, panel)
+        button:SetSize(14, 14)
+        button:RegisterForClicks("LeftButtonUp")
+        fill(button, "HIGHLIGHT", { 1, 1, 1, 0.10 })
+        local angle = -direction * math.pi / 4
+        mark(button, 5, -1.5, angle)
+        mark(button, 5, 1.5, -angle)
+        button:SetScript("OnClick", function()
+            slider:SetValue(scroll:GetVerticalScroll() + direction * rowHeight)
+        end)
+        return button
+    end
+    local up, down = scrollArrow("Up", -1), scrollArrow("Down", 1)
+    up:SetPoint("TOPRIGHT", -2, -2)
+    down:SetPoint("BOTTOMRIGHT", -2, 2)
+    slider:SetPoint("TOP", up, "BOTTOM", 0, -1)
+    slider:SetPoint("BOTTOM", down, "TOP", 0, 1)
+    panel:SetScript("OnMouseWheel", function(_, delta)
+        if up:IsShown() then slider:SetValue(scroll:GetVerticalScroll() - delta * rowHeight) end
+    end)
 
     local function fontFor(option)
         if kind == "fontID" and option then return option.key end
@@ -387,12 +418,12 @@ function appearance.CreatePicker(parent)
         row.selected:SetShown(row.isSelected)
         row.hover:SetShown(row.option ~= nil and not not (row.hovered or row.starHovered))
         row.check:SetShown(row.isSelected)
-        row.text:SetTextColor(unpack(row.isSelected and colors.primary or colors.secondary))
+        row.text:SetTextColor(unpack(row.isSelected and colors.gold or colors.white))
         if row.option and row.star:IsShown() then
             local favorite = db.fontFavorites[row.option.key] == true
             row.star.icon:SetTexture(media .. (favorite and "font-star-filled.tga" or "font-star-outline.tga"))
-            if favorite then row.star.icon:SetVertexColor(1, 0.8, 0.25, 1)
-            else row.star.icon:SetVertexColor(0.55, 0.65, 0.70, 0.85) end
+            if favorite then row.star.icon:SetVertexColor(1, 0.85, 0.52, 1)
+            else row.star.icon:SetVertexColor(0.68, 0.68, 0.68, 0.85) end
         end
     end
 
@@ -409,8 +440,8 @@ function appearance.CreatePicker(parent)
 
     local function makeRow()
         local row = CreateFrame("Button", nil, content)
-        row.selected = fill(row, "BACKGROUND", { 0.420, 0.650, 0.820, 0.22 })
-        row.hover = fill(row, "BORDER", { 0.420, 0.650, 0.820, 0.18 })
+        row.selected = fill(row, "BACKGROUND", colors.active)
+        row.hover = fill(row, "HIGHLIGHT", { 1, 1, 1, 0.10 })
         row.check = CreateFrame("Frame", nil, row)
         row.check:SetPoint("LEFT", 3, -1)
         row.check:SetSize(14, 14)
@@ -434,14 +465,25 @@ function appearance.CreatePicker(parent)
         row.star:Hide()
 
         row:SetScript("OnEnter", function()
+            if not row.option then return end
             row.hovered = true
             paint(row)
             preview(row.option)
+            if textOverflows(row.text, row.textWidth) then
+                GameTooltip:SetOwner(row, "ANCHOR_TOP")
+                GameTooltip:AddLine(row.option.label)
+                appearance.StyleTooltip(GameTooltip, 1)
+                GameTooltip:Show()
+            end
         end)
         row:SetScript("OnLeave", function()
             row.hovered = nil
             paint(row)
             if previewed == row.option and not row.starHovered then preview(nil) end
+            if GameTooltip:IsOwned(row) then GameTooltip:Hide() end
+        end)
+        row:SetScript("OnHide", function()
+            if GameTooltip:IsOwned(row) then GameTooltip:Hide() end
         end)
         local function starTooltip(self)
             if not row.option then return end
@@ -449,7 +491,7 @@ function appearance.CreatePicker(parent)
             local favorite = db.fontFavorites[row.option.key]
             GameTooltip:AddLine(favorite and locale.Text("Remove favorite", "Убрать из избранного")
                 or locale.Text("Add favorite", "Добавить в избранное"))
-            GameTooltip:AddLine(row.option.label, unpack(colors.primary))
+            GameTooltip:AddLine(row.option.label, unpack(colors.white))
             appearance.StyleTooltip(GameTooltip, 1)
             GameTooltip:Show()
         end
@@ -482,21 +524,57 @@ function appearance.CreatePicker(parent)
         return row
     end
 
-    local function draw()
+    local function layout()
         local isFont = kind == "fontID"
         local screenW, screenH = UIParent:GetWidth(), UIParent:GetHeight()
-        local room = math.max(cellWidth, screenW - padding * 2 - pickerScrollWidth - 8)
-        local columns = isFont and math.min(3, math.floor(room / cellWidth)) or 1
-        local width = isFont and columns * cellWidth or math.min(234, room)
+        local parentWidth = parent:GetWidth() or (inline and parent:GetParent():GetWidth() - 8) or screenW
+        local outerWidth = math.min(parentWidth, screenW) - 2 * inlineInset
+        if not inline then outerWidth = math.min(outerWidth, isFont and 290 or 234) end
+        outerWidth = math.max(1, outerWidth)
+        local usable = outerWidth - 2 * padding - pickerScrollWidth
+        local columns = isFont and usable >= 2 * cellWidth and 2 or 1
         local rowCount = math.ceil(#list / columns)
-        local visible = math.min(rowCount, isFont and 14 or 13, math.max(1, math.floor((screenH - 50) / rowHeight)))
+        local room = inline and inlineHeight or math.min(screenH - 20, 2 * padding + 10 * rowHeight)
+        local anchorPoint, anchor, relativePoint, x, y = "TOPLEFT", parent, "TOPLEFT", inlineInset, -inlineInset
+        if not inline then
+            local left, top, bottom = parent:GetLeft(), parent:GetTop(), parent:GetBottom()
+            local fieldLeft, fieldTop, fieldBottom = launcher:GetLeft(), launcher:GetTop(), launcher:GetBottom()
+            if left and top and bottom and fieldLeft and fieldTop and fieldBottom then
+                x = math.max(inlineInset, math.min(fieldLeft - left, parentWidth - outerWidth - inlineInset))
+                local above, below = top - fieldTop - 4, fieldBottom - bottom - 4
+                if below >= room or below >= above and below >= rowHeight + 2 * padding then
+                    y, room = fieldBottom - top - 4, math.min(room, below)
+                elseif above >= rowHeight + 2 * padding then
+                    anchorPoint, y, room = "BOTTOMLEFT", fieldTop - top + 4, math.min(room, above)
+                else
+                    room = math.min(room, top - bottom - 2 * inlineInset)
+                end
+            else
+                anchor, relativePoint, x, y = launcher, "BOTTOMLEFT", 0, -4
+            end
+        end
+        local visible = math.min(rowCount, math.max(1, math.floor((room - 2 * padding) / rowHeight)))
+        panel:ClearAllPoints()
+        panel:SetPoint(anchorPoint, anchor, relativePoint, x, y)
+        return outerWidth, columns, rowCount, visible
+    end
+
+    local function draw()
+        local isFont = kind == "fontID"
+        local outerWidth, columns, rowCount, visible = layout()
         local hasScroll = rowCount > visible
-        local gutter = hasScroll and pickerScrollWidth or 0
-        panel:SetSize(width + 2 * padding + gutter, visible * rowHeight + 2 * padding)
+        local width = outerWidth - 2 * padding - (hasScroll and pickerScrollWidth or 0)
+        panel:SetSize(outerWidth, visible * rowHeight + 2 * padding)
         scroll:ClearAllPoints()
         scroll:SetPoint("TOPLEFT", padding, -padding)
         scroll:SetSize(width, visible * rowHeight)
-        scroll.ScrollBar:SetShown(hasScroll)
+        slider:SetShown(hasScroll and visible > 1)
+        up:SetShown(hasScroll)
+        down:SetShown(hasScroll)
+        up:SetHeight(visible == 1 and 10 or 14)
+        down:SetHeight(visible == 1 and 10 or 14)
+        panel:EnableMouseWheel(hasScroll)
+        slider:SetMinMaxValues(0, math.max(0, rowCount - visible) * rowHeight)
         content:SetSize(width, rowCount * rowHeight)
 
         local selectedIndex = 1
@@ -513,6 +591,7 @@ function appearance.CreatePicker(parent)
             row:SetPoint("TOPLEFT", ((index - 1) % columns) * rowWidth, -math.floor((index - 1) / columns) * rowHeight)
             row:SetSize(rowWidth, rowHeight)
             local hasStar = isFont and option.key ~= nil
+            row.textWidth = rowWidth - 21 - (hasStar and 25 or 5)
             row.text:ClearAllPoints()
             row.text:SetPoint("LEFT", 21, 0)
             row.text:SetPoint("RIGHT", hasStar and -25 or -5, 0)
@@ -537,10 +616,14 @@ function appearance.CreatePicker(parent)
     panel:SetScript("OnShow", function(self)
         activePicker = self
         self:RegisterEvent("GLOBAL_MOUSE_DOWN")
+        self:RegisterEvent("DISPLAY_SIZE_CHANGED")
+        self:RegisterEvent("UI_SCALE_CHANGED")
     end)
     panel:SetScript("OnHide", function(self)
         if activePicker == self then activePicker = nil end
         self:UnregisterEvent("GLOBAL_MOUSE_DOWN")
+        self:UnregisterEvent("DISPLAY_SIZE_CHANGED")
+        self:UnregisterEvent("UI_SCALE_CHANGED")
         if launcher then
             launcher.expanded = nil
             fieldState(launcher)
@@ -548,7 +631,8 @@ function appearance.CreatePicker(parent)
         if previewed then preview(nil) end
         if self:IsShown() then self:Hide() end
     end)
-    panel:SetScript("OnEvent", function(self)
+    panel:SetScript("OnEvent", function(self, event)
+        if event ~= "GLOBAL_MOUSE_DOWN" then self:Hide(); return end
         for _, focus in ipairs(GetMouseFoci()) do
             while focus do
                 if focus == self or focus == launcher then return end
@@ -569,10 +653,9 @@ function appearance.CreatePicker(parent)
         if GameTooltip:IsOwned(launcher) then GameTooltip:Hide() end
         launcher.expanded = true
         fieldState(launcher)
-        self:ClearAllPoints()
-        self:SetPoint("TOPRIGHT", launcher, "BOTTOMRIGHT", 0, -4)
         local position = draw()
         self:Show()
+        slider:SetValue(position)
         scroll:SetVerticalScroll(position)
     end
     return panel

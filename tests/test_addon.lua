@@ -588,12 +588,23 @@ do
     local language = LootRollsPlusOptionsLanguage
     local picker = LootRollsPlusOptionsAppearancePicker
     click(language)
+    assert(language:GetHeight() == LootRollsPlusClearHistory:GetHeight(), "appearance fields should match the other option buttons")
+    assert(picker.lastPoint[2] == LootRollsPlusOptions and picker.lastPoint[3] == "TOPLEFT"
+        and picker:GetWidth() < LootRollsPlusFrame:GetWidth() and picker:GetHeight() <= 85
+        and picker.slider:IsShown(), "the inline language menu must fit inside Options")
+    LootRollsPlusOptionsAppearancePickerDown:GetScript("OnClick")()
+    assert(picker.scroll:GetVerticalScroll() > 0, "the down arrow scrolls one row")
+    picker:GetScript("OnMouseWheel")(picker, 1)
+    assert(picker.scroll:GetVerticalScroll() == 0, "the mouse wheel scrolls back to the first row")
+    assert(not LootRollsPlusOptions.displayControls.heading:IsShown(),
+        "the list replaces the overview while the picker is open")
     local german = assert(pickerRow(picker, "deDE"))
     german:GetScript("OnEnter")(german)
     assert(latestNS.Locale.Current() == "deDE" and GetLocale() == "enUS" and LootRollsPlusDB.uiLocale == nil)
     assert(LootRollsPlusOptions.displayControls.modes.group.children[1]:GetText() == "In Gruppen")
     mouseDown("LeftButton", UIParent)
     assert(not picker:IsShown() and latestNS.Locale.Current() == "enUS", "outside click must cancel a language preview")
+    assert(LootRollsPlusOptions.displayControls.heading:IsShown(), "dismissal must restore the overview")
 
     options()
     click(language)
@@ -625,7 +636,7 @@ do
         options()
         click(LootRollsPlusOptionsLanguage)
         local narrow = LootRollsPlusOptionsAppearancePicker
-        assert(narrow.scroll.ScrollBar:IsShown() and narrow.scroll:GetVerticalScroll() > 0,
+        assert(narrow.slider:IsShown() and narrow.scroll:GetVerticalScroll() > 0,
             "a short viewport scrolls to the saved language and shows the scrollbar")
         click(LootRollsPlusOptionsLanguage)
         UIParent:SetSize(width, height)
@@ -672,11 +683,29 @@ do
     click(font)
     local limited = assert(pickerRow(picker, "test-jp"))
     assert(picker.rows[2] == limited, "favorites appear directly below the automatic font on reopening")
-    assert(picker.rows[3].lastPoint[2] > limited.lastPoint[2], "fonts use a grid")
+    assert(limited.lastPoint[2] > picker.rows[1].lastPoint[2] and picker.rows[3].lastPoint[3] < limited.lastPoint[3],
+        "fonts use a two-column grid inside the available width")
     limited:GetScript("OnEnter")(limited)
     assert(latestNS.Locale.Separator() == " / " and latestNS.Locale.Text("Inspecting…") == "Inspecting...")
     limited:GetScript("OnLeave")(limited)
     assert(latestNS.Locale.Separator() == " · " and latestNS.Locale.Text("Inspecting…") == "Inspecting…")
+    do
+        local page = settingsCategory.panel
+        page:SetSize(300, 220)
+        page.mockLeft, page.mockTop, page.mockBottom = 10, 230, 10
+        local field = LootRollsPlusSettingsFont
+        field.mockLeft, field.mockTop, field.mockBottom = 250, 44, 27
+        click(field)
+        local panel = LootRollsPlusSettingsAppearancePicker
+        assert(not picker:IsShown() and panel.lastPoint[1] == "BOTTOMLEFT" and panel.lastPoint[2] == page,
+            "the Settings picker opens above a field near the bottom")
+        local x, y = panel.lastPoint[4], panel.lastPoint[5]
+        assert(x >= 0 and x + panel:GetWidth() <= page:GetWidth()
+            and y + panel:GetHeight() <= 0 and -y <= page:GetHeight(),
+            "the Settings picker must stay within its parent at the edge")
+        fire("UI_SCALE_CHANGED")
+        assert(not panel:IsShown(), "rescaling must close the old picker geometry")
+    end
     AntraktFonts = nil
     loadAddon(true)
     legacy = nextVisibleRow(LootRollsPlusFrame)

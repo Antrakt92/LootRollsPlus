@@ -3,6 +3,15 @@ local _, ns = ...
 local display = {}
 ns.RollDisplay = display
 
+display.ControlColors = {
+    normal = { 0.09, 0.12, 0.16, 0.95 },
+    hover = { 0.18, 0.22, 0.27, 0.95 },
+    active = { 0.16, 0.29, 0.42, 0.95 },
+    edge = { 0.27, 0.34, 0.41, 0.90 },
+    gold = { 1, 0.85, 0.52 },
+    white = { 1, 1, 1 },
+}
+
 local CLASS_TEXTURE = "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes"
 local BACKDROP = {
     bgFile = "Interface\\Buttons\\WHITE8X8",

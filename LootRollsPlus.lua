@@ -601,20 +601,14 @@ title:SetPoint("TOPLEFT", 6, -5)
 title:SetText("|cff80c0ffLoot Rolls Plus|r")
 
 local function PaintButton(button)
-    local highlighted = button.active or button.hovered
-    if button.active then
-        button.bg:SetColorTexture(0.16, 0.29, 0.42, 0.95)
-    elseif button.hovered then
-        button.bg:SetColorTexture(0.18, 0.22, 0.27, 0.95)
-    else
-        button.bg:SetColorTexture(0.09, 0.12, 0.16, 0.95)
-    end
-    if highlighted then
-        button.text:SetTextColor(1, 1, 1)
+    local colors = display.ControlColors
+    button.bg:SetColorTexture(unpack(button.active and colors.active or button.hovered and colors.hover or colors.normal))
+    if button.active or button.hovered then
+        button.text:SetTextColor(unpack(colors.white))
     elseif button.destructive then
         button.text:SetTextColor(1, 0.57, 0.52)
     else
-        button.text:SetTextColor(1, 0.85, 0.52)
+        button.text:SetTextColor(unpack(colors.gold))
     end
 end
 
@@ -624,7 +618,7 @@ local function TextButton(label, parent, name, destructive)
     b.destructive = destructive
     local edge = b:CreateTexture(nil, "BACKGROUND")
     edge:SetAllPoints()
-    edge:SetColorTexture(0.27, 0.34, 0.41, 0.9)
+    edge:SetColorTexture(unpack(display.ControlColors.edge))
     b.bg = b:CreateTexture(nil, "BORDER")
     b.bg:SetPoint("TOPLEFT", 1, -1)
     b.bg:SetPoint("BOTTOMRIGHT", -1, 1)
@@ -2269,7 +2263,7 @@ function main:CreateDisplayControls(parent, anchor, point, x, y)
     local heading = ns.Appearance.Text(parent, nil, "OVERLAY", "GameFontNormalSmall")
     heading:SetPoint("TOPLEFT", anchor, point, x, y)
     ns.Appearance.Bind(function() heading:SetText(L.windowDisplay) end)
-    local controls = { modes = {} }
+    local controls = { heading = heading, modes = {} }
     local modes = {
         { "always", "always" },
         { "group", "inGroup" },
@@ -2319,11 +2313,11 @@ function main:CreateDisplayControls(parent, anchor, point, x, y)
 end
 
 function main:CreateAppearanceControls(parent, anchor, inline)
-    local picker = ns.Appearance.CreatePicker(parent)
+    local picker = ns.Appearance.CreatePicker(parent, inline)
     local language = ns.Appearance.CreateField(parent, "uiLocale", inline and 84 or 180)
     local font = ns.Appearance.CreateField(parent, "fontID", inline and 84 or 180)
     if inline then
-        font:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -6, -105)
+        font:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -6, -106)
         language:SetPoint("RIGHT", font, "LEFT", -5, 0)
         language.label:SetPoint("BOTTOMLEFT", language, "TOPLEFT", 0, 2)
         font.label:SetPoint("BOTTOMLEFT", font, "TOPLEFT", 0, 2)
@@ -2418,6 +2412,14 @@ do
         StaticPopup_Show("LOOTROLLSPLUS_CLEAR")
     end)
     main:CreateAppearanceControls(opts, nil, true)
+    local overview = { section, controls.heading, controls.minimap, liveCheck, positionHeading }
+    for _, button in pairs(controls.modes) do overview[#overview + 1] = button end
+    for _, choice in ipairs(positionChoices) do overview[#overview + 1] = choice.button end
+    local function ShowOverview(shown)
+        for _, widget in ipairs(overview) do widget:SetShown(shown) end
+    end
+    opts.appearancePicker:HookScript("OnShow", function() ShowOverview(false) end)
+    opts.appearancePicker:HookScript("OnHide", function() ShowOverview(true) end)
 
     opts:SetScript("OnShow", function(self)
         self:RegisterEvent("GLOBAL_MOUSE_DOWN")
