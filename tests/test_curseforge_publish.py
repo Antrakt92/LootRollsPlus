@@ -123,15 +123,20 @@ class CurseForgePublishTests(unittest.TestCase):
         self.assertEqual(validate(required), "1.60.1")
         shared = {path: data for path, data in required.items()
                   if path not in publish.GUILD_RECRUITER_BUNDLED_FONTS}
-        with self.assertRaisesRegex(ValueError, "must require Antrakt Fonts"):
+        with self.assertRaisesRegex(ValueError, "must declare Antrakt Fonts as optional"):
             publish.archive_game_version(recruiter_archive(shared), "GuildWelcomeForever",
                                          "forever", "1.4.6", HISTORY, 1840735, shared)
-        shared["GuildWelcomeForever.toc"] = b"## Dependencies: AntraktFonts\n" + toc
+        shared["GuildWelcomeForever.toc"] = b"## OptionalDeps: AntraktFonts\n" + toc
         self.assertEqual(publish.archive_game_version(recruiter_archive(shared), "GuildWelcomeForever",
                                                      "forever", "1.4.6", HISTORY, 1840735, shared), "1.60.1")
         with self.assertRaisesRegex(ValueError, "must use the shared font files"):
             publish.archive_game_version(recruiter_archive({**shared, binary: b"duplicate"}), "GuildWelcomeForever",
                                          "forever", "1.4.6", HISTORY, 1840735, shared)
+        hard_dependency = {**shared, "GuildWelcomeForever.toc":
+                           b"## Dependencies: AntraktFonts\n" + shared["GuildWelcomeForever.toc"]}
+        with self.assertRaisesRegex(ValueError, "must declare Antrakt Fonts as optional"):
+            publish.archive_game_version(recruiter_archive(hard_dependency), "GuildWelcomeForever",
+                                         "forever", "1.4.6", HISTORY, 1840735, hard_dependency)
         with self.assertRaisesRegex(ValueError, "missing runtime resource.*AntraktUISans"):
             validate({path: content for path, content in required.items() if path != binary})
         with self.assertRaisesRegex(ValueError, "resource differs from the tag.*AntraktUISans"):
