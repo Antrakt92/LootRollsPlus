@@ -145,6 +145,16 @@ def game_version_id(rows, version, flavor):
     return matches[0]
 
 
+def optional_font_relation(repository, enabled):
+    if enabled == "false":
+        return {}
+    if enabled == "true" and repository == "Antrakt92/AntraktGuildRecruiter":
+        return {"relations": {"projects": [
+            {"slug": "antrakt-fonts", "projectID": 1783613, "type": "optionalDependency"},
+        ]}}
+    raise ValueError("Unexpected Antrakt Fonts relation for this release")
+
+
 def form(metadata, name, data):
     boundary = uuid.uuid4().hex
     fields = [
@@ -276,6 +286,7 @@ def main():
     project, plan = make_plan(repository, tag, release, changelog, lambda asset: command(
         "gh", "api", "-H", "Accept: application/octet-stream", f"repos/{repository}/releases/assets/{int(asset['id'])}",
     ))
+    relations = optional_font_relation(repository, os.environ.get("OPTIONAL_ANTRAKT_FONTS", "false"))
     token = os.environ.get("CF_API_KEY", "").strip()
     if not token:
         raise ValueError("The marketplace-release environment needs the CF_API_KEY secret")
@@ -288,6 +299,7 @@ def main():
             "releaseType": "beta" if release["prerelease"] else "release",
             "changelog": changelog,
             "changelogType": "markdown",
+            **relations,
         }
         uploads.append((name, len(data), version, *form(metadata, name, data)))
     accepted = []
