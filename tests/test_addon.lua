@@ -122,6 +122,8 @@ function widget:SetValue(value)
     if self.scripts.OnValueChanged then self.scripts.OnValueChanged(self, self.number) end
 end
 function widget:SetChecked(value) self.checked = value end
+function widget:Enable() self.enabled = true end
+function widget:Disable() self.enabled = false end
 function widget:IsVisible()
     return self.shown and (not self.parent or self.parent:IsVisible())
 end
@@ -426,23 +428,20 @@ do
     SlashCmdList.LOOTROLLSPLUS("")
     assert(main:IsVisible() and legacy:IsVisible())
 
-    local groupState, originalPrint = IsInGroup, print
+    local groupState = IsInGroup
     IsInGroup = function() return false end
-    local recoveryHint
-    print = function(message) recoveryHint = message end
     tab:GetScript("OnClick")(tab)
-    local solo = LootRollsPlusHideSolo
-    solo:SetChecked(true)
-    solo:GetScript("OnClick")(solo)
-    assert(options:IsVisible() and LootRollsPlusDB.hideSolo)
-    contains(recoveryHint, "/lrplus show")
+    local group = options.displayControls.modes.group
+    group:GetScript("OnClick")(group)
+    assert(options:IsVisible() and LootRollsPlusDB.windowMode == "group")
     fire("GROUP_ROSTER_UPDATE")
     assert(options:IsVisible(), "a roster event must not close Options while editing Hide Solo")
     mouseDown("LeftButton", UIParent)
     assert(not main:IsVisible() and not options:IsShown())
     SlashCmdList.LOOTROLLSPLUS("history")
     fire("GROUP_ROSTER_UPDATE")
-    assert(LootRollsPlusHistory:IsVisible() and LootRollsPlusDB.hideSolo, "explicit History must stay open outside a group")
+    assert(LootRollsPlusHistory:IsVisible() and LootRollsPlusDB.windowMode == "group",
+        "explicit History must stay open outside a group")
     mouseDown("LeftButton", UIParent)
     assert(not main:IsVisible() and not LootRollsPlusHistory:IsShown(), "closing History must restore Hide Solo")
     assert(settingsCategory and settingsCategory.name == "Loot Rolls Plus")
@@ -459,35 +458,36 @@ do
     SettingsPanel:Show()
     page:Hide()
     page:Show()
-    local settingsSolo, restore
+    local restore
     for _, child in ipairs(page.children) do
-        if child.kind == "CheckButton" and child ~= LootRollsPlusShowMinimapButton then settingsSolo = child end
-        if child.kind == "Button" then restore = child end
+        if child.kind == "Button" and child:GetText() == "Show Roll Window" then restore = child end
     end
-    assert(settingsSolo:GetChecked(), "Blizzard Settings must reflect the hidden state")
-    settingsSolo:SetChecked(false)
-    settingsSolo:GetScript("OnClick")(settingsSolo)
-    assert(main:IsVisible() and not LootRollsPlusDB.hideSolo)
-    settingsSolo:SetChecked(true)
-    settingsSolo:GetScript("OnClick")(settingsSolo)
+    local settingsModes = page.displayControls.modes
+    assert(settingsModes.group:GetChecked(), "Blizzard Settings must reflect the selected mode")
+    settingsModes.always:GetScript("OnClick")()
+    assert(main:IsVisible() and LootRollsPlusDB.windowMode == "always")
+    assert(options.displayControls.modes.always:GetChecked(), "both panels must display the same mode")
+    settingsModes.group:GetScript("OnClick")()
     assert(not main:IsVisible())
     LootRollsPlusDB.hidden = true
     restore:GetScript("OnClick")(restore)
-    assert(main:IsVisible() and not SettingsPanel:IsShown() and not settingsSolo:GetChecked())
-    assert(not LootRollsPlusDB.hidden and not LootRollsPlusDB.hideSolo)
-    LootRollsPlusDB.hidden, LootRollsPlusDB.hideSolo = true, true
+    assert(main:IsVisible() and not SettingsPanel:IsShown() and settingsModes.always:GetChecked())
+    assert(not LootRollsPlusDB.hidden and LootRollsPlusDB.windowMode == "always")
+    LootRollsPlusDB.hidden, LootRollsPlusDB.windowMode = true, "group"
     SlashCmdList.LOOTROLLSPLUS("show")
-    assert(main:IsVisible() and not LootRollsPlusDB.hidden and not LootRollsPlusDB.hideSolo)
-    IsInGroup, print = groupState, originalPrint
+    assert(main:IsVisible() and not LootRollsPlusDB.hidden and LootRollsPlusDB.windowMode == "always")
+    IsInGroup = groupState
 end
 do
     local button = assert(LootRollsPlusMinimapButton)
-    local check = assert(LootRollsPlusShowMinimapButton)
+    local check = LootRollsPlusOptions.displayControls.minimap
     assert(button:GetParent() == Minimap and not button:IsShown() and not check:GetChecked())
     assert(table.concat(button.registeredClicks, ",") == "LeftButtonUp,RightButtonUp")
+    SlashCmdList.LOOTROLLSPLUS("config")
     check:SetChecked(true)
     check:GetScript("OnClick")(check)
     assert(LootRollsPlusDB.showMinimapButton == true and button:IsVisible())
+    assert(settingsCategory.panel.displayControls.minimap:GetChecked())
     SlashCmdList.LOOTROLLSPLUS("")
     assert(not LootRollsPlusFrame:IsShown() and button:IsVisible())
 
@@ -505,8 +505,8 @@ do
     assert(not LootRollsPlusOptions:IsShown() and not LootRollsPlusFrame:IsShown())
 
     loadAddon(true)
-    button, check = LootRollsPlusMinimapButton, LootRollsPlusShowMinimapButton
     local page = settingsCategory.panel
+    button, check = LootRollsPlusMinimapButton, page.displayControls.minimap
     page:Hide()
     page:Show()
     assert(button:IsVisible() and check:GetChecked())
@@ -515,7 +515,27 @@ do
     check:SetChecked(false)
     check:GetScript("OnClick")(check)
     assert(LootRollsPlusDB.showMinimapButton == false and not button:IsShown())
+    assert(not LootRollsPlusOptions.displayControls.minimap:GetChecked())
     assert(not GameTooltip:IsShown(), "hiding the button must dismiss its tooltip")
+    SlashCmdList.LOOTROLLSPLUS("show")
+    legacy = nextVisibleRow(LootRollsPlusFrame)
+end
+do
+    LootRollsPlusDB.windowMode, LootRollsPlusDB.hideSolo = nil, true
+    loadAddon(true)
+    assert(LootRollsPlusDB.windowMode == "group" and LootRollsPlusDB.hideSolo == nil)
+    local mode = settingsCategory.panel.displayControls.modes.active
+    mode:GetScript("OnClick")()
+    assert(not LootRollsPlusFrame:IsShown(), "active mode must hide the recent list in a group")
+    loadAddon(true)
+    assert(LootRollsPlusDB.windowMode == "active" and not LootRollsPlusFrame:IsShown())
+    SettingsPanel:Show()
+    LootRollsPlusOpenHistory:GetScript("OnClick")()
+    assert(LootRollsPlusHistory:IsVisible() and not SettingsPanel:IsShown())
+    LootRollsPlusOpenHistory:GetScript("OnClick")()
+    assert(LootRollsPlusHistory:IsVisible(), "Open History must not toggle an open history closed")
+    mouseDown("LeftButton", UIParent)
+    assert(not LootRollsPlusFrame:IsShown() and LootRollsPlusDB.windowMode == "active")
     SlashCmdList.LOOTROLLSPLUS("show")
     legacy = nextVisibleRow(LootRollsPlusFrame)
 end
@@ -1629,6 +1649,32 @@ SlashCmdList.LOOTROLLSPLUS("demo raid")
 print = printOriginal
 contains(previewMessage, "active loot rolls")
 assert(not LootRollsPlusLiveDemo1:IsVisible(), "a preview cannot cover a real popup with the option off")
+do
+    local controls = LootRollsPlusOptions.displayControls
+    controls.modes.active:GetScript("OnClick")()
+    tickLiveSource()
+    assert(controls.live:GetChecked() and not controls.live.enabled and LootRollsPlusDB.liveRolls == false)
+    SlashCmdList.LOOTROLLSPLUS("config")
+    assert(not LootRollsPlusFrame:IsShown() and LootRollsPlusLiveRoll1:IsVisible())
+    SlashCmdList.LOOTROLLSPLUS("history")
+    drops[lootKey].rollInfos[2].state = 0
+    fire("LOOT_HISTORY_UPDATE_DROP", 20, lootKey)
+    tickLiveSource()
+    assert(LootRollsPlusHistory:IsVisible() and LootRollsPlusLiveRoll1:IsVisible(),
+        "voting does not dismiss an ongoing roll or explicitly opened History")
+    local winner = drops[lootKey].rollInfos[1]
+    drops[lootKey].winner = winner
+    fire("LOOT_HISTORY_UPDATE_DROP", 20, lootKey)
+    tickLiveSource()
+    assert(LootRollsPlusHistory:IsVisible() and not LootRollsPlusLiveRoll1:IsVisible(),
+        "active-only mode hides completed sidecars while keeping History open")
+    controls.modes.always:GetScript("OnClick")()
+    assert(controls.live.enabled and not controls.live:GetChecked() and not latestNS.LiveSource.enabled,
+        "leaving active mode restores the previous sidecar preference")
+    drops[lootKey].rollInfos[2].state, drops[lootKey].winner = 4, nil
+    fire("LOOT_HISTORY_UPDATE_DROP", 20, lootKey)
+    SlashCmdList.LOOTROLLSPLUS("config")
+end
 LootRollsPlusShowLiveRolls:SetChecked(true)
 LootRollsPlusShowLiveRolls:GetScript("OnClick")(LootRollsPlusShowLiveRolls)
 tickLiveSource()
@@ -3107,7 +3153,7 @@ for _, scenario in ipairs({"cold", "cold-price", "cached-price", "warm", "warm-f
     entries[#entries + 1] = {link = pinned, t = when, done = true, rolls = {},
         winner = warmTooltip and "Self" or nil, winnerClass = warmTooltip and "PALADIN" or nil,
         winnerType = warmTooltip and "greed" or nil}
-    LootRollsPlusDB.hideSolo = false
+    LootRollsPlusDB.windowMode = "always"
     LootRollsPlusCharDB.days = {[date("%Y-%m-%d", when)] = entries}
     C_LootHistory.GetSortedDropsForEncounter = function() return {} end
     C_Item.GetItemInfoInstant = function() return nil end
@@ -3259,7 +3305,7 @@ do
 end
 do
     LootRollsPlusCharDB.days = {}
-    LootRollsPlusDB.hidden, LootRollsPlusDB.hideSolo = false, false
+    LootRollsPlusDB.hidden, LootRollsPlusDB.windowMode = false, "always"
     C_LootHistory.GetSortedDropsForEncounter = function() return {} end
     C_Item.GetItemInfoInstant = function() return 123, "Armor", "Cloth", "INVTYPE_CHEST", 84, 4, 1 end
     function GetNumGroupMembers() return 2 end
@@ -3506,7 +3552,7 @@ end
 do
     local function verifyQueueEviction()
         LootRollsPlusCharDB.days = {}
-        LootRollsPlusDB.hidden, LootRollsPlusDB.hideSolo = false, false
+        LootRollsPlusDB.hidden, LootRollsPlusDB.windowMode = false, "always"
         C_LootHistory.GetSortedDropsForEncounter = function() return {} end
         C_Item.GetItemInfoInstant = function() return 123, "Armor", "Cloth", "INVTYPE_CHEST", 84, 4, 1 end
         C_PaperDollInfo = {GetInventorySlotInfo = function(name) if name == "ChestSlot" then return 5 end end}

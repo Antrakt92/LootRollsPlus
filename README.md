@@ -45,16 +45,16 @@ For **WoW Forever 1.60.1**. Install from CurseForge or extract the addon ZIP fro
 
 To import saved per-character rolls, open the game once with Loot Rolls Inspector and Loot Rolls Plus both enabled. You can disable Loot Rolls Inspector after the import.
 
-To restore a hidden window, open **Settings → AddOns → Loot Rolls Plus** and click **Show Roll Window**.
+Choose **Always**, **In a group**, or **Active rolls only** under **Roll window display** in Options or **Settings → AddOns → Loot Rolls Plus**. In active-roll mode, only the choices beside ongoing rolls appear, and the addon still saves History.
 
-In the same settings, enable **Show minimap button** for quick access. Left-click the button for History or right-click for Options.
+Open History from the game's AddOns settings even when the roll window is hidden. You can also enable **Show minimap button** in either settings panel. Left-click the minimap button for History or right-click for Options.
 
 ## Commands
 
 | Command | Action |
 | --- | --- |
-| `/lrplus` | Toggle the roll window |
-| `/lrplus show` | Restore the roll window and turn off hiding outside a group |
+| `/lrplus` | Hide the roll window or return to its selected display mode |
+| `/lrplus show` | Restore the roll window in Always mode |
 | `/lrplus history` | Open history |
 | `/lrplus config` | Open options |
 | `/lrplus demo party` | Preview party rolls |

@@ -87,17 +87,17 @@ local DAYS_SET = {
 L.daysSet = DAYS_SET[GetLocale()] or DAYS_SET.enUS
 
 local OPT_STRINGS = {
-    ruRU = { options = "Настройки", hideSolo = "Скрывать окно вне группы",
+    ruRU = { options = "Настройки",
              soloHidden = "Окно скрыто вне группы. Настройки открываются командой /lrplus config." },
-    enUS = { options = "Options", hideSolo = "Hide window when not in a group",
+    enUS = { options = "Options",
              soloHidden = "The window is hidden because you are not in a group (see /lrplus config)." },
-    esES = { options = "Opciones", hideSolo = "Ocultar la ventana si no estás en grupo",
+    esES = { options = "Opciones",
              soloHidden = "La ventana está oculta porque no estás en grupo (ver /lrplus config)." },
-    deDE = { options = "Optionen", hideSolo = "Fenster ausblenden, wenn nicht in einer Gruppe",
+    deDE = { options = "Optionen",
              soloHidden = "Das Fenster ist ausgeblendet, da du in keiner Gruppe bist (siehe /lrplus config)." },
-    frFR = { options = "Options", hideSolo = "Masquer la fenêtre hors groupe",
+    frFR = { options = "Options",
              soloHidden = "La fenêtre est masquée car vous n'êtes pas en groupe (voir /lrplus config)." },
-    ptBR = { options = "Opções", hideSolo = "Ocultar a janela fora de grupo",
+    ptBR = { options = "Opções",
              soloHidden = "A janela está oculta porque você não está em grupo (veja /lrplus config)." },
 }
 OPT_STRINGS.esMX = OPT_STRINGS.esES
@@ -2083,15 +2083,19 @@ queueRefresh = function(key, withLive, presentationOnly)
 end
 
 -- Visibilidad ---------------------------------------------------------------
--- db.hidden = ocultada a mano (/lrplus); db.hideSolo = ocultar fuera de grupo
 local function SoloHidden()
-    if not db.hideSolo then return false end
+    if db.windowMode ~= "group" then return false end
     local grouped = IsInGroup()
     return not isSecret(grouped) and grouped == false
 end
 
 UpdateVisibility = function()
-    main:SetShown(main.options:IsShown() or hist:IsShown() or (not db.hidden and not SoloHidden()))
+    main:SetShown(main.options:IsShown() or hist:IsShown()
+        or (not db.hidden and db.windowMode ~= "active" and not SoloHidden()))
+end
+
+function main:ShowsLiveRolls()
+    return db.windowMode == "active" or db.liveRolls ~= false
 end
 
 local liveDemo
@@ -2121,6 +2125,13 @@ RenderLiveRolls = function()
     liveItemRequestStarved = nil
     local rolls = ns.LiveSource:GetRolls()
     if #rolls > 0 then liveDemo = nil end
+    if db.windowMode == "active" then
+        local pending = {}
+        for _, roll in ipairs(rolls) do
+            if not roll.winner and not roll.allPassed then pending[#pending + 1] = roll end
+        end
+        rolls = pending
+    end
     local warnings = {}
     local function warning(link, player)
         if not link or not player.class or (player.choice ~= "need" and player.choice ~= "offspec") then return end
@@ -2143,7 +2154,7 @@ RenderLiveRolls = function()
     if liveDemo then
         local demo = liveDemo
         ns.LiveView:Render(ns.BuildLiveRolls(ns.LiveRollDemo(demo.raid, demo.step), warning), demo.raid, true)
-    elseif db.liveRolls ~= false and #rolls > 0 then
+    elseif main:ShowsLiveRolls() and #rolls > 0 then
         local raid = IsInRaid()
         ns.LiveView:Render(ns.BuildLiveRolls(rolls, warning, LiveItemHasSlot), not isSecret(raid) and raid == true, false)
     else
@@ -2173,6 +2184,77 @@ local function ToggleOptions()
     end
 end
 
+main.displayControls = {}
+
+function main:RefreshDisplayControls()
+    if not db then return end
+    for _, controls in ipairs(self.displayControls) do
+        for mode, button in pairs(controls.modes) do button:SetChecked(mode == db.windowMode) end
+        controls.minimap:SetChecked(db.showMinimapButton == true)
+        if controls.live then
+            controls.live:SetChecked(self:ShowsLiveRolls())
+            if db.windowMode == "active" then controls.live:Disable() else controls.live:Enable() end
+        end
+    end
+end
+
+function main:SetWindowMode(mode)
+    if not db then return end
+    local previous, wasLive = db.windowMode, self:ShowsLiveRolls()
+    db.windowMode, db.hidden = mode, false
+    local live = self:ShowsLiveRolls()
+    if live ~= wasLive then
+        liveDemo = nil
+        ns.LiveSource:SetEnabled(live)
+    end
+    if worldReady and mode ~= previous then RenderLiveRolls() end
+    self:RefreshDisplayControls()
+    UpdateVisibility()
+end
+
+function main:CreateDisplayControls(parent, anchor, point, x, y)
+    local heading = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    heading:SetPoint("TOPLEFT", anchor, point, x, y)
+    heading:SetText(Label("Roll window display", "Показ окна роллов"))
+    local controls = { modes = {} }
+    local modes = {
+        { "always", Label("Always", "Всегда") },
+        { "group", Label("In a group", "В группе") },
+        { "active", Label("Active rolls only", "Только активные роллы") },
+    }
+    local offsets = { 0, 68, 148 }
+    for index, option in ipairs(modes) do
+        local mode, text = option[1], option[2]
+        local button = CreateFrame("CheckButton", parent:GetName() .. "Mode_" .. mode, parent, "UIRadioButtonTemplate")
+        button:SetSize(18, 18)
+        button:SetPoint("TOPLEFT", heading, "BOTTOMLEFT", offsets[index], -2)
+        local label = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        label:SetPoint("LEFT", button, "RIGHT", 3, 0)
+        label:SetText(text)
+        button:SetHitRectInsets(0, -label:GetStringWidth() - 3, 0, 0)
+        button:SetScript("OnClick", function() self:SetWindowMode(mode) end)
+        controls.modes[mode] = button
+    end
+
+    local minimap = CreateFrame("CheckButton", parent:GetName() .. "Minimap", parent, "UICheckButtonTemplate")
+    minimap:SetSize(20, 20)
+    minimap:SetPoint("TOPLEFT", controls.modes.always, "BOTTOMLEFT", -2, -2)
+    local label = minimap:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    label:SetPoint("LEFT", minimap, "RIGHT", 2, 0)
+    label:SetText(Label("Show minimap button", "Показывать кнопку на миникарте"))
+    minimap:SetHitRectInsets(0, -label:GetStringWidth() - 2, 0, 0)
+    minimap:SetScript("OnClick", function(button)
+        if not db then return end
+        db.showMinimapButton = not not button:GetChecked()
+        self:UpdateMinimapButton()
+        self:RefreshDisplayControls()
+    end)
+    controls.minimap = minimap
+    parent.displayControls = controls
+    tinsert(self.displayControls, controls)
+    return controls
+end
+
 do
     local opts = CreateFrame("Frame", "LootRollsPlusOptions", main)
     main.options = opts
@@ -2182,42 +2264,30 @@ do
     tinsert(UISpecialFrames, "LootRollsPlusOptions")
 
     local section = opts:CreateTexture(nil, "BACKGROUND")
-    section:SetPoint("TOPLEFT", 2, -52)
-    section:SetPoint("TOPRIGHT", -2, -52)
-    section:SetHeight(48)
+    section:SetPoint("TOPLEFT", 2, -72)
+    section:SetPoint("TOPRIGHT", -2, -72)
+    section:SetHeight(33)
     section:SetColorTexture(0.09, 0.13, 0.18, 0.85)
 
-    local soloCheck = CreateFrame("CheckButton", "LootRollsPlusHideSolo", opts, "UICheckButtonTemplate")
-    soloCheck:SetSize(24, 24)
-    soloCheck:SetPoint("TOPLEFT", 3, -1)
-    soloCheck.label = soloCheck:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    soloCheck.label:SetPoint("LEFT", soloCheck, "RIGHT", 2, 0)
-    soloCheck.label:SetText(L.hideSolo)
-    soloCheck:SetHitRectInsets(0, -soloCheck.label:GetStringWidth() - 2, 0, 0)
-    soloCheck:SetScript("OnClick", function(self)
-        db.hideSolo = self:GetChecked() and true or false
-        if SoloHidden() then
-            print(Label("Loot Rolls Plus: type /lrplus show to restore the window.",
-                "Loot Rolls Plus: команда /lrplus show вернёт окно."))
-        end
-    end)
-
+    local controls = main:CreateDisplayControls(opts, opts, "TOPLEFT", 7, -4)
     local liveCheck = CreateFrame("CheckButton", "LootRollsPlusShowLiveRolls", opts, "UICheckButtonTemplate")
-    liveCheck:SetSize(24, 24)
-    liveCheck:SetPoint("TOPLEFT", 3, -25)
+    controls.live = liveCheck
+    liveCheck:SetSize(20, 20)
+    liveCheck:SetPoint("TOPLEFT", controls.minimap, "BOTTOMLEFT", 0, 0)
     liveCheck.label = liveCheck:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     liveCheck.label:SetPoint("LEFT", liveCheck, "RIGHT", 2, 0)
     liveCheck.label:SetText(Label("Show choices next to loot rolls", "Показывать выбор рядом с розыгрышем"))
     liveCheck:SetHitRectInsets(0, -liveCheck.label:GetStringWidth() - 2, 0, 0)
     liveCheck:SetScript("OnClick", function(self)
+        if db.windowMode == "active" then return end
         db.liveRolls = self:GetChecked() and true or false
         liveDemo = nil
-        if worldReady then ns.LiveSource:SetEnabled(db.liveRolls) end
+        if worldReady then ns.LiveSource:SetEnabled(main:ShowsLiveRolls()) end
         RenderLiveRolls()
     end)
 
     local positionHeading = opts:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    positionHeading:SetPoint("TOPLEFT", 10, -58)
+    positionHeading:SetPoint("TOPLEFT", liveCheck, "BOTTOMLEFT", 4, -2)
     positionHeading:SetText(Label("Show comparison on roll click", "Сравнение по клику на бросок"))
     local positionChoices = {
         { value = "auto", label = Label("Auto", "Авто") },
@@ -2231,7 +2301,7 @@ do
     for i, choice in ipairs(positionChoices) do
         local button = CreateFrame("CheckButton", nil, opts, "UIRadioButtonTemplate")
         button:SetSize(18, 18)
-        button:SetPoint("TOPLEFT", 9 + (i - 1) * 86, -77)
+        button:SetPoint("TOPLEFT", positionHeading, "BOTTOMLEFT", (i - 1) * 86, -3)
         local label = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         label:SetPoint("LEFT", button, "RIGHT", 3, 0)
         label:SetText(choice.label)
@@ -2246,7 +2316,7 @@ do
     end
 
     local clearHistory = TextButton(Label("Clear History...", "Очистить историю..."), opts, "LootRollsPlusClearHistory", true)
-    clearHistory:SetPoint("TOPLEFT", 3, -108)
+    clearHistory:SetPoint("TOPLEFT", 5, -106)
     clearHistory:SetScript("OnClick", function()
         StaticPopup_Show("LOOTROLLSPLUS_CLEAR")
     end)
@@ -2258,8 +2328,7 @@ do
         HideMainList()
         grip:Show()
         KeepMainTopRight()
-        soloCheck:SetChecked(db.hideSolo)
-        liveCheck:SetChecked(db.liveRolls ~= false)
+        main:RefreshDisplayControls()
         UpdatePositionOptions()
     end)
 
@@ -2310,15 +2379,14 @@ function main:UpdateMinimapButton()
 end
 
 local function RestoreRollWindow()
-    db.hidden, db.hideSolo = false, false
     main.options:Hide()
     hist:Hide()
-    UpdateVisibility()
+    main:SetWindowMode("always")
 end
 
 if Settings and type(Settings.RegisterCanvasLayoutCategory) == "function"
     and type(Settings.RegisterAddOnCategory) == "function" then
-    local page = CreateFrame("Frame")
+    local page = CreateFrame("Frame", "LootRollsPlusSettings")
     local logo = page:CreateTexture(nil, "ARTWORK")
     logo:SetSize(36, 36)
     logo:SetPoint("TOPLEFT", 16, -16)
@@ -2327,48 +2395,33 @@ if Settings and type(Settings.RegisterCanvasLayoutCategory) == "function"
     heading:SetPoint("LEFT", logo, "RIGHT", 10, 0)
     heading:SetText("Loot Rolls Plus")
 
-    local hideSolo = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
-    hideSolo:SetSize(24, 24)
-    hideSolo:SetPoint("TOPLEFT", logo, "BOTTOMLEFT", 0, -14)
-    local label = hideSolo:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    label:SetPoint("LEFT", hideSolo, "RIGHT", 4, 0)
-    label:SetText(L.hideSolo)
-    hideSolo:SetHitRectInsets(0, -label:GetStringWidth() - 4, 0, 0)
-    hideSolo:SetScript("OnClick", function(self)
-        if not db then return end
-        db.hideSolo = not not self:GetChecked()
-        main.options:Hide()
-        UpdateVisibility()
-    end)
+    local controls = main:CreateDisplayControls(page, logo, "BOTTOMLEFT", 0, -14)
 
-    local minimapCheck = CreateFrame("CheckButton", "LootRollsPlusShowMinimapButton", page, "UICheckButtonTemplate")
-    minimapCheck:SetSize(24, 24)
-    minimapCheck:SetPoint("TOPLEFT", hideSolo, "BOTTOMLEFT", 0, -4)
-    local minimapLabel = minimapCheck:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    minimapLabel:SetPoint("LEFT", minimapCheck, "RIGHT", 4, 0)
-    minimapLabel:SetText(Label("Show minimap button", "Показывать кнопку на миникарте"))
-    minimapCheck:SetHitRectInsets(0, -minimapLabel:GetStringWidth() - 4, 0, 0)
-    minimapCheck:SetScript("OnClick", function(self)
+    local function CloseSettings()
+        if SettingsPanel and SettingsPanel:IsShown() and HideUIPanel then HideUIPanel(SettingsPanel) end
+    end
+
+    local historyButton = CreateFrame("Button", "LootRollsPlusOpenHistory", page, "UIPanelButtonTemplate")
+    historyButton:SetSize(180, 26)
+    historyButton:SetPoint("TOPLEFT", controls.minimap, "BOTTOMLEFT", 0, -14)
+    historyButton:SetText(Label("Open History", "Открыть историю"))
+    historyButton:SetScript("OnClick", function()
         if not db then return end
-        db.showMinimapButton = not not self:GetChecked()
-        main:UpdateMinimapButton()
+        CloseSettings()
+        if not hist:IsShown() then hist.Toggle() end
     end)
 
     local restore = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
     restore:SetSize(180, 26)
-    restore:SetPoint("TOPLEFT", minimapCheck, "BOTTOMLEFT", 0, -14)
+    restore:SetPoint("TOPLEFT", historyButton, "BOTTOMLEFT", 0, -6)
     restore:SetText(Label("Show Roll Window", "Показать окно роллов"))
     restore:SetScript("OnClick", function()
         if not db then return end
         RestoreRollWindow()
-        hideSolo:SetChecked(false)
-        if SettingsPanel and SettingsPanel:IsShown() and HideUIPanel then HideUIPanel(SettingsPanel) end
+        CloseSettings()
     end)
 
-    page:SetScript("OnShow", function()
-        hideSolo:SetChecked(db and not not db.hideSolo or false)
-        minimapCheck:SetChecked(db and db.showMinimapButton == true or false)
-    end)
+    page:SetScript("OnShow", function() main:RefreshDisplayControls() end)
     Settings.RegisterAddOnCategory(Settings.RegisterCanvasLayoutCategory(page, "Loot Rolls Plus"))
 end
 
@@ -2690,6 +2743,10 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, ...)
             if type(LootRollsPlusDB) ~= "table" then LootRollsPlusDB = {} end
             if type(LootRollsPlusCharDB) ~= "table" then LootRollsPlusCharDB = {} end
             db, charDB = LootRollsPlusDB, LootRollsPlusCharDB
+            if db.windowMode ~= "always" and db.windowMode ~= "group" and db.windowMode ~= "active" then
+                db.windowMode = db.hideSolo == true and "group" or "always"
+            end
+            db.hideSolo = nil
             local maxDays = db.maxDays
             if type(maxDays) ~= "number" or not (maxDays >= 1 and maxDays <= MAX_RETENTION_DAYS and maxDays % 1 == 0) then
                 db.maxDays = DEFAULT_MAX_DAYS
@@ -2717,7 +2774,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, ...)
         if event == "PLAYER_ENTERING_WORLD" then
             UpdateVisit(not worldReady and a2)
             if not worldReady then
-                ns.LiveSource:Start(RenderLiveRolls, db.liveRolls ~= false)
+                ns.LiveSource:Start(RenderLiveRolls, main:ShowsLiveRolls())
             end
             worldReady = true
             capture:Start()
@@ -2812,8 +2869,13 @@ SlashCmdList.LOOTROLLSPLUS = function(msg)
             hist:Hide()
         end
         UpdateVisibility()
-        if not db.hidden and SoloHidden() then
-            print("|cff80c0ffLoot Rolls Plus|r: " .. L.soloHidden)
+        if not db.hidden then
+            if db.windowMode == "active" then
+                print(Label("Loot Rolls Plus: /lrplus history opens History. /lrplus show restores the roll window.",
+                    "Loot Rolls Plus: /lrplus history открывает историю, /lrplus show возвращает окно роллов."))
+            elseif SoloHidden() then
+                print("|cff80c0ffLoot Rolls Plus|r: " .. L.soloHidden)
+            end
         end
     end
 end
