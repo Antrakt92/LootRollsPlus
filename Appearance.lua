@@ -369,7 +369,7 @@ end
 local colors = ns.RollDisplay.ControlColors
 local media = "Interface\\AddOns\\LootRollsPlus\\media\\"
 local fieldHeight, rowHeight, cellWidth, padding = 17, 19, 116, 4
-local inlineInset, inlineHeight = 5, 85
+local pickerGap, screenInset = 6, 8
 local pickerScrollWidth = 18
 
 local function fill(parent, layer, color)
@@ -473,7 +473,7 @@ function appearance.CreateField(parent, field, width)
     return button
 end
 
-function appearance.CreatePicker(parent, inline)
+function appearance.CreatePicker(parent, resizeGrip)
     local name = parent:GetName() .. "AppearancePicker"
     local display = ns.RollDisplay
     local panel = display.NewPanel(name, parent, nil, nil, 0.98)
@@ -491,7 +491,7 @@ function appearance.CreatePicker(parent, inline)
     local rows = {}
     panel.rows = rows
     local kind, list
-    local previewed, launcher
+    local previewed, launcher, drawnWidth, drawnRows
 
     local slider = CreateFrame("Slider", name .. "Slider", panel)
     panel.slider = slider
@@ -670,41 +670,76 @@ function appearance.CreatePicker(parent, inline)
     local function layout()
         local isFont = kind == "fontID"
         local screenW, screenH = UIParent:GetWidth(), UIParent:GetHeight()
-        local parentWidth = parent:GetWidth() or (inline and parent:GetParent():GetWidth() - 8) or screenW
-        local outerWidth = math.min(parentWidth, screenW) - 2 * inlineInset
-        if not inline then outerWidth = math.min(outerWidth, isFont and 290 or 234) end
-        outerWidth = math.max(1, outerWidth)
-        local usable = outerWidth - 2 * padding - pickerScrollWidth
-        local columns = isFont and usable >= 2 * cellWidth and 2 or 1
-        local rowCount = math.ceil(#list / columns)
-        local room = inline and inlineHeight or math.min(screenH - 20, 2 * padding + 10 * rowHeight)
-        local anchorPoint, anchor, relativePoint, x, y = "TOPLEFT", parent, "TOPLEFT", inlineInset, -inlineInset
-        if not inline then
+        local anchorPoint, anchor, relativePoint, x, y = "TOPLEFT", parent, "TOPLEFT", 5, -5
+        local outerWidth, room
+        if resizeGrip then
+            local window = parent:GetParent()
+            local scale = UIParent:GetEffectiveScale() / window:GetEffectiveScale()
+            screenW, screenH = screenW * scale, screenH * scale
+            local left, right, top, bottom = window:GetLeft(), window:GetRight(), window:GetTop(), window:GetBottom()
+            outerWidth = math.min(isFont and 380 or 234, screenW - 2 * screenInset)
+            room = math.min(screenH - 2 * screenInset, math.max(window:GetHeight(), 2 * padding + 9 * rowHeight),
+                2 * padding + 18 * rowHeight)
+            anchor, relativePoint, x, y = window, "TOPRIGHT", pickerGap, 0
+            if left and right and right + pickerGap + outerWidth > screenW - screenInset then
+                local leftRoom = left - pickerGap - screenInset
+                local rightRoom = screenW - screenInset - right - pickerGap
+                if leftRoom >= outerWidth then
+                    anchorPoint, relativePoint, x = "TOPRIGHT", "TOPLEFT", -pickerGap
+                elseif math.max(leftRoom, rightRoom) >= 175 then
+                    outerWidth = math.max(leftRoom, rightRoom)
+                    if leftRoom > rightRoom then
+                        anchorPoint, relativePoint, x = "TOPRIGHT", "TOPLEFT", -pickerGap
+                    end
+                elseif top and bottom then
+                    local above = screenH - screenInset - top - pickerGap
+                    local below = bottom - screenInset - pickerGap
+                    if above >= room or above >= below then
+                        anchorPoint, relativePoint, x, y = "BOTTOMRIGHT", "TOPRIGHT", 0, pickerGap
+                        room = math.min(room, math.max(above, rowHeight + 2 * padding))
+                    else
+                        anchorPoint, relativePoint, x, y = "TOPRIGHT", "BOTTOMRIGHT", 0, -pickerGap
+                        room = math.min(room, math.max(below, rowHeight + 2 * padding))
+                    end
+                end
+            end
+        else
+            local parentWidth = parent:GetWidth() or screenW
+            outerWidth = math.min(parentWidth - 10, screenW - 10, isFont and 290 or 234)
+            room = math.min(screenH - 20, 2 * padding + 10 * rowHeight)
             local left, top, bottom = parent:GetLeft(), parent:GetTop(), parent:GetBottom()
             local fieldLeft, fieldTop, fieldBottom = launcher:GetLeft(), launcher:GetTop(), launcher:GetBottom()
             if left and top and bottom and fieldLeft and fieldTop and fieldBottom then
-                x = math.max(inlineInset, math.min(fieldLeft - left, parentWidth - outerWidth - inlineInset))
+                x = math.max(5, math.min(fieldLeft - left, parentWidth - outerWidth - 5))
                 local above, below = top - fieldTop - 4, fieldBottom - bottom - 4
                 if below >= room or below >= above and below >= rowHeight + 2 * padding then
                     y, room = fieldBottom - top - 4, math.min(room, below)
                 elseif above >= rowHeight + 2 * padding then
                     anchorPoint, y, room = "BOTTOMLEFT", fieldTop - top + 4, math.min(room, above)
                 else
-                    room = math.min(room, top - bottom - 2 * inlineInset)
+                    room = math.min(room, top - bottom - 10)
                 end
             else
                 anchor, relativePoint, x, y = launcher, "BOTTOMLEFT", 0, -4
             end
         end
+        outerWidth = math.max(1, outerWidth)
+        local usable = outerWidth - 2 * padding - pickerScrollWidth
+        local columns = isFont and usable >= 2 * cellWidth and 2 or 1
+        local rowCount = math.ceil(#list / columns)
         local visible = math.min(rowCount, math.max(1, math.floor((room - 2 * padding) / rowHeight)))
         panel:ClearAllPoints()
         panel:SetPoint(anchorPoint, anchor, relativePoint, x, y)
         return outerWidth, columns, rowCount, visible
     end
 
-    local function draw()
+    local function draw(keepScroll)
         local isFont = kind == "fontID"
         local outerWidth, columns, rowCount, visible = layout()
+        local offset = scroll:GetVerticalScroll()
+        if keepScroll and outerWidth == drawnWidth and visible == drawnRows then return end
+        drawnWidth, drawnRows = outerWidth, visible
+        if previewed then preview(nil) end
         local hasScroll = rowCount > visible
         local width = outerWidth - 2 * padding - (hasScroll and pickerScrollWidth or 0)
         panel:SetSize(outerWidth, visible * rowHeight + 2 * padding)
@@ -728,6 +763,8 @@ function appearance.CreatePicker(parent, inline)
         for index, option in ipairs(list) do
             local row = rows[index] or makeRow()
             rows[index] = row
+            if row.leftPress then row.leftPress.cancelled = true end
+            if row.star.leftPress then row.star.leftPress.cancelled = true end
             row.option, row.isSelected = option, index == selectedIndex
             row.hovered, row.starHovered = nil, nil
             row:ClearAllPoints()
@@ -749,8 +786,8 @@ function appearance.CreatePicker(parent, inline)
             rows[index]:Hide()
             rows[index].option = nil
         end
-        return math.max(0, math.min((rowCount - visible) * rowHeight,
-            (math.floor((selectedIndex - 1) / columns) - math.floor(visible / 2)) * rowHeight))
+        local selectedOffset = (math.floor((selectedIndex - 1) / columns) - math.floor(visible / 2)) * rowHeight
+        return math.max(0, math.min((rowCount - visible) * rowHeight, keepScroll and offset or selectedOffset))
     end
 
     panel:SetScript("OnShow", function(self)
@@ -775,12 +812,19 @@ function appearance.CreatePicker(parent, inline)
         if event ~= "GLOBAL_MOUSE_DOWN" then self:Hide(); return end
         for _, focus in ipairs(GetMouseFoci()) do
             while focus do
-                if focus == self or focus == launcher then return end
+                if focus == self or focus == launcher or focus == resizeGrip then return end
                 focus = focus:GetParent()
             end
         end
         self:Hide()
     end)
+    function panel:Relayout()
+        if not self:IsShown() then return end
+        local position = draw(true)
+        if not position then return end
+        slider:SetValue(position)
+        updateScroll(position)
+    end
     function panel:Toggle(fieldButton, field)
         if not db then return end
         if activePicker and activePicker ~= self then activePicker:Hide() end

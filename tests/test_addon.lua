@@ -595,18 +595,42 @@ do
     options()
     local language = LootRollsPlusOptionsLanguage
     local picker = LootRollsPlusOptionsAppearancePicker
+    local window = LootRollsPlusFrame
+    local displayHeight = window:GetHeight()
+    window:SetHeight(175)
+    window.mockLeft, window.mockRight, window.mockTop, window.mockBottom = 100, 480, 560, 385
     click(language)
     assert(language:GetHeight() == LootRollsPlusClearHistory:GetHeight(), "appearance fields should match the other option buttons")
-    assert(picker.lastPoint[2] == LootRollsPlusOptions and picker.lastPoint[3] == "TOPLEFT"
-        and picker:GetWidth() < LootRollsPlusFrame:GetWidth() and picker:GetHeight() <= 85
-        and picker.slider:IsShown(), "the inline language menu must fit inside Options")
+    assert(picker.lastPoint[2] == window and picker.lastPoint[3] == "TOPRIGHT"
+        and picker:GetHeight() > 85 and picker.slider:IsShown(), "the language menu opens alongside Options")
+    assert(LootRollsPlusOptions.displayControls.heading:IsShown(), "the side picker leaves the settings visible")
+    mouseDown("LeftButton", LootRollsPlusResizeGrip)
+    assert(picker:IsShown(), "the resize handle preserves the open picker")
+    local shortHeight = picker:GetHeight()
+    window:SetHeight(320)
+    window:GetScript("OnSizeChanged")(window, window:GetWidth(), 320)
+    assert(picker:GetHeight() > shortHeight and picker.rows[#picker.rows]:IsShown() and not picker.slider:IsShown(),
+        "growing the window reveals more choices and drops the unnecessary scroll bar")
+    window.mockLeft, window.mockRight = 990, 1370
+    window:SetHeight(175)
+    window:GetScript("OnSizeChanged")(window, window:GetWidth(), 175)
+    assert(picker.lastPoint[1] == "TOPRIGHT" and picker.lastPoint[3] == "TOPLEFT"
+        and picker:GetHeight() == shortHeight and picker.slider:IsShown(),
+        "the picker flips left when there is no space on the right, and shrinks again")
+    local screenWidth = UIParent:GetWidth()
+    UIParent:SetWidth(550)
+    window.mockLeft, window.mockRight = 85, 465
+    window:GetScript("OnSizeChanged")(window, window:GetWidth(), 175)
+    assert(picker.lastPoint[1] == "BOTTOMRIGHT" and picker.lastPoint[3] == "TOPRIGHT",
+        "on a narrow screen the picker opens above the window")
+    UIParent:SetWidth(screenWidth)
+    window:SetHeight(displayHeight)
+    window.mockLeft, window.mockRight, window.mockTop, window.mockBottom = nil, nil, nil, nil
     LootRollsPlusOptionsAppearancePickerDown:GetScript("OnClick")()
     assert(picker.scroll:GetVerticalScroll() > 0, "the down arrow scrolls one row")
     picker:GetScript("OnMouseWheel")(picker, 1)
     assert(picker.scroll:GetVerticalScroll() == 0, "the mouse wheel scrolls back to the first row")
-    assert(not LootRollsPlusOptions.displayControls.heading:IsShown(),
-        "the list replaces the overview while the picker is open")
-    local offscreen = picker.rows[5]
+    local offscreen = picker.rows[#picker.rows]
     assert(not offscreen:IsShown(), "rows below the visible list must be hidden")
     offscreen:GetScript("OnClick")(offscreen, "LeftButton")
     assert(picker:IsShown() and LootRollsPlusDB.uiLocale == nil, "a hidden row must not save a language")

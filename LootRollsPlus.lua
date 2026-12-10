@@ -741,6 +741,8 @@ main:SetScript("OnSizeChanged", function(_, _, height)
         main.history:SetHeight(height)
         return
     end
+    local picker = main.options and main.options.appearancePicker
+    if picker then picker:Relayout() end
     if PlaceComparison then PlaceComparison(main) end
     if not sizing then return end
     local rows = FitRows(height)
@@ -2317,7 +2319,7 @@ function main:CreateDisplayControls(parent, anchor, point, x, y)
 end
 
 function main:CreateAppearanceControls(parent, anchor, inline)
-    local picker = ns.Appearance.CreatePicker(parent, inline)
+    local picker = ns.Appearance.CreatePicker(parent, inline and grip)
     local language = ns.Appearance.CreateField(parent, "uiLocale", inline and 84 or 180)
     local font = ns.Appearance.CreateField(parent, "fontID", inline and 84 or 180)
     if inline then
@@ -2416,15 +2418,6 @@ do
         StaticPopup_Show("LOOTROLLSPLUS_CLEAR")
     end)
     main:CreateAppearanceControls(opts, nil, true)
-    local overview = { section, controls.heading, controls.minimap, liveCheck, positionHeading }
-    for _, button in pairs(controls.modes) do overview[#overview + 1] = button end
-    for _, choice in ipairs(positionChoices) do overview[#overview + 1] = choice.button end
-    local function ShowOverview(shown)
-        for _, widget in ipairs(overview) do widget:SetShown(shown) end
-    end
-    opts.appearancePicker:HookScript("OnShow", function() ShowOverview(false) end)
-    opts.appearancePicker:HookScript("OnHide", function() ShowOverview(true) end)
-
     opts:SetScript("OnShow", function(self)
         self:RegisterEvent("GLOBAL_MOUSE_DOWN")
         optBtn.active = true
