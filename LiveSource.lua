@@ -84,6 +84,7 @@ local function updateObservationStart(observation, id, historyTime, duration, al
     if fullDuration and remaining and remaining > 0 and remaining <= fullDuration and fullDuration <= 180000 then
         observation.start = historyTime - (fullDuration - remaining) / 1000
         observation.provisionalStart = nil
+        return remaining
     elseif allowFallback and not observation.start then
         -- START can reach us after the popup has already begun counting down.
         observation.start, observation.provisionalStart = historyTime, true
@@ -395,6 +396,15 @@ local function carryPreviousPopup(id, previous, replacement, retire)
     return replacement
 end
 
+local function carryAnchorChoice(previous, replacement, now, remaining)
+    if previous.recheckStart ~= "anchor" or not previous.anchorChoice or not now or not remaining then return end
+    replacement.promptDeadline = now + remaining / 1000
+    replacement.selectionUntil = previous.selectionUntil
+    replacement.promptCancelConsumed = previous.promptCancelConsumed
+    replacement.lastPromptBounds = previous.lastPromptBounds
+    replacement.detached = previous.detached
+end
+
 local function retirePopup(retired, prior, now, cancelled)
     if not (prior and now and (cancelled or prior.finished)) then return end
     pruneRetirements(retired, now)
@@ -459,7 +469,8 @@ local function geometryChanged(observation, anchor)
     local changed = observation.left ~= left or observation.right ~= right
         or observation.top ~= top or observation.bottom ~= bottom or observation.scale ~= scale
     observation.left, observation.right, observation.top, observation.bottom, observation.scale = left, right, top, bottom, scale
-    if changed and left and right and left < right and bottom and top and bottom < top and scale and scale > 0 then
+    if (changed or not observation.lastPromptBounds)
+        and left and right and left < right and bottom and top and bottom < top and scale and scale > 0 then
         observation.lastPromptBounds = {left = left, right = right, bottom = bottom, top = top, scale = scale}
     end
     return changed
@@ -467,6 +478,7 @@ end
 
 local function keepAfterChoice(observation, now)
     return observation.promptDeadline and now < observation.promptDeadline
+        and (observation.recheckStart ~= "anchor" or observation.anchorChoice)
         and (observation.detached or observation.confirmedChoice
             or (observation.selectionUntil and now <= observation.selectionUntil))
 end
@@ -597,11 +609,12 @@ function Source:Refresh(scanHistory)
             if anchor and previousAnchor and anchor ~= previousAnchor and confirmedStart(observation) and not recheckDetached then
                 observation.recheckStart = "anchor"
                 observation.anchorCheckUntil = nil
+                observation.anchorChoice, observation.lastPromptBounds = nil, nil
             end
             local recheckAnchor = observation.recheckStart == "anchor"
             if observation.recheckStart and (not recheckAnchor or observation.anchorCheckUntil ~= false) then
                 local timing = {}
-                updateObservationStart(timing, id, historyTime, duration or observation.recheckDuration)
+                local remaining = updateObservationStart(timing, id, historyTime, duration or observation.recheckDuration)
                 if recheckAnchor and timing.start and not observation.anchorCheckUntil then
                     -- The first readable countdown can still belong to the old frame.
                     -- Bound extra checks from that sample without limiting masked reads.
@@ -614,6 +627,7 @@ function Source:Refresh(scanHistory)
                     timing.seenAt, timing.link, timing.identity = observation.seenAt, observation.link, observation.identity
                     timing.recheckLinkUntil = observation.recheckLinkUntil
                     timing.maskedRetirements = observation.maskedRetirements
+                    carryAnchorChoice(observation, timing, now, remaining)
                     observation = carryPreviousPopup(id, observation, timing, true)
                     self.observations[id] = observation
                 elseif not recheckAnchor and timing.start or recheckAnchor and confirmsAnchorStart(observation, timing.start, now) then
@@ -860,7 +874,7 @@ function Source:Refresh(scanHistory)
         local choices = self.history[observation.identity]
         local bound = item.detached and observation.historyKey and choices and choices[observation.historyKey]
         -- A proven terminal result can close its card even while overlap prevents showing the votes.
-        if item.detached and observation.recheckStart ~= "detached"
+        if item.detached and observation.recheckStart ~= "detached" and observation.recheckStart ~= "anchor"
             and (finished or observation.resumeFinished or bound and bound.finished and bound.start == observation.historyStart) then
             if resumeOverlaps[observation] then
                 -- Keep only the proof until the active-ID check can succeed.
@@ -1013,12 +1027,12 @@ function Source:OnEvent(event, first, second, replay)
             local observation = self.observations[id] or {}
             local start = confirmedStart(observation)
             local retained = observation.detached or (replay and replay.retained == observation)
-            local timing
+            local timing, remaining
             if retained or start then
                 timing = {}
-                updateObservationStart(timing, id, historyTime, second)
+                remaining = updateObservationStart(timing, id, historyTime, second)
             end
-            if retained then
+            if retained and observation.recheckStart ~= "anchor" then
                 -- A repeated START can refer to the same roll after its buttons disappear.
                 -- The remaining countdown reports milliseconds, so allow that rounding only.
                 if start and now and keepAfterChoice(observation, now)
@@ -1052,6 +1066,7 @@ function Source:OnEvent(event, first, second, replay)
                 -- A clean countdown can prove ID reuse before a cancel reaches us.
                 if timing.start and isReplacementStart(observation, timing.start) then
                     preserveUnresolvedOverlap(self.observations, observation)
+                    carryAnchorChoice(observation, timing, now, remaining)
                     observation = carryPreviousPopup(id, observation, timing, true)
                 elseif observation.recheckStart == "anchor" then
                     if confirmsAnchorStart(observation, timing.start, now) then
@@ -1203,6 +1218,7 @@ function Source:Start(onChange, initiallyEnabled)
             end
             if observation and observation.promptDeadline and now < observation.promptDeadline then
                 observation.selectionUntil = now + CHOICE_CONFIRM_WINDOW
+                if observation.recheckStart == "anchor" then observation.anchorChoice = true end
                 self:Wake(true)
             end
         end

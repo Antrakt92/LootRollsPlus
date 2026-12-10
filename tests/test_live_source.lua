@@ -2075,4 +2075,69 @@ for _, scenario in ipairs({"stale equal", "stale backward", "expired backward"})
     assert(#current.rolls == 1 and current.rolls[1].name == "Paladin" and not current.ambiguous)
 end
 
+
+for _, scenario in ipairs({"refresh", "START", "second anchor"}) do
+    reset()
+    local id = 65930
+    local start = clock
+    popup(id, 1, link)
+    local prior = drop(65931, start, link, {need})
+    drops[77] = {prior}
+    local observed = newSource()
+    local old = expect(observed, id)
+    assert(#old.rolls == 1)
+    advance(0.35)
+    emit("START_LOOT_ROLL", id, 60000)
+    local nextStart = clock
+    local replacement = popup(id, 1, link, nextStart)
+    function replacement:GetLeft() return 300 end
+    function replacement:GetRight() return 510 end
+    function replacement:GetTop() return 450 end
+    function replacement:GetBottom() return 400 end
+    function replacement:GetEffectiveScale() return 1 end
+    local readCountdown = GetLootRollTimeLeft
+    GetLootRollTimeLeft = function() return (start + 60 - clock) * 1000 end
+    advance()
+    local current = expect(observed, id)
+    assert(current.anchor == replacement and #current.rolls == 0)
+
+    choiceHooks.RollOnLoot(id, 1)
+    if scenario == "second anchor" then
+        local later = popup(id, 1, link, nextStart)
+        function later:GetLeft() return 540 end
+        function later:GetRight() return 750 end
+        later.GetTop, later.GetBottom, later.GetEffectiveScale = replacement.GetTop, replacement.GetBottom, replacement.GetEffectiveScale
+        advance()
+        assert(expect(observed, id).anchor == later)
+        GroupLootContainer.rollFrames[1] = nil
+        advance()
+        GetLootRollTimeLeft = readCountdown
+        assert(not lookup(observed, id), "a click on the previous pending anchor cannot retain an unselected new anchor")
+    else
+        GroupLootContainer.rollFrames[1] = nil
+        prior.winner = need
+        emit("LOOT_HISTORY_UPDATE_DROP", 77, prior.lootListKey)
+        advance()
+        current = expect(observed, id)
+        assert(current.detached and #current.rolls == 0,
+            "an earlier terminal result cannot close a new prompt before its countdown is confirmed")
+
+        emit("START_LOOT_ROLL", id, 60000)
+        advance()
+        assert(expect(observed, id).detached and #expect(observed, id).rolls == 0,
+            "a repeated START must not clear anchor uncertainty using the same stale countdown")
+
+        GetLootRollTimeLeft = readCountdown
+        if scenario == "START" then emit("START_LOOT_ROLL", id, 60000) end
+        local own = drop(65932, nextStart, link, {offspec})
+        drops[77][2] = own
+        emit("LOOT_HISTORY_UPDATE_DROP", 77, own.lootListKey)
+        advance()
+        current = expect(observed, id)
+        assert(current.detached and current.detached.left == 300 and current.detached.right == 510
+            and current.generation ~= old.generation and #current.rolls == 1 and current.rolls[1].name == "Paladin",
+            "confirmed reuse must keep the selection and bounds belonging to the new prompt")
+    end
+end
+
 print("Live source timing, attribution, privacy, and lifecycle tests passed")
