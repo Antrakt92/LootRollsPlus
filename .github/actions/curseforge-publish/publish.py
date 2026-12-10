@@ -46,6 +46,8 @@ GUILD_RECRUITER_RESOURCES = (
     "Media/Icon.tga",
     "Media/font-star-filled.tga",
     "Media/font-star-outline.tga",
+)
+GUILD_RECRUITER_BUNDLED_FONTS = (
     "Media/fonts/AntraktUISans.ttf",
     "Media/fonts/NOTICE.txt",
     "Media/fonts/licenses/Apache-2.0.txt",
@@ -142,6 +144,13 @@ def archive_game_version(data, addon, flavor, version, changelog, project_id, re
                 raise ValueError(f"ZIP is missing runtime resource: {path}")
             if archive.read(member) != expected:
                 raise ValueError(f"ZIP runtime resource differs from the tag: {path}")
+        if addon == "GuildWelcomeForever" and resources and not any(
+            path in resources for path in GUILD_RECRUITER_BUNDLED_FONTS
+        ):
+            if not re.search(r"^## (?:RequiredDeps|Dependencies): AntraktFonts\s*$", toc, re.MULTILINE):
+                raise ValueError("Guild Recruiter must require Antrakt Fonts in its TOC")
+            if any(name.lower().endswith((".ttf", ".otf", ".woff", ".woff2")) for name in entries):
+                raise ValueError("Guild Recruiter must use the shared font files")
         if addon == "LootRollsPlus" and resources:
             expected_members = {f"{addon}/{path}" for path in (*resources, "CHANGELOG.md")}
             if any(not name.endswith("/") and name not in expected_members for name in entries):
@@ -183,7 +192,7 @@ def font_relation(repository, optional, required="false"):
     if optional == "false" and required == "false":
         return {}
     if optional == "false" and required == "true" and repository in {
-        "Antrakt92/LFGPartyFinder", "Antrakt92/LootRollsPlus",
+        "Antrakt92/LFGPartyFinder", "Antrakt92/LootRollsPlus", "Antrakt92/AntraktGuildRecruiter",
     }:
         relation_type = "requiredDependency"
     elif required == "false" and optional == "true" and repository in {
@@ -331,7 +340,10 @@ def main():
     if repository == "Antrakt92/LootRollsPlus":
         resources = tagged_runtime_resources(commit, "LootRollsPlus.toc", LOOT_ROLLS_RESOURCES)
     elif repository == "Antrakt92/AntraktGuildRecruiter" and relations:
-        resources = tagged_runtime_resources(commit, "GuildWelcomeForever.toc", GUILD_RECRUITER_RESOURCES)
+        additional = GUILD_RECRUITER_RESOURCES
+        if relations["relations"]["projects"][0]["type"] == "optionalDependency":
+            additional += GUILD_RECRUITER_BUNDLED_FONTS
+        resources = tagged_runtime_resources(commit, "GuildWelcomeForever.toc", additional)
     project, plan = make_plan(repository, tag, release, changelog, lambda asset: command(
         "gh", "api", "-H", "Accept: application/octet-stream", f"repos/{repository}/releases/assets/{int(asset['id'])}",
     ), resources)

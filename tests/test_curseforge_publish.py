@@ -68,13 +68,14 @@ class CurseForgePublishTests(unittest.TestCase):
     def test_font_relation_serializes_as_a_required_project(self):
         lfg = "Antrakt92/LFGPartyFinder"
         self.assertEqual(publish.font_relation(lfg, "false"), {})
-        for owner, optional, required in (("Antrakt92/AntraktGuildRecruiter", "false", "true"),
+        for owner, optional, required in (("Antrakt92/AntraktFonts", "false", "true"),
                                            (REPO, "true", "true"), (lfg, "false", "required")):
             with self.subTest(owner=owner, optional=optional, required=required):
                 with self.assertRaises(ValueError):
                     publish.font_relation(owner, optional, required)
         relation = publish.font_relation(REPO, "false", "true")
         self.assertEqual(publish.font_relation(lfg, "false", "true"), relation)
+        self.assertEqual(publish.font_relation("Antrakt92/AntraktGuildRecruiter", "false", "true"), relation)
         _, payload = publish.form(relation, "test.zip", b"ZIP")
         body = json.loads(payload.split(b"\r\n\r\n", 1)[1].split(b"\r\n--", 1)[0])
         self.assertEqual(body["relations"]["projects"], [
@@ -93,14 +94,15 @@ class CurseForgePublishTests(unittest.TestCase):
 
     def test_recruiter_runtime_resources_must_match_the_tag(self):
         toc = b"## Interface: 16001\n## Version: 1.4.6\n\nRecruiterFonts.lua\n"
+        bundled = publish.GUILD_RECRUITER_RESOURCES + publish.GUILD_RECRUITER_BUNDLED_FONTS
         source = {
             "GuildWelcomeForever.toc": toc,
             "RecruiterFonts.lua": b"return {}",
-            **{path: path.encode() for path in publish.GUILD_RECRUITER_RESOURCES},
+            **{path: path.encode() for path in bundled},
         }
         with patch.object(publish, "command", side_effect=lambda *args: source[args[-1].split(":", 1)[1]]):
             required = publish.tagged_runtime_resources(
-                "tag-commit", "GuildWelcomeForever.toc", publish.GUILD_RECRUITER_RESOURCES,
+                "tag-commit", "GuildWelcomeForever.toc", bundled,
             )
         self.assertEqual(required, source)
         binary = "Media/fonts/AntraktUISans.ttf"
@@ -119,6 +121,17 @@ class CurseForgePublishTests(unittest.TestCase):
                                                 "forever", "1.4.6", HISTORY, 1840735, required)
 
         self.assertEqual(validate(required), "1.60.1")
+        shared = {path: data for path, data in required.items()
+                  if path not in publish.GUILD_RECRUITER_BUNDLED_FONTS}
+        with self.assertRaisesRegex(ValueError, "must require Antrakt Fonts"):
+            publish.archive_game_version(recruiter_archive(shared), "GuildWelcomeForever",
+                                         "forever", "1.4.6", HISTORY, 1840735, shared)
+        shared["GuildWelcomeForever.toc"] = b"## Dependencies: AntraktFonts\n" + toc
+        self.assertEqual(publish.archive_game_version(recruiter_archive(shared), "GuildWelcomeForever",
+                                                     "forever", "1.4.6", HISTORY, 1840735, shared), "1.60.1")
+        with self.assertRaisesRegex(ValueError, "must use the shared font files"):
+            publish.archive_game_version(recruiter_archive({**shared, binary: b"duplicate"}), "GuildWelcomeForever",
+                                         "forever", "1.4.6", HISTORY, 1840735, shared)
         with self.assertRaisesRegex(ValueError, "missing runtime resource.*AntraktUISans"):
             validate({path: content for path, content in required.items() if path != binary})
         with self.assertRaisesRegex(ValueError, "resource differs from the tag.*AntraktUISans"):
