@@ -7,6 +7,9 @@ inputs:
   optional-antrakt-fonts:
     description: Include Antrakt Fonts as an optional CurseForge project dependency
     default: 'false'
+  required-antrakt-fonts:
+    description: Include Antrakt Fonts as a required CurseForge project dependency
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -15,5 +18,6 @@ runs:
       env:
         GH_TOKEN: ${{ github.token }}
         OPTIONAL_ANTRAKT_FONTS: ${{ inputs.optional-antrakt-fonts }}
+        REQUIRED_ANTRAKT_FONTS: ${{ inputs.required-antrakt-fonts }}
         CF_API_KEY: ${{ inputs.curseforge-token }}
       run: python3 "$GITHUB_ACTION_PATH/publish.py"

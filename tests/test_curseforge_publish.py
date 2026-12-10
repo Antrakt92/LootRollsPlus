@@ -47,18 +47,34 @@ def fixture(changelog=HISTORY, interface=16001, include_runtime=True, corrupt_ru
 class CurseForgePublishTests(unittest.TestCase):
     def test_font_relation_is_opt_in_and_serialized_as_an_optional_project(self):
         recruiter = "Antrakt92/AntraktGuildRecruiter"
-        self.assertEqual(publish.optional_font_relation(recruiter, "false"), {})
-        self.assertEqual(publish.optional_font_relation(REPO, "false"), {})
+        self.assertEqual(publish.font_relation(recruiter, "false"), {})
+        self.assertEqual(publish.font_relation(REPO, "false"), {})
         with self.assertRaises(ValueError):
-            publish.optional_font_relation("Antrakt92/AntraktFonts", "true")
+            publish.font_relation("Antrakt92/AntraktFonts", "true")
         with self.assertRaises(ValueError):
-            publish.optional_font_relation(recruiter, "required")
-        relation = publish.optional_font_relation(recruiter, "true")
-        self.assertEqual(publish.optional_font_relation(REPO, "true"), relation)
+            publish.font_relation(recruiter, "required")
+        relation = publish.font_relation(recruiter, "true")
+        self.assertEqual(publish.font_relation(REPO, "true"), relation)
         _, payload = publish.form(relation, "test.zip", b"ZIP")
         body = json.loads(payload.split(b"\r\n\r\n", 1)[1].split(b"\r\n--", 1)[0])
         self.assertEqual(body["relations"]["projects"], [
             {"slug": "antrakt-fonts", "projectID": 1783613, "type": "optionalDependency"},
+        ])
+        self.assertIs(type(body["relations"]["projects"][0]["projectID"]), int)
+
+    def test_lfg_font_relation_serializes_as_a_required_project(self):
+        repository = "Antrakt92/LFGPartyFinder"
+        self.assertEqual(publish.font_relation(repository, "false"), {})
+        for owner, optional, required in ((REPO, "false", "true"), (repository, "true", "true"),
+                                           (repository, "false", "required")):
+            with self.subTest(owner=owner, optional=optional, required=required):
+                with self.assertRaises(ValueError):
+                    publish.font_relation(owner, optional, required)
+        relation = publish.font_relation(repository, "false", "true")
+        _, payload = publish.form(relation, "test.zip", b"ZIP")
+        body = json.loads(payload.split(b"\r\n\r\n", 1)[1].split(b"\r\n--", 1)[0])
+        self.assertEqual(body["relations"]["projects"], [
+            {"slug": "antrakt-fonts", "projectID": 1783613, "type": "requiredDependency"},
         ])
         self.assertIs(type(body["relations"]["projects"][0]["projectID"]), int)
 
