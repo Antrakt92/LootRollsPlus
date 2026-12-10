@@ -53,6 +53,9 @@ GUILD_RECRUITER_RESOURCES = (
     "Media/fonts/licenses/Droid-README.txt",
     "Media/fonts/licenses/NotoSans-OFL.txt",
 )
+LOOT_ROLLS_RESOURCES = (
+    "LICENSE", "README.md", "media/addon-icon.png", "media/font-star-filled.tga", "media/font-star-outline.tga",
+)
 
 
 def command(*args):
@@ -96,10 +99,9 @@ def toc_runtime_files(toc):
             if line and not line.startswith("#")]
 
 
-def tagged_recruiter_resources(commit):
-    toc = "GuildWelcomeForever.toc"
+def tagged_runtime_resources(commit, toc, additional):
     toc_bytes = command("git", "show", f"{commit}:{toc}")
-    paths = dict.fromkeys((*toc_runtime_files(text(toc_bytes)), *GUILD_RECRUITER_RESOURCES))
+    paths = dict.fromkeys((*toc_runtime_files(text(toc_bytes)), *additional))
     return {toc: toc_bytes, **{path: command("git", "show", f"{commit}:{path}") for path in paths}}
 
 
@@ -140,6 +142,10 @@ def archive_game_version(data, addon, flavor, version, changelog, project_id, re
                 raise ValueError(f"ZIP is missing runtime resource: {path}")
             if archive.read(member) != expected:
                 raise ValueError(f"ZIP runtime resource differs from the tag: {path}")
+        if addon == "LootRollsPlus" and resources:
+            expected_members = {f"{addon}/{path}" for path in (*resources, "CHANGELOG.md")}
+            if any(not name.endswith("/") and name not in expected_members for name in entries):
+                raise ValueError("ZIP contains files outside the Loot Rolls Plus install manifest")
     references = toc_runtime_files(toc)
     if not references:
         raise ValueError("ZIP TOC contains no runtime files")
@@ -320,8 +326,10 @@ def main():
     relations = font_relation(repository, os.environ.get("OPTIONAL_ANTRAKT_FONTS", "false"),
                               os.environ.get("REQUIRED_ANTRAKT_FONTS", "false"))
     resources = {}
-    if repository == "Antrakt92/AntraktGuildRecruiter" and relations:
-        resources = tagged_recruiter_resources(commit)
+    if repository == "Antrakt92/LootRollsPlus":
+        resources = tagged_runtime_resources(commit, "LootRollsPlus.toc", LOOT_ROLLS_RESOURCES)
+    elif repository == "Antrakt92/AntraktGuildRecruiter" and relations:
+        resources = tagged_runtime_resources(commit, "GuildWelcomeForever.toc", GUILD_RECRUITER_RESOURCES)
     project, plan = make_plan(repository, tag, release, changelog, lambda asset: command(
         "gh", "api", "-H", "Accept: application/octet-stream", f"repos/{repository}/releases/assets/{int(asset['id'])}",
     ), resources)

@@ -20,7 +20,8 @@ RUNTIME_MEMBER = "LootRollsPlus/Modules/Rolls.lua"
 RUNTIME_CODE = b"local validRoll = true"
 
 
-def fixture(changelog=HISTORY, interface=16001, include_runtime=True, corrupt_runtime=False, extra_member=None):
+def fixture(changelog=HISTORY, interface=16001, include_runtime=True, corrupt_runtime=False,
+            extra_member=None, resources=None):
     dest = io.BytesIO()
     with ZipFile(dest, "w") as archive:
         archive.writestr("LootRollsPlus/CHANGELOG.md", changelog)
@@ -32,6 +33,8 @@ def fixture(changelog=HISTORY, interface=16001, include_runtime=True, corrupt_ru
             archive.writestr(RUNTIME_MEMBER, RUNTIME_CODE)
         if extra_member:
             archive.writestr(extra_member, b"local validRoll = false")
+        for path, content in (resources or {}).items():
+            archive.writestr(f"LootRollsPlus/{path}", content)
     data = dest.getvalue()
     if corrupt_runtime:
         data = data.replace(RUNTIME_CODE, RUNTIME_CODE.upper(), 1)
@@ -95,7 +98,9 @@ class CurseForgePublishTests(unittest.TestCase):
             **{path: path.encode() for path in publish.GUILD_RECRUITER_RESOURCES},
         }
         with patch.object(publish, "command", side_effect=lambda *args: source[args[-1].split(":", 1)[1]]):
-            required = publish.tagged_recruiter_resources("tag-commit")
+            required = publish.tagged_runtime_resources(
+                "tag-commit", "GuildWelcomeForever.toc", publish.GUILD_RECRUITER_RESOURCES,
+            )
         self.assertEqual(required, source)
         binary = "Media/fonts/AntraktUISans.ttf"
 
@@ -122,6 +127,29 @@ class CurseForgePublishTests(unittest.TestCase):
             validate({**required, "RecruiterFonts.lua": b"return nil"})
         with self.assertRaisesRegex(ValueError, "resource differs from the tag.*GuildWelcomeForever.toc"):
             validate({**required, "GuildWelcomeForever.toc": toc + b"# changed"})
+
+    def test_loot_rolls_zip_requires_exact_tagged_interface_and_art(self):
+        copies = {path: path.encode() for path in publish.LOOT_ROLLS_RESOURCES}
+        data, event = fixture(resources=copies)
+        with ZipFile(io.BytesIO(data)) as archive:
+            tagged = {member.removeprefix("LootRollsPlus/"): archive.read(member)
+                      for member in archive.namelist() if not member.endswith("CHANGELOG.md")}
+        with patch.object(publish, "command", side_effect=lambda *args: tagged[args[-1].split(":", 1)[1]]):
+            resources = publish.tagged_runtime_resources("tag-commit", "LootRollsPlus.toc", publish.LOOT_ROLLS_RESOURCES)
+        self.assertEqual(resources, tagged)
+        self.assertEqual(publish.make_plan(REPO, TAG, event, HISTORY, lambda _: data, resources)[0], 1806323)
+
+        star = "media/font-star-outline.tga"
+        for files, failure in (
+            ({path: content for path, content in copies.items() if path != star}, "missing runtime resource"),
+            ({**copies, star: b"old art"}, "resource differs from the tag"),
+        ):
+            stale, published = fixture(resources=files)
+            with self.assertRaisesRegex(ValueError, f"{failure}.*font-star-outline"):
+                publish.make_plan(REPO, TAG, published, HISTORY, lambda _: stale, resources)
+        noisy, published = fixture(resources=copies, extra_member="LootRollsPlus/tests/test_addon.lua")
+        with self.assertRaisesRegex(ValueError, "outside the Loot Rolls Plus install manifest"):
+            publish.make_plan(REPO, TAG, published, HISTORY, lambda _: noisy, resources)
 
     def test_declines_truncated_archive(self):
         data, event = fixture(HISTORY.split("## 1.4.5")[0])
