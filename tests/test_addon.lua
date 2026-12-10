@@ -47,6 +47,7 @@ function widget:GetEffectiveScale() return self.mockScale or 1 end
 function widget:GetName() return self.name end
 function widget:GetParent() return self.parent end
 function widget:SetPoint(...) self.lastPoint = {...} end
+function widget:RegisterForClicks(...) self.registeredClicks = {...} end
 function widget:GetPoint() return "TOPLEFT", UIParent, "TOPLEFT", 10, -10 end
 function widget:StartSizing(direction) self.sizingDirection = direction end
 function widget:SetResizeBounds(...) self.resizeBounds = {...} end
@@ -221,6 +222,7 @@ end
 
 UIParent = newWidget("Frame")
 UIParent:SetSize(1400, 900)
+Minimap = newWidget("Frame", UIParent)
 UISpecialFrames, StaticPopupDialogs, SlashCmdList = {}, {}, {}
 YES, NO = "Yes", "No"
 local popup
@@ -459,7 +461,7 @@ do
     page:Show()
     local settingsSolo, restore
     for _, child in ipairs(page.children) do
-        if child.kind == "CheckButton" then settingsSolo = child end
+        if child.kind == "CheckButton" and child ~= LootRollsPlusShowMinimapButton then settingsSolo = child end
         if child.kind == "Button" then restore = child end
     end
     assert(settingsSolo:GetChecked(), "Blizzard Settings must reflect the hidden state")
@@ -477,6 +479,45 @@ do
     SlashCmdList.LOOTROLLSPLUS("show")
     assert(main:IsVisible() and not LootRollsPlusDB.hidden and not LootRollsPlusDB.hideSolo)
     IsInGroup, print = groupState, originalPrint
+end
+do
+    local button = assert(LootRollsPlusMinimapButton)
+    local check = assert(LootRollsPlusShowMinimapButton)
+    assert(button:GetParent() == Minimap and not button:IsShown() and not check:GetChecked())
+    assert(table.concat(button.registeredClicks, ",") == "LeftButtonUp,RightButtonUp")
+    check:SetChecked(true)
+    check:GetScript("OnClick")(check)
+    assert(LootRollsPlusDB.showMinimapButton == true and button:IsVisible())
+    SlashCmdList.LOOTROLLSPLUS("")
+    assert(not LootRollsPlusFrame:IsShown() and button:IsVisible())
+
+    mouseDown("LeftButton", button)
+    button:GetScript("OnClick")(button, "LeftButton")
+    assert(LootRollsPlusHistory:IsVisible())
+    mouseDown("LeftButton", button)
+    assert(LootRollsPlusHistory:IsVisible(), "the launcher must not dismiss History before the click toggles it")
+    button:GetScript("OnClick")(button, "LeftButton")
+    assert(not LootRollsPlusHistory:IsShown() and not LootRollsPlusFrame:IsShown())
+    button:GetScript("OnClick")(button, "RightButton")
+    assert(LootRollsPlusOptions:IsVisible())
+    mouseDown("RightButton", button)
+    button:GetScript("OnClick")(button, "RightButton")
+    assert(not LootRollsPlusOptions:IsShown() and not LootRollsPlusFrame:IsShown())
+
+    loadAddon(true)
+    button, check = LootRollsPlusMinimapButton, LootRollsPlusShowMinimapButton
+    local page = settingsCategory.panel
+    page:Hide()
+    page:Show()
+    assert(button:IsVisible() and check:GetChecked())
+    button:GetScript("OnEnter")(button)
+    assert(GameTooltip:IsShown() and GameTooltip:IsOwned(button))
+    check:SetChecked(false)
+    check:GetScript("OnClick")(check)
+    assert(LootRollsPlusDB.showMinimapButton == false and not button:IsShown())
+    assert(not GameTooltip:IsShown(), "hiding the button must dismiss its tooltip")
+    SlashCmdList.LOOTROLLSPLUS("show")
+    legacy = nextVisibleRow(LootRollsPlusFrame)
 end
 assert(legacy.classUnknown:IsShown() and not legacy.classIcon:IsShown())
 SlashCmdList.LOOTROLLSPLUS("history")

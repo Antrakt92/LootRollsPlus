@@ -670,7 +670,7 @@ end
 local function DismissOutside(panel, keepOpen)
     for _, focus in ipairs(GetMouseFoci()) do
         while focus do
-            if focus == main or keepOpen and keepOpen(focus) then return end
+            if focus == main or focus == main.minimapButton or keepOpen and keepOpen(focus) then return end
             focus = focus:GetParent()
         end
     end
@@ -1167,7 +1167,7 @@ local function UpdateDayCount(key)
     end
 end
 
-histBtn:SetScript("OnClick", function()
+function hist.Toggle()
     main.options:Hide()
     if hist:IsShown() then
         hist:Hide()
@@ -1185,7 +1185,8 @@ histBtn:SetScript("OnClick", function()
         end
         hist.searchDateOffset, hist.searchDate = nil, nil
     end
-end)
+end
+histBtn:SetScript("OnClick", hist.Toggle)
 
 local details = CreateFrame("Frame", "LootRollsPlusDetails", UIParent)
 local detailAnchor
@@ -2277,6 +2278,37 @@ do
 end
 optBtn:SetScript("OnClick", ToggleOptions)
 
+if Minimap then
+    local button = CreateFrame("Button", "LootRollsPlusMinimapButton", Minimap)
+    main.minimapButton = button
+    button:SetSize(26, 26)
+    button:SetPoint("TOPLEFT", Minimap, "TOPLEFT", 5, -5)
+    button:SetNormalTexture("Interface\\AddOns\\LootRollsPlus\\media\\addon-icon.png")
+    button:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+    button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    button:SetScript("OnClick", function(_, mouseButton)
+        if mouseButton == "LeftButton" then hist.Toggle()
+        elseif mouseButton == "RightButton" then ToggleOptions() end
+    end)
+    button:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
+        GameTooltip:AddLine("Loot Rolls Plus")
+        GameTooltip:AddLine(Label("Left-click to open History", "ЛКМ — открыть историю"), 1, 1, 1)
+        GameTooltip:AddLine(Label("Right-click to open Options", "ПКМ — открыть настройки"), 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    local function HideMinimapTooltip(self)
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end
+    button:SetScript("OnLeave", HideMinimapTooltip)
+    button:SetScript("OnHide", HideMinimapTooltip)
+    button:Hide()
+end
+
+function main:UpdateMinimapButton()
+    if self.minimapButton then self.minimapButton:SetShown(db.showMinimapButton == true) end
+end
+
 local function RestoreRollWindow()
     db.hidden, db.hideSolo = false, false
     main.options:Hide()
@@ -2309,9 +2341,22 @@ if Settings and type(Settings.RegisterCanvasLayoutCategory) == "function"
         UpdateVisibility()
     end)
 
+    local minimapCheck = CreateFrame("CheckButton", "LootRollsPlusShowMinimapButton", page, "UICheckButtonTemplate")
+    minimapCheck:SetSize(24, 24)
+    minimapCheck:SetPoint("TOPLEFT", hideSolo, "BOTTOMLEFT", 0, -4)
+    local minimapLabel = minimapCheck:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    minimapLabel:SetPoint("LEFT", minimapCheck, "RIGHT", 4, 0)
+    minimapLabel:SetText(Label("Show minimap button", "Показывать кнопку на миникарте"))
+    minimapCheck:SetHitRectInsets(0, -minimapLabel:GetStringWidth() - 4, 0, 0)
+    minimapCheck:SetScript("OnClick", function(self)
+        if not db then return end
+        db.showMinimapButton = not not self:GetChecked()
+        main:UpdateMinimapButton()
+    end)
+
     local restore = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
     restore:SetSize(180, 26)
-    restore:SetPoint("TOPLEFT", hideSolo, "BOTTOMLEFT", 0, -14)
+    restore:SetPoint("TOPLEFT", minimapCheck, "BOTTOMLEFT", 0, -14)
     restore:SetText(Label("Show Roll Window", "Показать окно роллов"))
     restore:SetScript("OnClick", function()
         if not db then return end
@@ -2320,7 +2365,10 @@ if Settings and type(Settings.RegisterCanvasLayoutCategory) == "function"
         if SettingsPanel and SettingsPanel:IsShown() and HideUIPanel then HideUIPanel(SettingsPanel) end
     end)
 
-    page:SetScript("OnShow", function() hideSolo:SetChecked(db and not not db.hideSolo or false) end)
+    page:SetScript("OnShow", function()
+        hideSolo:SetChecked(db and not not db.hideSolo or false)
+        minimapCheck:SetChecked(db and db.showMinimapButton == true or false)
+    end)
     Settings.RegisterAddOnCategory(Settings.RegisterCanvasLayoutCategory(page, "Loot Rolls Plus"))
 end
 
@@ -2662,6 +2710,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, ...)
             MarkPendingHistoryStale()
             RestoreMainPosition()
             UpdateVisibility()
+            main:UpdateMinimapButton()
             refresh()
         end
     elseif db then
@@ -2737,7 +2786,7 @@ SlashCmdList.LOOTROLLSPLUS = function(msg)
     elseif msg == "import" then
         TryImport()
     elseif msg == "historial" or msg == "history" or msg == "h" then
-        histBtn:GetScript("OnClick")()
+        hist.Toggle()
     elseif msg == "config" or msg == "options" or msg == "opciones" then
         ToggleOptions()
     elseif msg == "show" then

@@ -47,6 +47,8 @@ To import saved per-character rolls, open the game once with Loot Rolls Inspecto
 
 To restore a hidden window, open **Settings → AddOns → Loot Rolls Plus** and click **Show Roll Window**.
 
+In the same settings, enable **Show minimap button** for quick access. Left-click the button for History or right-click for Options.
+
 ## Commands
 
 | Command | Action |
