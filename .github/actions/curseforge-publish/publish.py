@@ -147,8 +147,10 @@ def archive_game_version(data, addon, flavor, version, changelog, project_id, re
         if addon == "GuildWelcomeForever" and resources and not any(
             path in resources for path in GUILD_RECRUITER_BUNDLED_FONTS
         ):
-            if not re.search(r"^## (?:RequiredDeps|Dependencies): AntraktFonts\s*$", toc, re.MULTILINE):
-                raise ValueError("Guild Recruiter must require Antrakt Fonts in its TOC")
+            if not re.search(r"^## OptionalDeps: AntraktFonts\s*$", toc, re.MULTILINE) or re.search(
+                r"^## (?:RequiredDeps|Dependencies):[^\n]*\bAntraktFonts\b", toc, re.MULTILINE
+            ):
+                raise ValueError("Guild Recruiter must declare Antrakt Fonts as optional in its TOC")
             if any(name.lower().endswith((".ttf", ".otf", ".woff", ".woff2")) for name in entries):
                 raise ValueError("Guild Recruiter must use the shared font files")
         if addon == "LootRollsPlus" and resources:
