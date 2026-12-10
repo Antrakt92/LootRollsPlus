@@ -904,6 +904,24 @@ fire("DISPLAY_SIZE_CHANGED")
 assert(leftCard.lastPoint[1] == "BOTTOMRIGHT" and rightCard.lastPoint[1] == "BOTTOMLEFT"
     and leftCard.lastPoint[2] == frame and rightCard.lastPoint[2] == frame,
     "return to side-by-side when space is restored")
+do
+    local previousSetPoint = frame.SetPoint
+    frame.SetPoint = function(self, point, relative, relativePoint, x, y)
+        previousSetPoint(self, point, relative, relativePoint, x, y)
+        if point == "CENTER" and relative == UIParent then
+            local screenWidth = UIParent:GetWidth()
+            self.mockLeft = math.min(screenWidth - self:GetWidth(), screenWidth / 2 + x - self:GetWidth() / 2)
+        end
+    end
+    SlashCmdList.LOOTROLLSPLUS("pos")
+    frame.SetPoint = previousSetPoint
+    flushTimers()
+    assert(LootRollsPlusDetails:IsShown() and rightCard.lastPoint[4] - leftCard.lastPoint[4] == 8)
+    assert(frame.mockLeft + rightCard.lastPoint[4] + rightCard:GetWidth() <= UIParent:GetWidth(),
+        "resetting the window position must reflow its open comparison")
+    frame.mockLeft = 14
+    fire("DISPLAY_SIZE_CHANGED")
+end
 assert(#LootRollsPlusDetails.children == 2, "the comparison should only have two tooltip frames")
 assert(comparisonRow.entry.inspections.Self.links[1] == equipped, "opening the roll should inspect its winner")
 comparisonRow:GetScript("OnClick")(comparisonRow)
@@ -1325,7 +1343,16 @@ for _, child in ipairs(history.children) do
 end
 assert(not dateScroll.ScrollBar:IsShown() and not itemScroll.ScrollBar:IsShown())
 assert(historyRow:GetWidth() == shortWidth)
+historyRow:GetScript("OnClick")(historyRow)
+assert(LootRollsPlusDetails:IsShown() and LootRollsPlusDroppedTooltip:IsShown())
+selectDate(dateScroll, shortDate)
+assert(LootRollsPlusDetails:IsShown(), "clicking the same date must preserve its comparison")
+historyRow:GetScript("OnEnter")(historyRow)
+assert(GameTooltip:IsOwned(historyRow))
 selectDate(dateScroll, longDate)
+assert(history:IsShown() and not LootRollsPlusDetails:IsShown() and not LootRollsPlusDroppedTooltip:IsShown(),
+    "changing dates must close the comparison for the previous list")
+assert(not GameTooltip:IsOwned(historyRow), "the recycled row must release the previous date's tooltip")
 local longHeight = history:GetHeight()
 assert(longHeight == shortHeight)
 assert(not dateScroll.ScrollBar:IsShown() and itemScroll.ScrollBar:IsShown())

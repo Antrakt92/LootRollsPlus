@@ -1186,6 +1186,7 @@ do
 end
 
 local function SelectDay(key)
+    if key ~= selectedDay then HideAttachedDetails(hist) end
     selectedDay = key
     BuildDayList()
     BuildEntries()
@@ -2957,6 +2958,9 @@ SlashCmdList.LOOTROLLSPLUS = function(msg)
         db.pos = nil
         main:ClearAllPoints()
         main:SetPoint("CENTER", UIParent, "CENTER", 400, 0)
+        if details:IsShown() and (detailAnchor == main or detailAnchor == hist) then
+            QueueComparisonPlacement()
+        end
     else
         db.hidden = not db.hidden
         if db.hidden then
