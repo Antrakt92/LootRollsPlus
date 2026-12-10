@@ -148,7 +148,7 @@ def game_version_id(rows, version, flavor):
 def optional_font_relation(repository, enabled):
     if enabled == "false":
         return {}
-    if enabled == "true" and repository == "Antrakt92/AntraktGuildRecruiter":
+    if enabled == "true" and repository in {"Antrakt92/AntraktGuildRecruiter", "Antrakt92/LootRollsPlus"}:
         return {"relations": {"projects": [
             {"slug": "antrakt-fonts", "projectID": 1783613, "type": "optionalDependency"},
         ]}}

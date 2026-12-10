@@ -26,3 +26,4 @@ jobs:
       - uses: ./.github/actions/curseforge-publish
         with:
           curseforge-token: ${{ secrets.CF_API_KEY }}
+          optional-antrakt-fonts: 'true'

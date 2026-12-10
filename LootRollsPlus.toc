@@ -4,18 +4,30 @@
 ## Group: LootRollsPlus
 ## IconTexture: Interface\AddOns\LootRollsPlus\media\addon-icon.png
 ## Notes: See group loot choices, winning rolls and dungeon history in WoW Forever.
+## Notes-deDE: Beutewürfe, Gewinner und Dungeonverlauf in WoW Forever.
+## Notes-esES: Tiradas de botín, ganadores e historial de mazmorras en WoW Forever.
+## Notes-esMX: Tiradas de botín, ganadores e historial de mazmorras en WoW Forever.
+## Notes-frFR: Jets de butin, gagnants et historique des donjons dans WoW Forever.
+## Notes-itIT: Tiri per il bottino, vincitori e cronologia delle spedizioni in WoW Forever.
+## Notes-koKR: WoW Forever의 전리품 주사위, 획득자, 던전 기록을 확인하세요.
+## Notes-ptBR: Rolagens de saque, vencedores e histórico de masmorras no WoW Forever.
+## Notes-ruRU: Розыгрыши добычи, победители и история подземелий в WoW Forever.
+## Notes-zhCN: 查看 WoW Forever 的战利品掷骰、获胜者和地下城记录。
+## Notes-zhTW: 查看 WoW Forever 的戰利品擲骰、獲勝者和地城記錄。
 ## Author: Antrakt92, based on Loot Rolls Inspector by Carlos
 ## Version: 1.5.0
 ## X-Curse-Project-ID: 1806323
 ## SavedVariables: LootRollsPlusDB
 ## SavedVariablesPerCharacter: LootRollsPlusCharDB
-## OptionalDeps: LootRollsInspector, DungeonQuestAtlas, Auctionator, Mastercraft
+## OptionalDeps: LootRollsInspector, DungeonQuestAtlas, Auctionator, Mastercraft, AntraktFonts
 
 LootLink.lua
 History.lua
 Gear.lua
 Capture.lua
 Inspect.lua
+Locale.lua
+Appearance.lua
 RollDisplay.lua
 LiveRolls.lua
 LiveSource.lua

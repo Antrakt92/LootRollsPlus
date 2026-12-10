@@ -15,21 +15,23 @@ local showDetails
 local geometryWatch = CreateFrame("Frame", "LootRollsPlusLiveGeometry", UIParent)
 geometryWatch:Hide()
 
-local label, tint = display.Label, display.Tint
-local shortChoices = {
-    need = label("Need", "Нужда"), greed = label("Greed", "Алчн."), pass = label("Pass", "Отказ"),
-    offspec = label("Off", "Доп."), disenchant = label("DE", "Расп."), transmog = label("TM", "Обл."),
-    waiting = label("Wait", "Ждут"),
-}
+local tint = display.Tint
+local shortChoices = ns.Locale.Labels({
+    need = {"Need", "Нужда"}, greed = {"Greed", "Алчн."}, pass = {"Pass", "Отказ"},
+    offspec = {"Off", "Доп."}, disenchant = {"DE", "Расп."}, transmog = {"TM", "Обл."},
+    waiting = {"Wait", "Ждут"},
+})
 local countOrder = { "need", "greed", "pass", "offspec", "disenchant", "transmog", "waiting" }
-local noResponses = label("No responses yet", "Пока нет ответов")
-local waitingForData = label("Waiting for roll data", "Ожидание данных")
-local allPassed = label("Everyone passed", "Все отказались")
-local overlapping = label("Overlapping rolls", "Совпавшие розыгрыши")
-local winnerLabel = label("Winner", "Победитель")
-local playersLabel = label("Players", "Игроки")
-local demoLabel = label("Demo", "Демо")
-local noMatchingRolls = label("No matching rolls", "Нет подходящих роллов")
+local messages = ns.Locale.Labels({
+    noResponses = {"No responses yet", "Пока нет ответов"},
+    waitingForData = {"Waiting for roll data", "Ожидание данных"},
+    allPassed = {"Everyone passed", "Все отказались"},
+    overlapping = {"Overlapping rolls", "Совпавшие розыгрыши"},
+    winnerLabel = {"Winner", "Победитель"},
+    playersLabel = {"Players", "Игроки"},
+    demoLabel = {"Demo", "Демо"},
+    noMatchingRolls = {"No matching rolls", "Нет подходящих роллов"},
+})
 local noPlayers = {}
 
 local function buildCounts(entry, first, last, compact)
@@ -47,7 +49,7 @@ local function buildCounts(entry, first, last, compact)
 end
 
 local function font(parent, justification)
-    local text = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    local text = ns.Appearance.Text(parent, nil, "OVERLAY", "GameFontHighlightSmall")
     text:SetJustifyH(justification or "LEFT")
     text:SetWordWrap(false)
     text:SetMaxLines(1)
@@ -65,7 +67,7 @@ local function playerFields(row)
     row.classIcon = row:CreateTexture(nil, "ARTWORK")
     row.classIcon:SetSize(13, 13)
     row.classIcon:SetPoint("LEFT", 1, 0)
-    row.classUnknown = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    row.classUnknown = ns.Appearance.Text(row, nil, "OVERLAY", "GameFontDisableSmall")
     row.classUnknown:SetPoint("CENTER", row.classIcon, "CENTER")
     row.classUnknown:SetText("?")
     row.result = font(row, "RIGHT")
@@ -656,7 +658,7 @@ showDetails = function(card, reset)
         details.slider:SetValue(offset)
     end
     if #players == 0 then
-        details.empty:SetText(emptyRoster and (entry.hasHistory and noResponses or waitingForData) or noMatchingRolls)
+        details.empty:SetText(emptyRoster and (entry.hasHistory and messages.noResponses or messages.waitingForData) or messages.noMatchingRolls)
     end
     details.empty:SetShown(#players == 0)
     drawDetailsRows(details)
@@ -735,13 +737,13 @@ local function cardPresentation(entry, raid)
     local winner = not entry.ambiguous and entry.winner
     local status
     if entry.ambiguous then
-        status = overlapping
+        status = messages.overlapping
     elseif winner then
-        status = tint(winnerLabel, "ffffd100")
+        status = tint(messages.winnerLabel, "ffffd100")
     elseif entry.allPassed then
-        status = allPassed
+        status = messages.allPassed
     elseif #entry.players == 0 then
-        status = entry.hasHistory and noResponses or waitingForData
+        status = entry.hasHistory and messages.noResponses or messages.waitingForData
     end
 
     local party = not status and not raid and #entry.players <= PARTY_ROWS
@@ -771,7 +773,7 @@ local function drawCard(card, entry, presentation)
                 leader.result:SetText(dot .. tint(tostring(player.roll), display.Choices.need.color))
             end
         end
-        local disclosure = entry.more > 0 and "+" .. entry.more or (#entry.leaders == 2 and ">" or playersLabel)
+        local disclosure = entry.more > 0 and "+" .. entry.more or (#entry.leaders == 2 and ">" or messages.playersLabel)
         card.toggleText:SetText(tint(disclosure, "ffffd477"))
     end
     drawRows(card.rows, party and entry.players or noPlayers, 0, 0, card:GetWidth(), card, true)
@@ -789,7 +791,7 @@ local function demoAnchor(index, entry)
         anchor:SetPoint("CENTER", UIParent, "BOTTOM", 0, 155 + (index - 1) * 100)
         local tag = font(anchor, "RIGHT")
         tag:SetPoint("TOPRIGHT", -PADDING, -PADDING)
-        tag:SetText(tint(demoLabel, "ffadadad"))
+        tag:SetText(tint(messages.demoLabel, "ffadadad"))
         anchor.icon = anchor:CreateTexture(nil, "ARTWORK")
         anchor.icon:SetSize(27, 27)
         anchor.icon:SetPoint("LEFT", 9, 0)

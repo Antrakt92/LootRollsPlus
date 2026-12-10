@@ -3,6 +3,7 @@ local ns = {}
 local restricted = {}
 function issecretvalue(value) return value == restricted end
 function GetLocale() return "enUS" end
+assert(loadfile(root .. "/Locale.lua"))("LootRollsPlus", ns)
 assert(loadfile(root .. "/LiveRolls.lua"))("LootRollsPlus", ns)
 
 local raw = {

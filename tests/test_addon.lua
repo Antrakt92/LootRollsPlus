@@ -84,6 +84,7 @@ function widget:AddLine(value)
 end
 function widget:NumLines() return self.plainLines and #self.plainLines or 0 end
 function widget:GetLeftLine(index) return self.plainLines and self.plainLines[index] end
+function widget:GetRightLine(index) return self.rightLines and self.rightLines[index] end
 function widget:AddDoubleLine(label, value) self.doubleLines[#self.doubleLines + 1] = {label, value} end
 function widget:ProcessInfo(info)
     assert(info.getterName == "GetHyperlink")
@@ -161,6 +162,7 @@ function widget:CreateFontString()
     return text
 end
 function widget:GetFont() return self.font, self.fontSize, self.fontFlags end
+function widget:GetFontString() return self.fontString end
 function widget:SetFont(path, size, flags)
     self.font, self.fontSize, self.fontFlags = path, size, flags
 end
@@ -170,6 +172,8 @@ function CreateFrame(kind, name, parent, template)
     frame.name = name
     if template == "UIPanelScrollFrameTemplate" then
         frame.ScrollBar = newWidget("Slider", frame)
+    elseif template == "UIPanelButtonTemplate" then
+        frame.fontString = frame:CreateFontString()
     end
     frames[#frames + 1] = frame
     if name then _G[name] = frame end
@@ -275,6 +279,9 @@ GameTooltip = {
     SetHyperlink = function(_, link) tooltip[#tooltip + 1] = link end,
     AddLine = function(_, line) tooltip[#tooltip + 1] = line end,
     AddDoubleLine = function(_, left, right) tooltip[#tooltip + 1] = left .. " " .. right end,
+    NumLines = function() return #tooltip end,
+    GetLeftLine = function() end,
+    GetRightLine = function() end,
     Show = noop,
     HookScript = function(_, event, hook)
         assert(event == "OnHide")
@@ -282,7 +289,7 @@ GameTooltip = {
     end,
     Hide = function()
         tooltipOwner = nil
-        if tooltipOnHide then tooltipOnHide() end
+        if tooltipOnHide then tooltipOnHide(GameTooltip) end
     end,
 }
 local cloth = "|cnIQ2:|Hitem:123::::::::|h[Cloth Robe]|h|r"
@@ -529,6 +536,10 @@ do
         esMX = { "En grupo", "Tiradas activas" },
         frFR = { "En groupe", "Jets en cours" },
         ptBR = { "Em grupo", "Só rolagens ativas" },
+        itIT = { "In gruppo", "Solo tiri attivi" },
+        koKR = { "파티 또는 공격대", "진행 중에만" },
+        zhCN = { "组队时", "仅在掷骰时" },
+        zhTW = { "組隊時", "僅在擲骰時" },
     }
     for locale, expected in pairs(labels) do
         GetLocale = function() return locale end
@@ -544,6 +555,89 @@ do
         end
     end
     GetLocale = originalLocale
+    loadAddon(true)
+    legacy = nextVisibleRow(LootRollsPlusFrame)
+end
+do
+    local originalSetFont = widget.SetFont
+    local fontPath = "Interface\\AddOns\\AntraktFonts\\fonts\\Test-JP.ttf"
+    local function pickerRow(picker, key)
+        for _, row in ipairs(picker.children) do
+            if row:IsShown() and row.option and row.option.key == key then return row end
+        end
+    end
+    local function useFontProvider(path)
+        AntraktFonts = { GetCatalog = function()
+            return {formatMajor = 1, fonts = {{
+                id = "test-jp", name = "Test JP", file = "Test-JP.ttf", path = path, latin = true, japanese = true,
+            }}}
+        end }
+        fire("ADDON_LOADED", "AntraktFonts")
+    end
+    local function click(button) button:GetScript("OnClick")(button) end
+    local function options()
+        if not LootRollsPlusOptions:IsShown() then SlashCmdList.LOOTROLLSPLUS("config") end
+    end
+
+    useFontProvider(fontPath)
+    options()
+    local language = LootRollsPlusOptionsLanguage
+    local picker = LootRollsPlusOptionsAppearancePicker
+    click(language)
+    local german = assert(pickerRow(picker, "deDE"))
+    german:GetScript("OnEnter")(german)
+    assert(latestNS.Locale.Current() == "deDE" and GetLocale() == "enUS" and LootRollsPlusDB.uiLocale == nil)
+    assert(LootRollsPlusOptions.displayControls.modes.group.children[1]:GetText() == "In Gruppen")
+    mouseDown("LeftButton", UIParent)
+    assert(not picker:IsShown() and latestNS.Locale.Current() == "enUS", "outside click must cancel a language preview")
+
+    options()
+    click(language)
+    picker:GetScript("OnMouseWheel")(picker, -1)
+    local japanese = assert(pickerRow(picker, "jaJP"))
+    japanese:GetScript("OnEnter")(japanese)
+    assert(latestNS.RollDisplay.FormatDate(2026, 12, 10) == "10-12月-2026")
+    assert(language.text:GetFont() == fontPath and LootRollsPlusDB.uiLocale == nil)
+    click(japanese)
+    assert(language.text:GetText() == "言語" and LootRollsPlusDB.uiLocale == "jaJP")
+    assert(settingsCategory.panel.displayControls.modes.active.children[1]:GetText() == "ロール中のみ")
+    loadAddon(true)
+    assert(latestNS.Locale.Current() == "jaJP", "the chosen language must survive reload")
+
+    options()
+    local font = LootRollsPlusOptionsFont
+    picker = LootRollsPlusOptionsAppearancePicker
+    click(font)
+    local owned = assert(pickerRow(picker, "test-jp"))
+    click(owned)
+    assert(LootRollsPlusDB.fontID == "test-jp" and font.text:GetFont() == fontPath)
+    local tooltip = CreateFrame("GameTooltip", nil, UIParent, "GameTooltipTemplate")
+    local untouched, styled = tooltip:CreateFontString(), tooltip:CreateFontString()
+    tooltip.plainLines = { untouched, styled }
+    latestNS.Appearance.StyleTooltip(tooltip, 2)
+    assert(styled:GetFont() == fontPath and untouched:GetFont() == "Fonts\\FRIZQT__.TTF")
+    tooltip:Hide()
+    assert(styled:GetFont() == "Fonts\\FRIZQT__.TTF", "tooltip fonts must be restored before reuse")
+    useFontProvider("Interface\\AddOns\\Other\\Test-JP.ttf")
+    assert(latestNS.Locale.Current() == "enUS" and font.text:GetFont() == "Fonts\\FRIZQT__.TTF")
+    assert(LootRollsPlusDB.uiLocale == "jaJP" and LootRollsPlusDB.fontID == "test-jp", "fallback must preserve preferences")
+    widget.SetFont = function(self, path, size, flags)
+        if path ~= fontPath then return originalSetFont(self, path, size, flags) end
+    end
+    useFontProvider(fontPath)
+    assert(latestNS.Locale.Current() == "enUS", "a catalog record is insufficient when the client cannot load its font")
+    widget.SetFont = originalSetFont
+    useFontProvider(fontPath)
+    assert(latestNS.Locale.Current() == "jaJP" and font.text:GetFont() == fontPath)
+    click(font)
+    click(assert(pickerRow(picker, nil)))
+    assert(LootRollsPlusDB.fontID == nil and font.text:GetFont() == fontPath,
+        "automatic font must resolve a readable font for the chosen language")
+    click(LootRollsPlusOptionsLanguage)
+    picker:GetScript("OnMouseWheel")(picker, 1)
+    click(assert(pickerRow(picker, nil)))
+    assert(latestNS.Locale.Current() == "enUS" and font.text:GetFont() == "Fonts\\FRIZQT__.TTF")
+    AntraktFonts = nil
     loadAddon(true)
     legacy = nextVisibleRow(LootRollsPlusFrame)
 end

@@ -125,7 +125,7 @@ local demoItems = { jade, crossbow, crossbow }
 function ns.LiveRollDemo(raid, step)
     local rolls = {}
     local size = raid and 40 or 5
-    local selfName = GetLocale() == "ruRU" and "Вы" or "You"
+    local selfName = ns.Locale.Text("You", "Вы")
     local needLimit, greedLimit, passLimit = 2, 3, 4
     if raid then needLimit, greedLimit, passLimit = 9, 26, 34 end
     for i, item in ipairs(demoItems) do

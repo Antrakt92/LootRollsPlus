@@ -30,17 +30,10 @@ local ALERT_STATUS_GAP = 5
 local ALERT_COLORS = display.WarningColors
 local MAX_PENDING_ITEMS = 100
 local Label = display.Label
-local UNKNOWN = Label("Result unavailable", "Результат неизвестен")
-local OUTSIDE = Label("No dungeon recorded", "Подземелье не записано")
-local WAITING = Label("Waiting", "Ожидание")
-local AMBIGUOUS = Label("Overlapping rolls", "Совпавшие розыгрыши")
-local NEED_SUMMARY = Label("Need", "Нужда")
-local SHORT_CHOICES = {
-    greed = Label("Greed", "Алчность"),
-    pass = Label("Pass", "Отказ"),
-    disenchant = "DE",
-    transmog = "TM",
-}
+local SHORT_CHOICES = ns.Locale.Labels({
+    greed = {"Greed", "Алчность"}, pass = {"Pass", "Отказ"},
+    disenchant = {"DE", "Расп."}, transmog = {"TM", "Обл."},
+})
 local OTHER_CHOICES = { "greed", "pass", "disenchant", "transmog" }
 local MarkupText = display.Escape
 
@@ -51,69 +44,23 @@ end
 ---------------------------------------------------------------------------
 -- Localizacion (se adapta al idioma del cliente; por defecto ingles)
 ---------------------------------------------------------------------------
-local STRINGS = {
-    enUS = { history = "History", clear = "Clear", rolling = "Rolling...", allPassed = "Everyone passed",
-             noRolls = "No rolls recorded", winner = "winner",
-             confirmClear = "Clear all recorded rolls for this character? This cannot be undone." },
-    esES = { history = "Historial", clear = "Borrar", rolling = "Tirando...", allPassed = "Todos pasaron",
-             noRolls = "Sin tiradas registradas", winner = "ganador",
-             confirmClear = "¿Borrar todo el historial de Loot Rolls Plus?" },
-    deDE = { history = "Verlauf", clear = "Löschen", rolling = "Würfeln...", allPassed = "Alle haben gepasst",
-             noRolls = "Keine Würfe aufgezeichnet", winner = "Gewinner",
-             confirmClear = "Gesamten Loot-Rolls-Plus-Verlauf löschen?" },
-    frFR = { history = "Historique", clear = "Effacer", rolling = "Jets en cours...", allPassed = "Tout le monde a passé",
-             noRolls = "Aucun jet enregistré", winner = "gagnant",
-             confirmClear = "Effacer tout l'historique de Loot Rolls Plus ?" },
-    ptBR = { history = "Histórico", clear = "Limpar", rolling = "Rolando...", allPassed = "Todos passaram",
-             noRolls = "Nenhuma rolagem registrada", winner = "vencedor",
-             confirmClear = "Apagar todo o histórico do Loot Rolls Plus?" },
-}
-STRINGS.esMX = STRINGS.esES
-STRINGS.ruRU = { history = "История", clear = "Очистить", rolling = "Идёт розыгрыш",
-    allPassed = "Все отказались", noRolls = "Голосов пока нет", winner = "победитель",
-    confirmClear = "Удалить все записанные розыгрыши этого персонажа? Отменить удаление нельзя." }
-
-local L = STRINGS[GetLocale()] or STRINGS.enUS
-
-local DAYS_SET = {
-    ruRU = "История хранится до %d дней.",
-    enUS = "History keeps up to %d days.",
-    esES = "El historial guarda hasta %d días.",
-    esMX = "El historial guarda hasta %d días.",
-    deDE = "Der Verlauf speichert bis zu %d Tage.",
-    frFR = "L'historique conserve jusqu'à %d jours.",
-    ptBR = "O histórico guarda até %d dias.",
-}
-L.daysSet = DAYS_SET[GetLocale()] or DAYS_SET.enUS
-
-local OPT_STRINGS = {
-    ruRU = { options = "Настройки",
-             windowDisplay = "Показ окна роллов", always = "Всегда", inGroup = "В группе",
-             activeOnly = "Активные роллы", showMinimap = "Показывать кнопку на миникарте",
-             soloHidden = "Окно скрыто вне группы. Настройки открываются командой /lrplus config." },
-    enUS = { options = "Options",
-             windowDisplay = "Roll window display", always = "Always", inGroup = "In a group",
-             activeOnly = "Active rolls only", showMinimap = "Show minimap button",
-             soloHidden = "The window is hidden because you are not in a group (see /lrplus config)." },
-    esES = { options = "Opciones",
-             windowDisplay = "Ventana de tiradas", always = "Siempre", inGroup = "En grupo",
-             activeOnly = "Tiradas activas", showMinimap = "Mostrar botón del minimapa",
-             soloHidden = "La ventana está oculta porque no estás en grupo (ver /lrplus config)." },
-    deDE = { options = "Optionen",
-             windowDisplay = "Würfelfenster anzeigen", always = "Immer", inGroup = "In Gruppen",
-             activeOnly = "Nur laufende Würfe", showMinimap = "Minikartenschaltfläche anzeigen",
-             soloHidden = "Das Fenster ist ausgeblendet, da du in keiner Gruppe bist (siehe /lrplus config)." },
-    frFR = { options = "Options",
-             windowDisplay = "Affichage de la fenêtre", always = "Toujours", inGroup = "En groupe",
-             activeOnly = "Jets en cours", showMinimap = "Afficher le bouton de la minicarte",
-             soloHidden = "La fenêtre est masquée car vous n'êtes pas en groupe (voir /lrplus config)." },
-    ptBR = { options = "Opções",
-             windowDisplay = "Janela de rolagens", always = "Sempre", inGroup = "Em grupo",
-             activeOnly = "Só rolagens ativas", showMinimap = "Mostrar botão do minimapa",
-             soloHidden = "A janela está oculta porque você não está em grupo (veja /lrplus config)." },
-}
-OPT_STRINGS.esMX = OPT_STRINGS.esES
-for k, v in pairs(OPT_STRINGS[GetLocale()] or OPT_STRINGS.enUS) do L[k] = v end
+local L = ns.Locale.Labels({
+    history = {"History", "История"},
+    clear = {"Clear", "Очистить"},
+    rolling = {"Rolling...", "Идёт розыгрыш"},
+    allPassed = {"Everyone passed", "Все отказались"},
+    noRolls = {"No rolls recorded", "Голосов пока нет"},
+    winner = {"winner", "победитель"},
+    confirmClear = {"Clear all recorded rolls for this character? This cannot be undone.", "Удалить все записанные розыгрыши этого персонажа? Отменить удаление нельзя."},
+    options = {"Options", "Настройки"},
+    windowDisplay = {"Roll window display", "Показ окна роллов"},
+    always = {"Always", "Всегда"},
+    inGroup = {"In a group", "В группе"},
+    activeOnly = {"Active rolls only", "Активные роллы"},
+    showMinimap = {"Show minimap button", "Показывать кнопку на миникарте"},
+    soloHidden = {"The window is hidden because you are not in a group (see /lrplus config).", "Окно скрыто вне группы. Настройки открываются командой /lrplus config."},
+    daysSet = {"History keeps up to %d days.", "История хранится до %d дней."},
+})
 
 local TYPE_INFO = display.Choices
 local UNDECIDED_ORDER = 6
@@ -337,7 +284,7 @@ local function CheckGear(e, r, class, rollType)
 end
 
 local function RollText(rollType, value)
-    return display.ChoiceText(rollType, value) or UNKNOWN
+    return display.ChoiceText(rollType, value) or Label("Result unavailable", "Результат неизвестен")
 end
 
 local function ParticipantLines(e)
@@ -372,7 +319,7 @@ local function ParticipantLines(e)
         local value = r.value
         if winner and (e.winnerValue ~= nil or e.capture == "history") then value = e.winnerValue end
         local right = RollText(rollType, value)
-        if rollType == "undecided" and IsActive(e) then right = WAITING end
+        if rollType == "undecided" and IsActive(e) then right = Label("Waiting", "Ожидание") end
         local kind = CheckGear(e, r, classFile, rollType)
         lines[#lines + 1] = { player = left, choice = right, warning = kind }
     end
@@ -380,15 +327,16 @@ local function ParticipantLines(e)
 end
 
 local function EmptyResult(e)
-    if e.ambiguous then return AMBIGUOUS end
+    if e.ambiguous then return Label("Overlapping rolls", "Совпавшие розыгрыши") end
     if e.allpassed then return L.allPassed end
     if IsActive(e) then return L.noRolls end
-    return UNKNOWN
+    return Label("Result unavailable", "Результат неизвестен")
 end
 
 local function ShowTooltip(owner, e)
     GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
     GameTooltip:SetHyperlink(e.link)
+    local firstLine = GameTooltip:NumLines() + 1
     GameTooltip:AddLine(" ")
     local context = ContextText(e)
     if context then GameTooltip:AddLine(context, 0.8, 0.8, 0.8, true) end
@@ -397,6 +345,7 @@ local function ShowTooltip(owner, e)
     for _, line in ipairs(lines) do
         GameTooltip:AddDoubleLine(display.WarningDot(line.warning) .. line.player, line.choice, 1, 1, 1)
     end
+    ns.Appearance.StyleTooltip(GameTooltip, firstLine)
     GameTooltip:Show()
 end
 
@@ -412,12 +361,12 @@ local function MakeRow(parent, width, compact)
     b.icon:SetSize(ROW_H - 4, ROW_H - 4)
     b.icon:SetPoint("LEFT", 2, 0)
     b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    b.right = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    b.right = ns.Appearance.Text(b, nil, "OVERLAY", "GameFontNormalSmall")
     b.right:SetPoint("RIGHT", -2, 0)
     b.right:SetJustifyH("RIGHT")
     b.right:SetWidth(STATUS_WIDTH)
     b.right:SetWordWrap(false)
-    b.player = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    b.player = ns.Appearance.Text(b, nil, "OVERLAY", "GameFontNormalSmall")
     b.player:SetPoint("RIGHT", -2, 0)
     b.player:SetWidth(60)
     b.player:SetJustifyH("LEFT")
@@ -425,7 +374,7 @@ local function MakeRow(parent, width, compact)
     b.classIcon = b:CreateTexture(nil, "ARTWORK")
     b.classIcon:SetSize(14, 14)
     b.classIcon:SetPoint("RIGHT", b.player, "LEFT", -3, 0)
-    b.classUnknown = b:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    b.classUnknown = ns.Appearance.Text(b, nil, "OVERLAY", "GameFontDisableSmall")
     b.classUnknown:SetPoint("CENTER", b.classIcon, "CENTER")
     b.classUnknown:SetText("?")
     b.player:Hide()
@@ -439,7 +388,7 @@ local function MakeRow(parent, width, compact)
     mask:SetAllPoints(b.alert)
     b.alert:AddMaskTexture(mask)
     b.alert:Hide()
-    b.left = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    b.left = ns.Appearance.Text(b, nil, "OVERLAY", "GameFontNormalSmall")
     b.left:SetJustifyH("LEFT")
     b.left:SetWordWrap(false)
     b:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
@@ -476,7 +425,7 @@ local function MakeRow(parent, width, compact)
 end
 
 local function StatusText(e)
-    if e.ambiguous then return AMBIGUOUS end
+    if e.ambiguous then return Label("Overlapping rolls", "Совпавшие розыгрыши") end
     local counts, needCount = {}, 0
     local firstNeed, firstRank, warning, winnerWarning
     local winnerClass = e.winnerClass
@@ -505,10 +454,10 @@ local function StatusText(e)
         return RollText(e.winnerType, e.winnerValue), winnerWarning, e.winner, winnerClass
     end
     if e.allpassed then return "|cff909090" .. L.allPassed .. "|r" end
-    if not IsActive(e) then return UNKNOWN, warning end
+    if not IsActive(e) then return Label("Result unavailable", "Результат неизвестен"), warning end
     if firstNeed then
         local more = needCount > 1 and (" +" .. (needCount - 1)) or ""
-        return "|c" .. TYPE_INFO.need.color .. NEED_SUMMARY .. more .. "|r", warning, firstNeed.name, firstNeed.class
+        return "|c" .. TYPE_INFO.need.color .. Label("Need", "Нужда") .. more .. "|r", warning, firstNeed.name, firstNeed.class
     end
 
     local parts = {}
@@ -647,7 +596,7 @@ main:SetScript("OnDragStop", function(self)
     SaveMainPosition()
 end)
 
-local title = main:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+local title = ns.Appearance.Text(main, nil, "OVERLAY", "GameFontNormalSmall")
 title:SetPoint("TOPLEFT", 6, -5)
 title:SetText("|cff80c0ffLoot Rolls Plus|r")
 
@@ -679,10 +628,17 @@ local function TextButton(label, parent, name, destructive)
     b.bg = b:CreateTexture(nil, "BORDER")
     b.bg:SetPoint("TOPLEFT", 1, -1)
     b.bg:SetPoint("BOTTOMRIGHT", -1, 1)
-    b.text = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    b.text = ns.Appearance.Text(b, nil, "OVERLAY", "GameFontNormalSmall")
     b.text:SetPoint("CENTER")
-    b.text:SetText(label)
-    b:SetWidth(b.text:GetStringWidth() + 14)
+    if type(label) == "function" then
+        ns.Appearance.Bind(function()
+            b.text:SetText(label())
+            b:SetWidth(b.text:GetStringWidth() + 14)
+        end)
+    else
+        b.text:SetText(label)
+        b:SetWidth(b.text:GetStringWidth() + 14)
+    end
     b:SetScript("OnEnter", function(self)
         self.hovered = true
         PaintButton(self)
@@ -695,10 +651,10 @@ local function TextButton(label, parent, name, destructive)
     return b
 end
 
-local histBtn = TextButton(L.history)
+local histBtn = TextButton(function() return L.history end)
 histBtn:SetPoint("TOPRIGHT", -4, -3)
 
-local optBtn = TextButton(L.options)
+local optBtn = TextButton(function() return L.options end)
 optBtn:SetPoint("RIGHT", histBtn, "LEFT", -4, 0)
 
 local mainRows = {}
@@ -782,6 +738,7 @@ grip:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     GameTooltip:AddLine(Label("Drag to change height", "Перетащи, чтобы изменить высоту"))
     GameTooltip:AddLine(Label("Right-click for automatic height", "ПКМ возвращает автоматическую высоту"))
+    ns.Appearance.StyleTooltip(GameTooltip, 1)
     GameTooltip:Show()
 end)
 grip:SetScript("OnLeave", ReleaseTooltip)
@@ -808,8 +765,6 @@ hist:Hide()
 tinsert(UISpecialFrames, "LootRollsPlusHistory")
 
 StaticPopupDialogs["LOOTROLLSPLUS_CLEAR"] = {
-    text = L.confirmClear,
-    button1 = L.clear, button2 = CANCEL or "Cancel",
     OnAccept = function()
         wipe(days)
         wipe(dayKeys)
@@ -821,6 +776,10 @@ StaticPopupDialogs["LOOTROLLSPLUS_CLEAR"] = {
     end,
     timeout = 0, whileDead = true, hideOnEscape = true,
 }
+ns.Appearance.Bind(function()
+    local dialog = StaticPopupDialogs["LOOTROLLSPLUS_CLEAR"]
+    dialog.text, dialog.button1, dialog.button2 = L.confirmClear, L.clear, Label("Cancel", "Отмена")
+end)
 
 -- Izquierda: lista de dias. Derecha: loot del dia seleccionado.
 local DAY_W = 88
@@ -857,7 +816,7 @@ do
         end
     end
 end
-local historyEmpty = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+local historyEmpty = ns.Appearance.Text(content, nil, "OVERLAY", "GameFontHighlightSmall")
 historyEmpty:SetPoint("TOPLEFT", 3, -3)
 historyEmpty:SetText(L.noRolls)
 
@@ -929,6 +888,7 @@ historyGrip:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     GameTooltip:AddLine(Label("Drag to adjust History height", "Перетащи, чтобы изменить высоту истории"))
     GameTooltip:AddLine(Label("Right-click for automatic height", "ПКМ возвращает автоматическую высоту"))
+    ns.Appearance.StyleTooltip(GameTooltip, 1)
     GameTooltip:Show()
 end)
 historyGrip:SetScript("OnLeave", ReleaseTooltip)
@@ -1019,7 +979,7 @@ local function BuildEntries(presentationOnly)
             headerIndex = headerIndex + 1
             local header = visitHeaders[headerIndex]
             if not header then
-                header = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                header = ns.Appearance.Text(content, nil, "OVERLAY", "GameFontNormal")
                 header:SetJustifyH("LEFT")
                 header:SetWidth(content:GetWidth() - 4)
                 header:SetWordWrap(false)
@@ -1029,7 +989,7 @@ local function BuildEntries(presentationOnly)
             header:SetPoint("TOPLEFT", 3, -offset)
             local prefix = group.day and DayLabel(group.day) or nil
             local context = group.visit and (MarkupText(group.visit.name) .. " · " .. date("%H:%M", group.visit.startedAt))
-                or not group.imported and OUTSIDE or nil
+                or not group.imported and Label("No dungeon recorded", "Подземелье не записано") or nil
             header:SetText(prefix and context and (prefix .. " · " .. context) or prefix or context)
             header:Show()
             offset = offset + ROW_H + 4
@@ -1067,7 +1027,7 @@ local function BuildEntries(presentationOnly)
     content:SetHeight(math.max(offset, ROW_H))
 end
 
-hist.myWins = TextButton(Label("My wins", "Мои выигрыши"), hist, "LootRollsPlusMyWins")
+hist.myWins = TextButton(function() return Label("My wins", "Мои выигрыши") end, hist, "LootRollsPlusMyWins")
 hist.myWins:SetPoint("RIGHT", optBtn, "LEFT", -4, 0)
 hist.myWins:SetScript("OnClick", function(self)
     self.active = not self.active
@@ -1081,20 +1041,25 @@ hist.myWins:SetScript("OnClick", function(self)
 end)
 
 hist.searchPage = 1
-hist.searchPrev = TextButton(PREVIOUS or Label("Previous", "Назад"), hist, "LootRollsPlusHistorySearchPrevious")
+hist.searchPrev = TextButton(function() return Label("Previous", "Назад") end, hist, "LootRollsPlusHistorySearchPrevious")
 hist.searchPrev:SetPoint("BOTTOMLEFT", 8, 3)
-hist.searchNext = TextButton(NEXT or Label("Next", "Далее"), hist, "LootRollsPlusHistorySearchNext")
+hist.searchNext = TextButton(function() return Label("Next", "Далее") end, hist, "LootRollsPlusHistorySearchNext")
 hist.searchNext:SetPoint("BOTTOMRIGHT", -25, 3)
-hist.searchPageText = hist:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+hist.searchPageText = ns.Appearance.Text(hist, nil, "OVERLAY", "GameFontHighlightSmall")
 hist.searchPageText:SetPoint("BOTTOM", 0, 5)
 hist.searchPrev:Hide()
 hist.searchNext:Hide()
 hist.searchPageText:Hide()
 
 do
-    local button = TextButton(SEARCH or Label("Search", "Поиск"), hist, "LootRollsPlusHistorySearchButton")
+    local button = TextButton(function() return Label("Search", "Поиск") end, hist, "LootRollsPlusHistorySearchButton")
     button:SetPoint("RIGHT", hist.myWins, "LEFT", -4, 0)
     local box = CreateFrame("EditBox", "LootRollsPlusHistorySearchBox", hist, "SearchBoxTemplate")
+    ns.Appearance.Track(box)
+    if box.Instructions then
+        ns.Appearance.Track(box.Instructions)
+        ns.Appearance.Bind(function() box.Instructions:SetText(Label("Search", "Поиск")) end)
+    end
     hist.searchBox = box
     box:SetPoint("TOPLEFT", 12, -HISTORY_TOP)
     box:SetPoint("TOPRIGHT", -10, -HISTORY_TOP)
@@ -1204,7 +1169,7 @@ BuildDayList = function()
             b:SetSize(DAY_W, ROW_H)
             b:RegisterForClicks("LeftButtonUp")
             b:SetPoint("TOPLEFT", 0, -(idx - 1) * ROW_H)
-            b.text = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            b.text = ns.Appearance.Text(b, nil, "OVERLAY", "GameFontNormalSmall")
             b.text:SetPoint("LEFT", 4, 0)
             b.text:SetPoint("RIGHT", -4, 0)
             b.text:SetJustifyH("LEFT")
@@ -1379,7 +1344,10 @@ end
 
 local function ShowComparisonTooltip(tooltip, link, status, disenchant)
     if tooltip:IsShown() and tooltip.shownLink == link and tooltip.shownStatus == status
-        and tooltip.shownDisenchant == disenchant then return end
+        and tooltip.shownDisenchant == disenchant then
+        ns.Appearance.StyleTooltip(tooltip, 1)
+        return
+    end
     tooltip.shownLink, tooltip.shownStatus, tooltip.shownDisenchant = link, status, disenchant
     tooltip:SetOwner(details, "ANCHOR_NONE")
     tooltip:ClearLines()
@@ -1423,6 +1391,7 @@ local function ShowComparisonTooltip(tooltip, link, status, disenchant)
     else
         tooltip.requestedLink, tooltip.waitingForCapacity = nil, nil
     end
+    ns.Appearance.StyleTooltip(tooltip, 1)
     tooltip:Show()
 end
 
@@ -1460,19 +1429,19 @@ details:SetScript("OnHide", function(self)
     equippedTooltip.snapshot, equippedTooltip.slot, equippedTooltip.canSwitchSlot = nil, nil, nil
 end)
 
-local inspectionMessages = {
-    loading = Label("Inspecting…", "Осмотр…"),
-    itemPending = Label("Loading item…", "Загрузка предмета…"),
-    absent = Label("Player is unavailable in your group", "Игрок недоступен в текущей группе"),
-    unsupported = Label("No equipment slot for this drop", "Для предмета нет подходящего слота"),
-    unavailable = Label("Cannot inspect this player right now", "Игрок сейчас недоступен для осмотра"),
-    combat = Label("Try again after combat", "Повтори после боя"),
-    timeout = Label("No inspect response. Click to try again.", "Игра не ответила на осмотр. Нажми ещё раз."),
-    busy = Label("Inspection in progress. Try again shortly.", "Идёт осмотр. Повтори через несколько секунд."),
-    inspectOpen = Label("Close the WoW Inspect window first", "Сначала закрой стандартное окно осмотра"),
-    noData = Label("No item data for these slots", "Нет данных о предметах в этих слотах"),
-    ambiguous = Label("Several participants have this name", "У нескольких участников одинаковое имя"),
-}
+local inspectionMessages = ns.Locale.Labels({
+    loading = {"Inspecting…", "Осмотр…"},
+    itemPending = {"Loading item…", "Загрузка предмета…"},
+    absent = {"Player is unavailable in your group", "Игрок недоступен в текущей группе"},
+    unsupported = {"No equipment slot for this drop", "Для предмета нет подходящего слота"},
+    unavailable = {"Cannot inspect this player right now", "Игрок сейчас недоступен для осмотра"},
+    combat = {"Try again after combat", "Повтори после боя"},
+    timeout = {"No inspect response. Click to try again.", "Игра не ответила на осмотр. Нажми ещё раз."},
+    busy = {"Inspection in progress. Try again shortly.", "Идёт осмотр. Повтори через несколько секунд."},
+    inspectOpen = {"Close the WoW Inspect window first", "Сначала закрой стандартное окно осмотра"},
+    noData = {"No item data for these slots", "Нет данных о предметах в этих слотах"},
+    ambiguous = {"Several participants have this name", "У нескольких участников одинаковое имя"},
+})
 local function PlayerListPosition()
     local position = db and db.playerListPosition
     if position == "above" or position == "below" then return position end
@@ -2296,14 +2265,14 @@ function main:SetWindowMode(mode)
 end
 
 function main:CreateDisplayControls(parent, anchor, point, x, y)
-    local heading = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    local heading = ns.Appearance.Text(parent, nil, "OVERLAY", "GameFontNormalSmall")
     heading:SetPoint("TOPLEFT", anchor, point, x, y)
-    heading:SetText(L.windowDisplay)
+    ns.Appearance.Bind(function() heading:SetText(L.windowDisplay) end)
     local controls = { modes = {} }
     local modes = {
-        { "always", L.always },
-        { "group", L.inGroup },
-        { "active", L.activeOnly },
+        { "always", "always" },
+        { "group", "inGroup" },
+        { "active", "activeOnly" },
     }
     local previousLabel
     for _, option in ipairs(modes) do
@@ -2315,11 +2284,13 @@ function main:CreateDisplayControls(parent, anchor, point, x, y)
         else
             button:SetPoint("TOPLEFT", heading, "BOTTOMLEFT", 0, -2)
         end
-        local label = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        local label = ns.Appearance.Text(button, nil, "OVERLAY", "GameFontHighlightSmall")
         label:SetPoint("LEFT", button, "RIGHT", 3, 0)
         label:SetWordWrap(false)
-        label:SetText(text)
-        button:SetHitRectInsets(0, -label:GetStringWidth() - 3, 0, 0)
+        ns.Appearance.Bind(function()
+            label:SetText(L[text])
+            button:SetHitRectInsets(0, -label:GetStringWidth() - 3, 0, 0)
+        end)
         button:SetScript("OnClick", function() self:SetWindowMode(mode) end)
         controls.modes[mode] = button
         previousLabel = label
@@ -2328,10 +2299,12 @@ function main:CreateDisplayControls(parent, anchor, point, x, y)
     local minimap = CreateFrame("CheckButton", parent:GetName() .. "Minimap", parent, "UICheckButtonTemplate")
     minimap:SetSize(20, 20)
     minimap:SetPoint("TOPLEFT", controls.modes.always, "BOTTOMLEFT", -2, -2)
-    local label = minimap:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    local label = ns.Appearance.Text(minimap, nil, "OVERLAY", "GameFontHighlightSmall")
     label:SetPoint("LEFT", minimap, "RIGHT", 2, 0)
-    label:SetText(L.showMinimap)
-    minimap:SetHitRectInsets(0, -label:GetStringWidth() - 2, 0, 0)
+    ns.Appearance.Bind(function()
+        label:SetText(L.showMinimap)
+        minimap:SetHitRectInsets(0, -label:GetStringWidth() - 2, 0, 0)
+    end)
     minimap:SetScript("OnClick", function(button)
         if not db then return end
         db.showMinimapButton = not not button:GetChecked()
@@ -2342,6 +2315,36 @@ function main:CreateDisplayControls(parent, anchor, point, x, y)
     parent.displayControls = controls
     tinsert(self.displayControls, controls)
     return controls
+end
+
+function main:CreateAppearanceControls(parent, anchor, point, relativePoint, x, y)
+    local picker = ns.Appearance.CreatePicker(parent, TextButton)
+    local function languageText() return Label("Language", "Язык") end
+    local function fontText() return Label("Font", "Шрифт") end
+    local language = TextButton("", parent, parent:GetName() .. "Language")
+    local font = TextButton("", parent, parent:GetName() .. "Font")
+    for _, button in ipairs({ language, font }) do
+        button.text:ClearAllPoints()
+        button.text:SetPoint("LEFT", 3, 0)
+        button.text:SetPoint("RIGHT", -3, 0)
+        button.text:SetWordWrap(false)
+    end
+    language:SetWidth(67)
+    font:SetWidth(52)
+    if point == "TOPRIGHT" then
+        font:SetPoint(point, anchor, relativePoint, x, y)
+        language:SetPoint("RIGHT", font, "LEFT", -4, 0)
+    else
+        language:SetPoint(point, anchor, relativePoint, x, y)
+        font:SetPoint("LEFT", language, "RIGHT", 4, 0)
+    end
+    ns.Appearance.Bind(function()
+        language.text:SetText(languageText())
+        font.text:SetText(fontText())
+    end)
+    language:SetScript("OnClick", function(self) picker:Toggle(self, "uiLocale", languageText()) end)
+    font:SetScript("OnClick", function(self) picker:Toggle(self, "fontID", fontText()) end)
+    parent.appearancePicker = picker
 end
 
 do
@@ -2363,10 +2366,12 @@ do
     controls.live = liveCheck
     liveCheck:SetSize(20, 20)
     liveCheck:SetPoint("TOPLEFT", controls.minimap, "BOTTOMLEFT", 0, 0)
-    liveCheck.label = liveCheck:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    liveCheck.label = ns.Appearance.Text(liveCheck, nil, "OVERLAY", "GameFontHighlightSmall")
     liveCheck.label:SetPoint("LEFT", liveCheck, "RIGHT", 2, 0)
-    liveCheck.label:SetText(Label("Show choices next to loot rolls", "Показывать выбор рядом с розыгрышем"))
-    liveCheck:SetHitRectInsets(0, -liveCheck.label:GetStringWidth() - 2, 0, 0)
+    ns.Appearance.Bind(function()
+        liveCheck.label:SetText(Label("Show choices next to loot rolls", "Показывать выбор рядом с розыгрышем"))
+        liveCheck:SetHitRectInsets(0, -liveCheck.label:GetStringWidth() - 2, 0, 0)
+    end)
     liveCheck:SetScript("OnClick", function(self)
         if db.windowMode == "active" then return end
         db.liveRolls = self:GetChecked() and true or false
@@ -2375,13 +2380,15 @@ do
         RenderLiveRolls()
     end)
 
-    local positionHeading = opts:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    local positionHeading = ns.Appearance.Text(opts, nil, "OVERLAY", "GameFontNormalSmall")
     positionHeading:SetPoint("TOPLEFT", liveCheck, "BOTTOMLEFT", 4, -2)
-    positionHeading:SetText(Label("Show comparison on roll click", "Сравнение по клику на бросок"))
+    ns.Appearance.Bind(function()
+        positionHeading:SetText(Label("Show comparison on roll click", "Сравнение по клику на бросок"))
+    end)
     local positionChoices = {
-        { value = "auto", label = Label("Auto", "Авто") },
-        { value = "above", label = Label("Above", "Сверху") },
-        { value = "below", label = Label("Below", "Снизу") },
+        { value = "auto", en = "Auto", ru = "Авто" },
+        { value = "above", en = "Above", ru = "Сверху" },
+        { value = "below", en = "Below", ru = "Снизу" },
     }
     local function UpdatePositionOptions()
         local position = PlayerListPosition()
@@ -2391,10 +2398,12 @@ do
         local button = CreateFrame("CheckButton", nil, opts, "UIRadioButtonTemplate")
         button:SetSize(18, 18)
         button:SetPoint("TOPLEFT", positionHeading, "BOTTOMLEFT", (i - 1) * 86, -3)
-        local label = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        local label = ns.Appearance.Text(button, nil, "OVERLAY", "GameFontHighlightSmall")
         label:SetPoint("LEFT", button, "RIGHT", 3, 0)
-        label:SetText(choice.label)
-        button:SetHitRectInsets(0, -label:GetStringWidth() - 3, 0, 0)
+        ns.Appearance.Bind(function()
+            label:SetText(Label(choice.en, choice.ru))
+            button:SetHitRectInsets(0, -label:GetStringWidth() - 3, 0, 0)
+        end)
         button.position = choice.value
         button:SetScript("OnClick", function(self)
             db.playerListPosition = self.position
@@ -2404,11 +2413,13 @@ do
         choice.button = button
     end
 
-    local clearHistory = TextButton(Label("Clear History...", "Очистить историю..."), opts, "LootRollsPlusClearHistory", true)
+    local clearHistory = TextButton(function() return Label("Clear History...", "Очистить историю...") end,
+        opts, "LootRollsPlusClearHistory", true)
     clearHistory:SetPoint("TOPLEFT", 5, -106)
     clearHistory:SetScript("OnClick", function()
         StaticPopup_Show("LOOTROLLSPLUS_CLEAR")
     end)
+    main:CreateAppearanceControls(opts, opts, "TOPRIGHT", "TOPRIGHT", -6, -106)
 
     opts:SetScript("OnShow", function(self)
         self:RegisterEvent("GLOBAL_MOUSE_DOWN")
@@ -2453,6 +2464,7 @@ if Minimap then
         GameTooltip:AddLine("Loot Rolls Plus")
         GameTooltip:AddLine(Label("Left-click to open History", "ЛКМ — открыть историю"), 1, 1, 1)
         GameTooltip:AddLine(Label("Right-click to open Options", "ПКМ — открыть настройки"), 1, 1, 1)
+        ns.Appearance.StyleTooltip(GameTooltip, 1)
         GameTooltip:Show()
     end)
     button:SetScript("OnLeave", ReleaseTooltip)
@@ -2477,7 +2489,7 @@ if Settings and type(Settings.RegisterCanvasLayoutCategory) == "function"
     logo:SetSize(36, 36)
     logo:SetPoint("TOPLEFT", 16, -16)
     logo:SetTexture("Interface\\AddOns\\LootRollsPlus\\media\\addon-icon.png")
-    local heading = page:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    local heading = ns.Appearance.Text(page, nil, "OVERLAY", "GameFontNormalLarge")
     heading:SetPoint("LEFT", logo, "RIGHT", 10, 0)
     heading:SetText("Loot Rolls Plus")
 
@@ -2490,7 +2502,8 @@ if Settings and type(Settings.RegisterCanvasLayoutCategory) == "function"
     local historyButton = CreateFrame("Button", "LootRollsPlusOpenHistory", page, "UIPanelButtonTemplate")
     historyButton:SetSize(180, 26)
     historyButton:SetPoint("TOPLEFT", controls.minimap, "BOTTOMLEFT", 0, -14)
-    historyButton:SetText(Label("Open History", "Открыть историю"))
+    ns.Appearance.Track(historyButton:GetFontString())
+    ns.Appearance.Bind(function() historyButton:SetText(Label("Open History", "Открыть историю")) end)
     historyButton:SetScript("OnClick", function()
         if not db then return end
         CloseSettings()
@@ -2500,13 +2513,15 @@ if Settings and type(Settings.RegisterCanvasLayoutCategory) == "function"
     local restore = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
     restore:SetSize(180, 26)
     restore:SetPoint("TOPLEFT", historyButton, "BOTTOMLEFT", 0, -6)
-    restore:SetText(Label("Show Roll Window", "Показать окно роллов"))
+    ns.Appearance.Track(restore:GetFontString())
+    ns.Appearance.Bind(function() restore:SetText(Label("Show Roll Window", "Показать окно роллов")) end)
     restore:SetScript("OnClick", function()
         if not db then return end
         RestoreRollWindow()
         CloseSettings()
     end)
 
+    main:CreateAppearanceControls(page, restore, "TOPLEFT", "BOTTOMLEFT", 0, -10)
     page:SetScript("OnShow", function() main:RefreshDisplayControls() end)
     Settings.RegisterAddOnCategory(Settings.RegisterCanvasLayoutCategory(page, "Loot Rolls Plus"))
 end
@@ -2833,7 +2848,9 @@ for _, event in ipairs(ns.CaptureEvents) do ev:RegisterEvent(event) end
 
 ev:SetScript("OnEvent", function(_, event, a1, a2, ...)
     if event == "ADDON_LOADED" then
-        if a1 == "LootRollsInspector" or a1 == "DungeonQuestAtlas" then
+        if a1 == "AntraktFonts" then
+            ns.Appearance.Refresh()
+        elseif a1 == "LootRollsInspector" or a1 == "DungeonQuestAtlas" then
             C_Timer.After(0, TryImport)
         elseif a1 == ADDON then
             if type(LootRollsPlusDB) ~= "table" then LootRollsPlusDB = {} end
@@ -2857,6 +2874,12 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, ...)
             days = charDB.days
             visits = ns.History.NewVisits(charDB, ns.History.NormalizeDays(days, DayKey))
             capture = ns.NewCapture({ onDrop = RecordDrop, onRemove = RemoveDrop, getExisting = FindSavedDrop })
+            ns.Appearance.Init(db, function()
+                if worldReady then
+                    refresh(nil, true)
+                    RenderLiveRolls()
+                end
+            end)
             RebuildDayKeys()
             TryImport()
             PruneDays()

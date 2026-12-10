@@ -10,9 +10,7 @@ local BACKDROP = {
     edgeSize = 1,
 }
 
-function display.Label(english, russian)
-    return GetLocale() == "ruRU" and russian or english
-end
+display.Label = ns.Locale.Text
 
 local months = {
     enUS = { "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC" },
@@ -21,23 +19,27 @@ local months = {
     deDE = { "JAN", "FEB", "MÄR", "APR", "MAI", "JUN", "JUL", "AUG", "SEP", "OKT", "NOV", "DEZ" },
     frFR = { "JAN", "FÉV", "MAR", "AVR", "MAI", "JUIN", "JUIL", "AOÛ", "SEP", "OCT", "NOV", "DÉC" },
     ptBR = { "JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ" },
+    itIT = { "GEN", "FEB", "MAR", "APR", "MAG", "GIU", "LUG", "AGO", "SET", "OTT", "NOV", "DIC" },
 }
 months.esMX = months.esES
+months.koKR = { "1월", "2월", "3월", "4월", "5월", "6월", "7월", "8월", "9월", "10월", "11월", "12월" }
+months.zhCN = { "一月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月", "十一月", "十二月" }
+months.zhTW = months.zhCN
+months.jaJP = { "1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月" }
 
 function display.FormatDate(year, month, day)
-    local names = months[GetLocale()] or months.enUS
+    local names = months[ns.Locale.Current()] or months.enUS
     return ("%02d-%s-%04d"):format(day, names[month], year)
 end
 
-local label = display.Label
 display.Choices = {
-    need = { text = NEED or "Need", color = "ffff5050", order = 1, atlas = "lootroll-icon-need" },
-    greed = { text = GREED or "Greed", color = "ff50ff50", order = 2, atlas = "lootroll-icon-greed" },
-    disenchant = { text = ROLL_DISENCHANT or "Disenchant", color = "ff9d6bff", order = 3 },
-    transmog = { text = TRANSMOGRIFY or "Transmog", color = "ff7dbbff", order = 4, atlas = "lootroll-icon-transmog" },
-    pass = { text = PASS or "Pass", color = "ff909090", order = 5, atlas = "lootroll-icon-pass" },
-    offspec = { text = label("Off spec", "Доп. роль"), color = "ffffae63", atlas = "lootroll-icon-need" },
-    waiting = { text = label("Waiting", "Ожидает"), color = "ffadadad" },
+    need = { text = "Need", ru = "Нужда", native = NEED, color = "ffff5050", order = 1, atlas = "lootroll-icon-need" },
+    greed = { text = "Greed", ru = "Алчность", native = GREED, color = "ff50ff50", order = 2, atlas = "lootroll-icon-greed" },
+    disenchant = { text = "Disenchant", ru = "Распыление", native = ROLL_DISENCHANT, color = "ff9d6bff", order = 3 },
+    transmog = { text = "Transmog", ru = "Облик", native = TRANSMOGRIFY, color = "ff7dbbff", order = 4, atlas = "lootroll-icon-transmog" },
+    pass = { text = "Pass", ru = "Отказ", native = PASS, color = "ff909090", order = 5, atlas = "lootroll-icon-pass" },
+    offspec = { text = "Off spec", ru = "Доп. роль", color = "ffffae63", atlas = "lootroll-icon-need" },
+    waiting = { text = "Waiting", ru = "Ожидает", color = "ffadadad" },
 }
 
 function display.Escape(text)
@@ -99,7 +101,8 @@ function display.ChoiceText(choice, value, withIcon)
     local info = display.Choices[choice]
     if not info then return end
     local icon = withIcon and display.ChoiceIcon(choice) or ""
-    return icon .. display.Tint(info.text .. (value and " " .. value or ""), info.color)
+    local text = ns.Locale.Current() == ns.Locale.Client() and info.native or display.Label(info.text, info.ru)
+    return icon .. display.Tint(text .. (value and " " .. value or ""), info.color)
 end
 
 local warningColors = { atypical = {1, 0.63, 0.12}, incompatible = {1, 0.22, 0.30} }

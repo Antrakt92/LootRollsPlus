@@ -50,10 +50,11 @@ class CurseForgePublishTests(unittest.TestCase):
         self.assertEqual(publish.optional_font_relation(recruiter, "false"), {})
         self.assertEqual(publish.optional_font_relation(REPO, "false"), {})
         with self.assertRaises(ValueError):
-            publish.optional_font_relation(REPO, "true")
+            publish.optional_font_relation("Antrakt92/AntraktFonts", "true")
         with self.assertRaises(ValueError):
             publish.optional_font_relation(recruiter, "required")
         relation = publish.optional_font_relation(recruiter, "true")
+        self.assertEqual(publish.optional_font_relation(REPO, "true"), relation)
         _, payload = publish.form(relation, "test.zip", b"ZIP")
         body = json.loads(payload.split(b"\r\n\r\n", 1)[1].split(b"\r\n--", 1)[0])
         self.assertEqual(body["relations"]["projects"], [

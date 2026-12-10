@@ -1,0 +1,141 @@
+local _, ns = ...
+local locale = {}
+ns.Locale = locale
+
+locale.Languages = {
+    { "enUS", "English" }, { "deDE", "Deutsch" }, { "esES", "Español (España)" },
+    { "esMX", "Español (Latinoamérica)" }, { "frFR", "Français" }, { "itIT", "Italiano" },
+    { "ptBR", "Português" }, { "ruRU", "Русский" }, { "koKR", "한국어" },
+    { "zhCN", "简体中文" }, { "zhTW", "繁體中文" }, { "jaJP", "日本語" },
+}
+
+local supported = {}
+for _, language in ipairs(locale.Languages) do supported[language[1]] = true end
+
+function locale.IsSupported(code)
+    return type(code) == "string" and supported[code] == true
+end
+
+function locale.Client()
+    local code = GetLocale()
+    return supported[code] and code or "enUS"
+end
+
+function locale.Current()
+    return locale.selected or locale.Client()
+end
+
+function locale.Set(code)
+    locale.selected = locale.IsSupported(code) and code or nil
+end
+
+function locale.Labels(entries)
+    return setmetatable({}, { __index = function(_, key)
+        local entry = entries[key]
+        if entry then return locale.Text(entry[1], entry[2]) end
+    end })
+end
+
+local strings = {}
+local columns = { "deDE", "esES", "frFR", "itIT", "ptBR", "koKR", "zhCN", "zhTW", "jaJP" }
+
+-- English is the lookup key. Russian copy stays beside its call sites.
+for row in ([=[
+History|Verlauf|Historial|Historique|Cronologia|Histórico|기록|历史|歷史|履歴
+Options|Optionen|Opciones|Options|Opzioni|Opções|설정|设置|設定|設定
+Clear|Löschen|Borrar|Effacer|Cancella|Limpar|삭제|清空|清除|消去
+Cancel|Abbrechen|Cancelar|Annuler|Annulla|Cancelar|취소|取消|取消|キャンセル
+Rolling...|Würfeln…|Tirando…|Jets en cours…|Tiro in corso…|Rolando…|주사위 굴리는 중…|掷骰中…|擲骰中…|ロール中…
+Everyone passed|Alle haben gepasst|Todos pasaron|Tout le monde a passé|Tutti hanno passato|Todos passaram|모두 포기함|所有人都放弃了|所有人都放棄了|全員がパス
+No rolls recorded|Keine Würfe aufgezeichnet|Sin tiradas registradas|Aucun jet enregistré|Nessun tiro registrato|Nenhuma rolagem registrada|기록된 주사위 없음|暂无掷骰记录|沒有擲骰記錄|ロール記録なし
+winner|Gewinner|ganador|gagnant|vincitore|vencedor|획득자|获胜者|獲勝者|獲得者
+Winner|Gewinner|Ganador|Gagnant|Vincitore|Vencedor|획득자|获胜者|獲勝者|獲得者
+Clear all recorded rolls for this character? This cannot be undone.|Alle Würfe dieses Charakters löschen? Das lässt sich nicht rückgängig machen.|¿Borrar todas las tiradas de este personaje? La acción no se puede deshacer.|Effacer tous les jets de ce personnage ? Cette action est irréversible.|Cancellare tutti i tiri del personaggio? L’azione è irreversibile.|Apagar todas as rolagens deste personagem? Esta ação é irreversível.|이 캐릭터의 모든 주사위 기록을 삭제할까요? 되돌릴 수 없습니다.|清空此角色的所有掷骰记录？此操作无法撤销。|清除這個角色的所有擲骰記錄？此操作無法復原。|このキャラクターの全ロール記録を消去しますか？この操作は取り消せません。
+History keeps up to %d days.|Der Verlauf speichert bis zu %d Tage.|El historial guarda hasta %d días.|L’historique conserve jusqu’à %d jours.|La cronologia conserva fino a %d giorni.|O histórico guarda até %d dias.|기록을 최대 %d일간 보관합니다.|最多保留 %d 天的记录。|最多保留 %d 天的記錄。|履歴を最大%d日間保存します。
+Roll window display|Würfelfenster anzeigen|Ventana de tiradas|Affichage de la fenêtre|Finestra dei tiri|Janela de rolagens|주사위 창 표시|掷骰窗口显示|擲骰視窗顯示|ロールウィンドウの表示
+Always|Immer|Siempre|Toujours|Sempre|Sempre|항상|始终|一律顯示|常に
+In a group|In Gruppen|En grupo|En groupe|In gruppo|Em grupo|파티 또는 공격대|组队时|組隊時|グループ時
+Active rolls only|Nur laufende Würfe|Tiradas activas|Jets en cours|Solo tiri attivi|Só rolagens ativas|진행 중에만|仅在掷骰时|僅在擲骰時|ロール中のみ
+Show minimap button|Minikartenknopf anzeigen|Mostrar botón del minimapa|Afficher le bouton de la minicarte|Mostra pulsante minimappa|Mostrar botão do minimapa|미니맵 버튼 표시|显示小地图按钮|顯示小地圖按鈕|ミニマップボタンを表示
+The window is hidden because you are not in a group (see /lrplus config).|Das Fenster ist außerhalb von Gruppen ausgeblendet (siehe /lrplus config).|La ventana está oculta fuera de grupo (usa /lrplus config).|La fenêtre est masquée hors groupe (voir /lrplus config).|La finestra è nascosta fuori dal gruppo (usa /lrplus config).|A janela fica oculta fora do grupo (veja /lrplus config).|그룹에 속해 있지 않아 창을 숨겼습니다 (/lrplus config).|未组队时窗口会隐藏（输入 /lrplus config）。|未組隊時會隱藏視窗（輸入 /lrplus config）。|グループ外のためウィンドウが非表示です（/lrplus config）。
+Result unavailable|Ergebnis nicht verfügbar|Resultado no disponible|Résultat indisponible|Risultato non disponibile|Resultado indisponível|결과를 확인할 수 없음|结果不可用|無法取得結果|結果不明
+No dungeon recorded|Kein Dungeon erfasst|Mazmorra sin registrar|Donjon non enregistré|Spedizione non registrata|Masmorra não registrada|기록된 던전 없음|未记录地下城|未記錄地城|ダンジョンの記録なし
+Waiting|Wartet|En espera|En attente|In attesa|Aguardando|대기 중|等待中|等待中|待機中
+Wait|Wartet|Espera|Attente|Attesa|Espera|대기|等待|等待|待機
+Overlapping rolls|Überlappende Würfe|Tiradas superpuestas|Jets simultanés|Tiri sovrapposti|Rolagens simultâneas|겹치는 주사위|掷骰重叠|擲骰重疊|ロールが重複
+Need|Bedarf|Necesidad|Besoin|Necessità|Necessidade|입찰|需求|需求|ニード
+Greed|Gier|Codicia|Cupidité|Bramosia|Ganância|차비|贪婪|貪婪|グリード
+Pass|Passen|Pasar|Passer|Passa|Passar|포기|放弃|放棄|パス
+Off spec|Zweitrolle|Rol secundario|Spé secondaire|Spec secondaria|Função secundária|보조 전문화|副专精|副專精|サブ特化
+Off|Zweit|Sec.|Second.|Second.|Sec.|보조|副专精|副專精|サブ
+Disenchant|Entzaubern|Desencantar|Désenchanter|Disincanta|Desencantar|마력 추출|分解|分解|分解
+Transmog|Transmog|Transfig.|Transmo.|Trasmog.|Transmog.|형상변환|幻化|塑形|外見
+DE|Entz.|Des.|Dés.|Dis.|Des.|추출|分解|分解|分解
+TM|Trans.|Trans.|Trans.|Trasm.|Trans.|형상|幻化|塑形|外見
+No responses yet|Noch keine Antworten|Aún no hay respuestas|Aucune réponse|Nessuna risposta|Sem respostas ainda|아직 응답 없음|尚无人回应|尚無人回應|まだ応答なし
+Waiting for roll data|Warte auf Würfeldaten|Esperando datos de tiradas|En attente des jets|In attesa dei dati dei tiri|Aguardando dados das rolagens|주사위 정보 대기 중|等待掷骰数据|等待擲骰資料|ロールデータを取得中
+Players|Spieler|Jugadores|Joueurs|Giocatori|Jogadores|플레이어|玩家|玩家|プレイヤー
+Demo|Demo|Demo|Démo|Demo|Demonstração|미리 보기|演示|示範|デモ
+No matching rolls|Keine passenden Würfe|No hay tiradas coincidentes|Aucun jet correspondant|Nessun tiro corrispondente|Nenhuma rolagem encontrada|일치하는 주사위 없음|没有匹配的掷骰记录|沒有符合的擲骰記錄|一致するロールなし
+My wins|Meine Gewinne|Mis ganancias|Mes gains|Le mie vincite|Minhas vitórias|내 획득 내역|我的获胜记录|我的獲勝記錄|自分の獲得分
+No wins on this date|Keine Gewinne an diesem Tag|Sin ganancias en esta fecha|Aucun gain à cette date|Nessuna vincita in questa data|Sem vitórias nesta data|이 날짜에 획득한 아이템 없음|当天没有获胜记录|當天沒有獲勝記錄|この日の獲得記録なし
+Previous|Zurück|Anterior|Précédent|Indietro|Anterior|이전|上一页|上一頁|前へ
+Next|Weiter|Siguiente|Suivant|Avanti|Próximo|다음|下一页|下一頁|次へ
+Search|Suchen|Buscar|Rechercher|Cerca|Buscar|검색|搜索|搜尋|検索
+Page %d|Seite %d|Página %d|Page %d|Pagina %d|Página %d|%d쪽|第 %d 页|第 %d 頁|%dページ
+Drag to change height|Ziehen, um die Höhe zu ändern|Arrastra para cambiar la altura|Faites glisser pour régler la hauteur|Trascina per regolare l’altezza|Arraste para mudar a altura|드래그하여 높이 조절|拖动调整高度|拖曳調整高度|ドラッグで高さを調整
+Drag to adjust History height|Ziehen, um die Verlaufshöhe zu ändern|Arrastra para ajustar la altura del historial|Faites glisser pour régler la hauteur de l’historique|Trascina per regolare l’altezza della cronologia|Arraste para ajustar a altura do histórico|드래그하여 기록 창 높이 조절|拖动调整历史窗口高度|拖曳調整歷史視窗高度|ドラッグで履歴の高さを調整
+Right-click for automatic height|Rechtsklick für automatische Höhe|Clic derecho para altura automática|Clic droit pour une hauteur automatique|Clic destro per l’altezza automatica|Clique direito para altura automática|우클릭하여 자동 높이 설정|右键恢复自动高度|按右鍵恢復自動高度|右クリックで高さを自動調整
+Vendor|Händler|Mercader|Marchand|Mercante|Comerciante|상인|商人|商人|売却
+Auction|Auktion|Subasta|Enchères|Asta|Leilão|경매|拍卖|拍賣|オークション
+Disenchant (partial)|Entzaubern (teilweise)|Desencantar (parcial)|Désenchanter (partiel)|Disincanta (parziale)|Desencantar (parcial)|마력 추출 (일부)|分解（部分估价）|分解（部分估價）|分解（一部）
+Loading item…|Gegenstand wird geladen…|Cargando objeto…|Chargement de l’objet…|Caricamento oggetto…|Carregando item…|아이템 불러오는 중…|正在加载物品…|正在載入物品…|アイテムを読み込み中…
+Item data unavailable|Gegenstandsdaten nicht verfügbar|Datos del objeto no disponibles|Données de l’objet indisponibles|Dati dell’oggetto non disponibili|Dados do item indisponíveis|아이템 정보 없음|物品数据不可用|無法取得物品資料|アイテム情報なし
+Inspecting…|Betrachte…|Inspeccionando…|Inspection…|Ispezione…|Inspecionando…|살펴보는 중…|正在观察…|正在觀察…|装備を確認中…
+Player is unavailable in your group|Spieler ist in deiner Gruppe nicht verfügbar|El jugador no está disponible en tu grupo|Joueur indisponible dans votre groupe|Giocatore non disponibile nel gruppo|Jogador indisponível no grupo|그룹에서 플레이어를 찾을 수 없음|在队伍中找不到该玩家|在隊伍中找不到該玩家|グループ内にプレイヤーがいません
+No equipment slot for this drop|Kein Ausrüstungsplatz für diesen Gegenstand|Este objeto no tiene ranura de equipo|Cet objet n’a pas d’emplacement d’équipement|Nessuno slot per questo oggetto|Este item não tem espaço de equipamento|이 아이템은 장착할 수 없음|此物品无法装备|此物品無法裝備|装備できないアイテムです
+Cannot inspect this player right now|Spieler kann gerade nicht betrachtet werden|No se puede inspeccionar al jugador ahora|Impossible d’inspecter ce joueur pour le moment|Impossibile ispezionare il giocatore ora|Não é possível inspecionar o jogador agora|지금은 이 플레이어를 살펴볼 수 없음|现在无法观察该玩家|現在無法觀察該玩家|現在このプレイヤーを確認できません
+Try again after combat|Nach dem Kampf erneut versuchen|Vuelve a intentarlo después del combate|Réessayez après le combat|Riprova dopo il combattimento|Tente novamente após o combate|전투가 끝난 후 다시 시도|战斗结束后重试|戰鬥結束後再試|戦闘終了後に再試行
+No inspect response. Click to try again.|Keine Antwort. Zum Wiederholen klicken.|Sin respuesta. Haz clic para reintentar.|Aucune réponse. Cliquez pour réessayer.|Nessuna risposta. Fai clic per riprovare.|Sem resposta. Clique para tentar de novo.|살펴보기 응답 없음. 클릭하여 다시 시도.|观察无响应。点击重试。|觀察無回應。點擊重試。|応答がありません。クリックして再試行。
+Inspection in progress. Try again shortly.|Betrachtung läuft. Versuche es gleich erneut.|Inspección en curso. Inténtalo en un momento.|Inspection en cours. Réessayez dans un instant.|Ispezione in corso. Riprova tra poco.|Inspeção em andamento. Tente novamente em instantes.|살펴보는 중입니다. 잠시 후 다시 시도하세요.|正在观察。请稍后重试。|正在觀察。請稍後再試。|確認中です。少し待って再試行してください。
+Close the WoW Inspect window first|Schließe zuerst das WoW-Betrachtungsfenster|Cierra primero la ventana de inspección de WoW|Fermez d’abord la fenêtre d’inspection de WoW|Chiudi prima la finestra Ispeziona di WoW|Feche primeiro a janela de inspeção do WoW|먼저 WoW 살펴보기 창을 닫으세요|请先关闭游戏的观察窗口|請先關閉遊戲的觀察視窗|先に WoW の装備確認ウィンドウを閉じてください
+No item data for these slots|Keine Gegenstandsdaten für diese Plätze|Sin datos de objetos para estas ranuras|Aucune donnée d’objet pour ces emplacements|Nessun dato per questi slot|Sem dados de itens para estes espaços|이 장비 칸의 아이템 정보 없음|这些栏位没有物品数据|這些欄位沒有物品資料|この装備枠のデータがありません
+Several participants have this name|Mehrere Teilnehmer tragen diesen Namen|Varios participantes tienen este nombre|Plusieurs participants portent ce nom|Più partecipanti hanno questo nome|Vários participantes têm este nome|같은 이름의 참가자가 여러 명 있음|多位参与者使用此名称|多位參與者使用此名稱|同名の参加者が複数います
+Inspected near the roll|Beim Würfeln betrachtet|Inspeccionado cerca de la tirada|Inspecté au moment du jet|Ispezionato al momento del tiro|Inspecionado na hora da rolagem|주사위를 굴릴 때 확인한 장비|掷骰时观察到的装备|擲骰時觀察到的裝備|ロール時に確認した装備
+Equipped now|Aktuell ausgerüstet|Equipado ahora|Actuellement équipé|Equipaggiato ora|Equipado agora|현재 장비|当前装备|目前裝備|現在の装備
+Last inspected gear|Zuletzt betrachtete Ausrüstung|Último equipo inspeccionado|Dernier équipement inspecté|Ultimo equipaggiamento ispezionato|Último equipamento inspecionado|마지막으로 확인한 장비|上次观察到的装备|上次觀察到的裝備|前回確認した装備
+Equipment slot is empty|Ausrüstungsplatz ist leer|Ranura de equipo vacía|Emplacement d’équipement vide|Slot equipaggiamento vuoto|Espaço de equipamento vazio|장비 칸이 비어 있음|装备栏位为空|裝備欄位是空的|装備枠が空です
+Slot %d/2 · Click to switch|Platz %d/2 · Klicken zum Wechseln|Ranura %d/2 · Clic para cambiar|Emplacement %d/2 · Cliquer pour changer|Slot %d/2 · Clic per cambiare|Espaço %d/2 · Clique para alternar|슬롯 %d/2 · 클릭하여 전환|栏位 %d/2 · 点击切换|欄位 %d/2 · 點擊切換|装備枠 %d/2 · クリックで切替
+No player to compare|Kein Spieler zum Vergleichen|No hay jugador para comparar|Aucun joueur à comparer|Nessun giocatore da confrontare|Nenhum jogador para comparar|비교할 플레이어 없음|没有可比较的玩家|沒有可比較的玩家|比較できるプレイヤーがいません
+Show choices next to loot rolls|Auswahl neben Beutewürfen anzeigen|Mostrar elecciones junto al botín|Afficher les choix près des jets|Mostra le scelte accanto ai tiri|Mostrar escolhas ao lado da rolagem|아이템 주사위 옆에 선택 표시|在战利品掷骰旁显示选择|在戰利品擲骰旁顯示選擇|ロールの横に選択を表示
+Show comparison on roll click|Vergleich beim Klick anzeigen|Comparar al hacer clic|Comparer au clic sur un jet|Confronta al clic sul tiro|Comparar ao clicar na rolagem|클릭하여 장비 비교 표시|点击掷骰记录时显示比较|點擊擲骰記錄時顯示比較|クリックで装備を比較
+Auto|Auto|Auto|Auto|Auto|Auto|자동|自动|自動|自動
+Above|Oben|Arriba|Au-dessus|Sopra|Acima|위|上方|上方|上
+Below|Unten|Abajo|En dessous|Sotto|Abaixo|아래|下方|下方|下
+Clear History...|Verlauf löschen…|Borrar historial…|Effacer l’historique…|Cancella cronologia…|Limpar histórico…|기록 삭제…|清空历史…|清除歷史…|履歴を消去…
+Left-click to open History|Linksklick: Verlauf öffnen|Clic izquierdo para abrir el historial|Clic gauche pour ouvrir l’historique|Clic sinistro per aprire la cronologia|Clique esquerdo para abrir o histórico|좌클릭으로 기록 열기|左键打开历史|左鍵開啟歷史|左クリックで履歴を開く
+Right-click to open Options|Rechtsklick: Optionen öffnen|Clic derecho para abrir opciones|Clic droit pour ouvrir les options|Clic destro per aprire le opzioni|Clique direito para abrir as opções|우클릭으로 설정 열기|右键打开设置|右鍵開啟設定|右クリックで設定を開く
+Open History|Verlauf öffnen|Abrir historial|Ouvrir l’historique|Apri cronologia|Abrir histórico|기록 열기|打开历史|開啟歷史|履歴を開く
+Show Roll Window|Würfelfenster anzeigen|Mostrar ventana de tiradas|Afficher la fenêtre de jets|Mostra finestra dei tiri|Mostrar janela de rolagens|주사위 창 표시|显示掷骰窗口|顯示擲骰視窗|ロールウィンドウを表示
+You|Du|Tú|Vous|Tu|Você|나|你|你|自分
+Language|Sprache|Idioma|Langue|Lingua|Idioma|언어|语言|語言|言語
+Font|Schrift|Fuente|Police|Carattere|Fonte|글꼴|字体|字型|フォント
+Game language|Spielsprache|Idioma del juego|Langue du jeu|Lingua del gioco|Idioma do jogo|게임 언어|游戏语言|遊戲語言|ゲームの言語
+Game font|Spielschrift|Fuente del juego|Police du jeu|Carattere del gioco|Fonte do jogo|게임 글꼴|游戏字体|遊戲字型|ゲームのフォント
+Loot Rolls Plus: close the active loot rolls before starting the preview.|Loot Rolls Plus: Schließe aktive Würfe vor der Vorschau.|Loot Rolls Plus: cierra las tiradas activas antes de la vista previa.|Loot Rolls Plus : fermez les jets en cours avant l’aperçu.|Loot Rolls Plus: chiudi i tiri in corso prima dell’anteprima.|Loot Rolls Plus: feche as rolagens em andamento antes da prévia.|Loot Rolls Plus: 미리 보기 전에 진행 중인 주사위를 닫으세요.|Loot Rolls Plus：请结束当前掷骰后再打开预览。|Loot Rolls Plus：請結束目前的擲骰後再開啟預覽。|Loot Rolls Plus：プレビューの前に進行中のロールを閉じてください。
+Loot Rolls Plus: /lrplus history opens History. /lrplus show restores the roll window.|Loot Rolls Plus: /lrplus history öffnet den Verlauf. /lrplus show blendet das Würfelfenster ein.|Loot Rolls Plus: /lrplus history abre el historial. /lrplus show restaura la ventana de tiradas.|Loot Rolls Plus : /lrplus history ouvre l’historique. /lrplus show réaffiche la fenêtre de jets.|Loot Rolls Plus: /lrplus history apre la cronologia. /lrplus show ripristina la finestra dei tiri.|Loot Rolls Plus: /lrplus history abre o histórico. /lrplus show restaura a janela.|Loot Rolls Plus: /lrplus history 기록 열기. /lrplus show 주사위 창 다시 표시.|Loot Rolls Plus：/lrplus history 打开历史，/lrplus show 恢复掷骰窗口。|Loot Rolls Plus：/lrplus history 開啟歷史，/lrplus show 恢復擲骰視窗。|Loot Rolls Plus：/lrplus history で履歴、/lrplus show でロールウィンドウを表示。
+]=]):gmatch("[^\n]+") do
+    local parts = {}
+    for part in row:gmatch("[^|]+") do parts[#parts + 1] = part end
+    local english = parts[1]
+    strings[english] = {}
+    for i, code in ipairs(columns) do strings[english][code] = parts[i + 1] end
+end
+
+function locale.Text(english, russian, code)
+    code = code or locale.Current()
+    if code == "ruRU" then return russian or english end
+    if code == "esMX" then code = "esES" end
+    local translations = strings[english]
+    return translations and translations[code] or english
+end

@@ -4,6 +4,7 @@ function GetLocale() return locale end
 
 local function loadDisplay()
     local ns = {}
+    assert(loadfile(root .. "/Locale.lua"))("LootRollsPlus", ns)
     assert(loadfile(root .. "/RollDisplay.lua"))("LootRollsPlus", ns)
     return ns.RollDisplay
 end
