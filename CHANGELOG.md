@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.0 — 10-Dec-2026 — Active rolls and minimap access
+
+- Choose **Always**, **In a group**, or **Active rolls only** in the addon's Options or WoW's AddOns settings. Existing settings that hid the window outside a group carry over to **In a group**.
+- Open History from WoW's AddOns settings even when the roll window is hidden. Enable the optional minimap button in either settings panel, then left-click for History or right-click for Options. Both panels keep the same preferences and use localized display controls.
+- **Active rolls only** shows choices next to ongoing loot prompts and keeps recording History. The panel stays after you vote and closes when the roll ends, including when the game confirms the outcome before it reveals the winner's name.
+- Keep live choices attached to the right drop when the game repeats a start event, temporarily hides the item or timer, or quickly reuses an ID for the same item. This also fixes rapid ID reuse when results come through loot chat.
+- Preserve confirmed outcomes through panel toggles and changing zones. Clearing the game's loot history discards old result associations.
+- Keep known votes and scores in History after reloading the UI. Recover late item links, start times and winner details when they match one saved drop. Leave ambiguous matches untouched.
+- Retry gear warnings for displayed rows when item data becomes available or the request queue frees up. Avoid repeated requests for unavailable metadata and skip work for hidden recent rolls.
+- Close the previous equipment comparison when you switch History dates. Reposition open comparison cards when you reset the roll window with `/lrplus pos`.
+
 ## 1.4.9 — 09-Dec-2026 — Roll tracking and equipment checks
 
 - Match unfinished rolls to the original drop after reloading the UI, even when the game reuses the roll ID.
