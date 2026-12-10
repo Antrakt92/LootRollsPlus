@@ -145,7 +145,7 @@ end
 local function ContextText(e)
     local visit = e.visit and e.visit.name
     local source = ItemLine(e)
-    if visit and source then return MarkupText(visit) .. " · " .. MarkupText(source) end
+    if visit and source then return MarkupText(visit) .. ns.Locale.Separator() .. MarkupText(source) end
     if visit or source then return MarkupText(visit or source) end
 end
 
@@ -988,9 +988,10 @@ local function BuildEntries(presentationOnly)
             header:ClearAllPoints()
             header:SetPoint("TOPLEFT", 3, -offset)
             local prefix = group.day and DayLabel(group.day) or nil
-            local context = group.visit and (MarkupText(group.visit.name) .. " · " .. date("%H:%M", group.visit.startedAt))
+            local separator = ns.Locale.Separator()
+            local context = group.visit and (MarkupText(group.visit.name) .. separator .. date("%H:%M", group.visit.startedAt))
                 or not group.imported and Label("No dungeon recorded", "Подземелье не записано") or nil
-            header:SetText(prefix and context and (prefix .. " · " .. context) or prefix or context)
+            header:SetText(prefix and context and (prefix .. separator .. context) or prefix or context)
             header:Show()
             offset = offset + ROW_H + 4
         end
@@ -1010,7 +1011,7 @@ local function BuildEntries(presentationOnly)
             FillRow(row, e)
             local item = "|cff9a9a9a" .. date("%H:%M", e.t) .. "|r " .. e.link
             local source = ItemLine(e)
-            if source then item = item .. " |cff9a9a9a· " .. MarkupText(source) .. "|r" end
+            if source then item = item .. "|cff9a9a9a" .. ns.Locale.Separator() .. MarkupText(source) .. "|r" end
             row.left:SetText(item)
             offset = offset + ROW_H
         end
@@ -1691,7 +1692,7 @@ local function DrawEquipped(snapshot, status, state, historical)
                 local ok, stamp = pcall(date, "*t", at)
                 if ok and stamp then
                     local day = display.FormatDate(stamp.year, stamp.month, stamp.day)
-                    equippedStatus = ("%s · %s %02d:%02d"):format(equippedStatus, day, stamp.hour, stamp.min)
+                    equippedStatus = ("%s%s%s %02d:%02d"):format(equippedStatus, ns.Locale.Separator(), day, stamp.hour, stamp.min)
                 end
             end
         end

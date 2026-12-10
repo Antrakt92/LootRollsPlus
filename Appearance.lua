@@ -25,10 +25,12 @@ local textRegions = setmetatable({}, { __mode = "k" })
 local tooltipFonts = setmetatable({}, { __mode = "k" })
 local bindings = {}
 local catalog, byID, usablePaths = {}, {}, {}
-local db, changed, effectivePath, probe, probeFont
+local db, changed, effectivePath, probe, probeFont, activePicker
 
 local function supports(font, code)
     if font.region and (code == "zhCN" or code == "zhTW") and font.region ~= code then return false end
+    -- The Traditional Chinese faces include kana but omit kanji used by this UI.
+    if code == "jaJP" and font.region == "zhTW" then return false end
     local script = scripts[code]
     return font[script or "latin"] == true
         or code == "ruRU" and locale.Client() == code and font.id == "blizzard-friz"
@@ -44,7 +46,7 @@ local function readCatalog()
     local records, ids = {}, {}
     for _, font in ipairs(data.fonts) do
         if type(font) ~= "table" or type(font.id) ~= "string" or #font.id > 64
-            or not font.id:match("^[a-z0-9][a-z0-9%-]*$") or ids[font.id]
+            or not font.id:match("^[a-z0-9][a-z0-9%-]*$") or font.id:match("^blizzard%-") or ids[font.id]
             or type(font.name) ~= "string" or #font.name == 0 or #font.name > 128 or font.name:find("[%c|]")
             or type(font.file) ~= "string" or #font.file > 128 or not font.file:match("^[%w_.%-]+%.[to]tf$")
             or font.path ~= prefix .. font.file then
@@ -155,26 +157,29 @@ end
 
 local function resolve(code, id)
     local font = byID[id]
-    if compatible(font, code) and canLoad(font.path) then return true, font.path end
+    if compatible(font, code) and canLoad(font.path) then return true, font.path, font end
     if nativeCovers(code) then return true end
     for _, candidate in ipairs(gameFonts) do
         if candidate.fallback == code and compatible(candidate, code) and canLoad(candidate.path) then
-            return true, candidate.path
+            return true, candidate.path, candidate
         end
     end
     for _, candidate in ipairs(catalog) do
-        if compatible(candidate, code) and canLoad(candidate.path) then return true, candidate.path end
+        if compatible(candidate, code) and canLoad(candidate.path) then return true, candidate.path, candidate end
     end
     return false
 end
 
 local function apply(code, id)
-    local readable, path = resolve(code, id)
+    local readable, path, font = resolve(code, id)
     if not readable then
         code = locale.Client()
-        readable, path = resolve(code, id)
+        readable, path, font = resolve(code, id)
     end
-    locale.Set(code)
+    -- Faces with only partial Latin coverage omit punctuation such as the middle dot.
+    local basic = font and not font.latin and font.latinLocales and font.latinLocales.enUS or nil
+    if code == locale.Current() and path == effectivePath and basic == locale.basicPunctuation then return end
+    locale.Set(code, basic)
     if path ~= effectivePath then
         for tooltip in pairs(tooltipFonts) do restoreTooltip(tooltip) end
         effectivePath = path
@@ -186,7 +191,7 @@ local function apply(code, id)
     changed()
 end
 
-function appearance.Apply()
+local function restore()
     apply(db.uiLocale or locale.Client(), db.fontID)
 end
 
@@ -195,7 +200,8 @@ function appearance.Refresh()
     catalog, byID = ok and records or {}, ok and ids or {}
     usablePaths = {}
     for _, font in ipairs(gameFonts) do byID[font.id] = font end
-    if db then appearance.Apply() end
+    if activePicker then activePicker:Hide() end
+    if db then restore() end
 end
 
 function appearance.Init(settings, onChanged)
@@ -218,7 +224,9 @@ local function choices(kind)
         return list
     end
     local code = locale.Current()
-    local list = { { label = T("Game font", "Шрифт игры"), code = code } }
+    local _, autoFont = resolve(code)
+    local label = autoFont and T("Auto", "Авто") or T("Game font", "Шрифт игры")
+    local list = { { label = label, code = code } }
     for _, fonts in ipairs({ gameFonts, catalog }) do
         for _, font in ipairs(fonts) do
             if compatible(font, code) and canLoad(font.path) then
@@ -232,9 +240,10 @@ end
 -- The sample stays in place on hover, so previewing a wider font cannot move the choice under the pointer.
 function appearance.CreatePicker(parent, createButton)
     local name = parent:GetName() .. "AppearancePicker"
-    local panel = ns.RollDisplay.NewPanel(name, parent, nil, nil, 0.98)
+    local display = ns.RollDisplay
+    local panel = display.NewPanel(name, parent, nil, nil, 0.98)
     panel:SetFrameStrata("FULLSCREEN_DIALOG")
-    panel:SetSize(250, 202)
+    panel:SetWidth(250)
     panel:SetClampedToScreen(true)
     panel:EnableMouse(true)
     panel:EnableMouseWheel(true)
@@ -250,19 +259,23 @@ function appearance.CreatePicker(parent, createButton)
     local fallback = { sample:GetFont() }
     local rows, kind, list, offset, selected = {}, nil, {}, 0, nil
     local previewed
+    local function optionFont(option)
+        if kind == "fontID" and option then return option.key end
+        return db.fontID
+    end
     local function preview(option)
-        local restore = previewed and not option
+        local cancelled = previewed and not option
         previewed = option
-        if restore then appearance.Apply() end
+        if cancelled then restore() end
         local code = option and option.code or locale.Current()
-        local id = db.fontID
-        if option and kind == "fontID" then id = option.key end
+        local id = optionFont(option)
         if option then apply(code, id) end
         local _, path = resolve(code, id)
         if fallback[1] then applyFont(sample, fallback, path) end
         local T = locale.Text
-        sample:SetText(T("History", "История", code) .. "  ·  "
-            .. T("Need", "Нужда", code) .. " 96  ·  " .. T("Greed", "Алчность", code) .. " 64")
+        local separator = locale.Separator(code)
+        sample:SetText(T("History", "История", code) .. separator
+            .. T("Need", "Нужда", code) .. " 96" .. separator .. T("Greed", "Алчность", code) .. " 64")
     end
     local pageText = appearance.Text(panel, nil, "OVERLAY", "GameFontHighlightSmall")
     pageText:SetPoint("TOPRIGHT", -61, -9)
@@ -272,6 +285,7 @@ function appearance.CreatePicker(parent, createButton)
     nextPage:SetPoint("TOPRIGHT", -5, -4)
     local function draw()
         preview(nil)
+        panel:SetHeight(50 + 19 * math.min(#rows, #list - offset))
         local pages = math.max(1, math.ceil(#list / #rows))
         pageText:SetText(pages > 1 and (offset / #rows + 1) .. "/" .. pages or "")
         previous:SetShown(offset > 0)
@@ -283,9 +297,7 @@ function appearance.CreatePicker(parent, createButton)
             if option then
                 local text = option == selected and "> " .. option.label or option.label
                 button.text:SetText(text)
-                local id = db.fontID
-                if kind == "fontID" then id = option.key end
-                local _, path = resolve(option.code, id)
+                local _, path = resolve(option.code, optionFont(option))
                 if button.originalFont[1] then applyFont(button.text, button.originalFont, path) end
             end
         end
@@ -307,20 +319,28 @@ function appearance.CreatePicker(parent, createButton)
         textRegions[button.text] = nil
         button:HookScript("OnEnter", function(self) preview(self.option) end)
         button:HookScript("OnLeave", function() preview(nil) end)
-        button:SetScript("OnClick", function(self)
-            if not self.option then return end
+        display.TrackLeftPress(button, function(self) return self.option end)
+        button:RegisterForClicks("LeftButtonUp")
+        button:SetScript("OnClick", function(self, click)
+            local press = display.TakeLeftPress(self, click)
+            if not panel:IsVisible() or not self.option or click and click ~= "LeftButton"
+                or press and (press.cancelled or press.target ~= self.option) then return end
             db[kind] = self.option.key
             previewed = nil
             panel:Hide()
-            appearance.Apply()
+            restore()
         end)
         rows[i] = button
     end
     previous:SetScript("OnClick", function() step(-1) end)
     nextPage:SetScript("OnClick", function() step(1) end)
     panel:SetScript("OnMouseWheel", function(_, delta) step(delta > 0 and -1 or 1) end)
-    panel:SetScript("OnShow", function(self) self:RegisterEvent("GLOBAL_MOUSE_DOWN") end)
+    panel:SetScript("OnShow", function(self)
+        activePicker = self
+        self:RegisterEvent("GLOBAL_MOUSE_DOWN")
+    end)
     panel:SetScript("OnHide", function(self)
+        if activePicker == self then activePicker = nil end
         self:UnregisterEvent("GLOBAL_MOUSE_DOWN")
         if previewed then preview(nil) end
         if self:IsShown() then self:Hide() end
@@ -336,6 +356,7 @@ function appearance.CreatePicker(parent, createButton)
     end)
     function panel:Toggle(launcher, field, title)
         if not db then return end
+        if activePicker and activePicker ~= self then activePicker:Hide() end
         if self:IsShown() and self.launcher == launcher then self:Hide(); return end
         if previewed then preview(nil) end
         self.launcher, kind, list, offset = launcher, field, choices(field), 0

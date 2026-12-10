@@ -45,7 +45,7 @@ local function buildCounts(entry, first, last, compact)
             counts[#counts + 1] = icon .. tint(text, display.Choices[choice].color)
         end
     end
-    return table.concat(counts, " · ")
+    return table.concat(counts, ns.Locale.Separator())
 end
 
 local function font(parent, justification)
@@ -726,7 +726,7 @@ local function fitCounts(card, entry)
     for i = 4, #countOrder do
         local extra = buildCounts(entry, i, i)
         if extra ~= "" then
-            local extendedText = text .. " · " .. extra
+            local extendedText = text .. ns.Locale.Separator() .. extra
             if fits(card.summary, extendedText, available) then text = extendedText end
         end
     end
@@ -789,9 +789,8 @@ local function demoAnchor(index, entry)
         anchor = newPanel("LootRollsPlusLiveDemo" .. index)
         anchor:SetSize(208, 54)
         anchor:SetPoint("CENTER", UIParent, "BOTTOM", 0, 155 + (index - 1) * 100)
-        local tag = font(anchor, "RIGHT")
-        tag:SetPoint("TOPRIGHT", -PADDING, -PADDING)
-        tag:SetText(tint(messages.demoLabel, "ffadadad"))
+        anchor.tag = font(anchor, "RIGHT")
+        anchor.tag:SetPoint("TOPRIGHT", -PADDING, -PADDING)
         anchor.icon = anchor:CreateTexture(nil, "ARTWORK")
         anchor.icon:SetSize(27, 27)
         anchor.icon:SetPoint("LEFT", 9, 0)
@@ -815,6 +814,7 @@ local function demoAnchor(index, entry)
         demoAnchors[index] = anchor
     end
     anchor.link = entry.link
+    anchor.tag:SetText(tint(messages.demoLabel, "ffadadad"))
     anchor.icon:SetTexture(entry.icon or 134400)
     anchor.title:SetText(display.Escape(entry.name))
     anchor:Show()

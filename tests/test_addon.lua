@@ -568,9 +568,13 @@ do
     end
     local function useFontProvider(path)
         AntraktFonts = { GetCatalog = function()
-            return {formatMajor = 1, fonts = {{
-                id = "test-jp", name = "Test JP", file = "Test-JP.ttf", path = path, latin = true, japanese = true,
-            }}}
+            return {formatMajor = 1, fonts = {
+                { id = "test-jp", name = "Test JP", file = "Test-JP.ttf", path = path,
+                    latinLocales = { enUS = true }, japanese = true },
+                { id = "test-tw", name = "Test TW", file = "Test-TW.ttf",
+                    path = "Interface\\AddOns\\AntraktFonts\\fonts\\Test-TW.ttf",
+                    region = "zhTW", latin = true, hant = true, japanese = true },
+            }}
         end }
         fire("ADDON_LOADED", "AntraktFonts")
     end
@@ -593,11 +597,22 @@ do
 
     options()
     click(language)
+    local previousPageRow = assert(pickerRow(picker, "deDE"))
+    previousPageRow:GetScript("OnMouseDown")(previousPageRow, "LeftButton")
     picker:GetScript("OnMouseWheel")(picker, -1)
+    previousPageRow:GetScript("OnMouseUp")(previousPageRow, "LeftButton")
+    previousPageRow:GetScript("OnClick")(previousPageRow, "LeftButton")
+    assert(picker:IsShown() and LootRollsPlusDB.uiLocale == nil, "recycled rows must not commit a different language")
     local japanese = assert(pickerRow(picker, "jaJP"))
     japanese:GetScript("OnEnter")(japanese)
     assert(latestNS.RollDisplay.FormatDate(2026, 12, 10) == "10-12月-2026")
     assert(language.text:GetFont() == fontPath and LootRollsPlusDB.uiLocale == nil)
+    useFontProvider(fontPath)
+    assert(not picker:IsShown() and latestNS.Locale.Current() == "enUS",
+        "refreshing the font catalog must close its old choices and cancel an active preview")
+    click(language)
+    picker:GetScript("OnMouseWheel")(picker, -1)
+    japanese = assert(pickerRow(picker, "jaJP"))
     click(japanese)
     assert(language.text:GetText() == "言語" and LootRollsPlusDB.uiLocale == "jaJP")
     assert(settingsCategory.panel.displayControls.modes.active.children[1]:GetText() == "ロール中のみ")
@@ -608,6 +623,9 @@ do
     local font = LootRollsPlusOptionsFont
     picker = LootRollsPlusOptionsAppearancePicker
     click(font)
+    assert(picker:GetHeight() < 100 and pickerRow(picker, nil).text:GetText() == "> 自動",
+        "a short list should only occupy the space it needs and show that the fallback font is automatic")
+    assert(not pickerRow(picker, "test-tw"), "a Traditional Chinese face with kana is not sufficient for Japanese")
     local owned = assert(pickerRow(picker, "test-jp"))
     click(owned)
     assert(LootRollsPlusDB.fontID == "test-jp" and font.text:GetFont() == fontPath)
@@ -637,6 +655,12 @@ do
     picker:GetScript("OnMouseWheel")(picker, 1)
     click(assert(pickerRow(picker, nil)))
     assert(latestNS.Locale.Current() == "enUS" and font.text:GetFont() == "Fonts\\FRIZQT__.TTF")
+    click(font)
+    local limited = assert(pickerRow(picker, "test-jp"))
+    limited:GetScript("OnEnter")(limited)
+    assert(latestNS.Locale.Separator() == " / " and latestNS.Locale.Text("Inspecting…") == "Inspecting...")
+    limited:GetScript("OnLeave")(limited)
+    assert(latestNS.Locale.Separator() == " · " and latestNS.Locale.Text("Inspecting…") == "Inspecting…")
     AntraktFonts = nil
     loadAddon(true)
     legacy = nextVisibleRow(LootRollsPlusFrame)
@@ -1662,6 +1686,23 @@ SlashCmdList.LOOTROLLSPLUS("  DEMO RAID  ")
 local firstLive, secondLive, thirdLive = LootRollsPlusLiveRoll1, LootRollsPlusLiveRoll2, LootRollsPlusLiveRoll3
 assert(firstLive:IsVisible() and secondLive:IsVisible() and thirdLive:IsVisible())
 assert(LootRollsPlusLiveDemo1:IsVisible() and LootRollsPlusLiveDemo2.title.value == LootRollsPlusLiveDemo3.title.value)
+do
+    SlashCmdList.LOOTROLLSPLUS("config")
+    local language = LootRollsPlusOptionsLanguage
+    language:GetScript("OnClick")(language)
+    local french
+    for _, row in ipairs(LootRollsPlusOptionsAppearancePicker.children) do
+        if row.option and row.option.key == "frFR" then
+            french = row
+            break
+        end
+    end
+    assert(french):GetScript("OnEnter")(french)
+    contains(LootRollsPlusLiveDemo1.tag:GetText(), "Démo")
+    french:GetScript("OnLeave")(french)
+    contains(LootRollsPlusLiveDemo1.tag:GetText(), "Demo")
+    SlashCmdList.LOOTROLLSPLUS("config")
+end
 contains(firstLive.summary.value, "2|r")
 contains(firstLive.summary.value, "lootroll-icon-need")
 contains(firstLive.summary.value, "lootroll-icon-greed")

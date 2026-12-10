@@ -25,8 +25,14 @@ function locale.Current()
     return locale.selected or locale.Client()
 end
 
-function locale.Set(code)
+local eastAsian = { koKR = true, zhCN = true, zhTW = true, jaJP = true }
+function locale.Separator(code)
+    return (locale.basicPunctuation or eastAsian[code or locale.Current()]) and " / " or " · "
+end
+
+function locale.Set(code, basicPunctuation)
     locale.selected = locale.IsSupported(code) and code or nil
+    locale.basicPunctuation = basicPunctuation
 end
 
 function locale.Labels(entries)
@@ -45,7 +51,7 @@ History|Verlauf|Historial|Historique|Cronologia|Histórico|기록|历史|歷史|
 Options|Optionen|Opciones|Options|Opzioni|Opções|설정|设置|設定|設定
 Clear|Löschen|Borrar|Effacer|Cancella|Limpar|삭제|清空|清除|消去
 Cancel|Abbrechen|Cancelar|Annuler|Annulla|Cancelar|취소|取消|取消|キャンセル
-Rolling...|Würfeln…|Tirando…|Jets en cours…|Tiro in corso…|Rolando…|주사위 굴리는 중…|掷骰中…|擲骰中…|ロール中…
+Rolling...|Würfeln…|Tirando…|Jets en cours…|Tiro in corso…|Rolando…|주사위 굴리는 중...|掷骰中…|擲骰中…|ロール中…
 Everyone passed|Alle haben gepasst|Todos pasaron|Tout le monde a passé|Tutti hanno passato|Todos passaram|모두 포기함|所有人都放弃了|所有人都放棄了|全員がパス
 No rolls recorded|Keine Würfe aufgezeichnet|Sin tiradas registradas|Aucun jet enregistré|Nessun tiro registrato|Nenhuma rolagem registrada|기록된 주사위 없음|暂无掷骰记录|沒有擲骰記錄|ロール記録なし
 winner|Gewinner|ganador|gagnant|vincitore|vencedor|획득자|获胜者|獲勝者|獲得者
@@ -89,9 +95,9 @@ Right-click for automatic height|Rechtsklick für automatische Höhe|Clic derech
 Vendor|Händler|Mercader|Marchand|Mercante|Comerciante|상인|商人|商人|売却
 Auction|Auktion|Subasta|Enchères|Asta|Leilão|경매|拍卖|拍賣|オークション
 Disenchant (partial)|Entzaubern (teilweise)|Desencantar (parcial)|Désenchanter (partiel)|Disincanta (parziale)|Desencantar (parcial)|마력 추출 (일부)|分解（部分估价）|分解（部分估價）|分解（一部）
-Loading item…|Gegenstand wird geladen…|Cargando objeto…|Chargement de l’objet…|Caricamento oggetto…|Carregando item…|아이템 불러오는 중…|正在加载物品…|正在載入物品…|アイテムを読み込み中…
+Loading item…|Gegenstand wird geladen…|Cargando objeto…|Chargement de l’objet…|Caricamento oggetto…|Carregando item…|아이템 불러오는 중...|正在加载物品…|正在載入物品…|アイテムを読み込み中…
 Item data unavailable|Gegenstandsdaten nicht verfügbar|Datos del objeto no disponibles|Données de l’objet indisponibles|Dati dell’oggetto non disponibili|Dados do item indisponíveis|아이템 정보 없음|物品数据不可用|無法取得物品資料|アイテム情報なし
-Inspecting…|Betrachte…|Inspeccionando…|Inspection…|Ispezione…|Inspecionando…|살펴보는 중…|正在观察…|正在觀察…|装備を確認中…
+Inspecting…|Betrachte…|Inspeccionando…|Inspection…|Ispezione…|Inspecionando…|살펴보는 중...|正在观察…|正在觀察…|装備を確認中…
 Player is unavailable in your group|Spieler ist in deiner Gruppe nicht verfügbar|El jugador no está disponible en tu grupo|Joueur indisponible dans votre groupe|Giocatore non disponibile nel gruppo|Jogador indisponível no grupo|그룹에서 플레이어를 찾을 수 없음|在队伍中找不到该玩家|在隊伍中找不到該玩家|グループ内にプレイヤーがいません
 No equipment slot for this drop|Kein Ausrüstungsplatz für diesen Gegenstand|Este objeto no tiene ranura de equipo|Cet objet n’a pas d’emplacement d’équipement|Nessuno slot per questo oggetto|Este item não tem espaço de equipamento|이 아이템은 장착할 수 없음|此物品无法装备|此物品無法裝備|装備できないアイテムです
 Cannot inspect this player right now|Spieler kann gerade nicht betrachtet werden|No se puede inspeccionar al jugador ahora|Impossible d’inspecter ce joueur pour le moment|Impossibile ispezionare il giocatore ora|Não é possível inspecionar o jogador agora|지금은 이 플레이어를 살펴볼 수 없음|现在无法观察该玩家|現在無法觀察該玩家|現在このプレイヤーを確認できません
@@ -105,14 +111,14 @@ Inspected near the roll|Beim Würfeln betrachtet|Inspeccionado cerca de la tirad
 Equipped now|Aktuell ausgerüstet|Equipado ahora|Actuellement équipé|Equipaggiato ora|Equipado agora|현재 장비|当前装备|目前裝備|現在の装備
 Last inspected gear|Zuletzt betrachtete Ausrüstung|Último equipo inspeccionado|Dernier équipement inspecté|Ultimo equipaggiamento ispezionato|Último equipamento inspecionado|마지막으로 확인한 장비|上次观察到的装备|上次觀察到的裝備|前回確認した装備
 Equipment slot is empty|Ausrüstungsplatz ist leer|Ranura de equipo vacía|Emplacement d’équipement vide|Slot equipaggiamento vuoto|Espaço de equipamento vazio|장비 칸이 비어 있음|装备栏位为空|裝備欄位是空的|装備枠が空です
-Slot %d/2 · Click to switch|Platz %d/2 · Klicken zum Wechseln|Ranura %d/2 · Clic para cambiar|Emplacement %d/2 · Cliquer pour changer|Slot %d/2 · Clic per cambiare|Espaço %d/2 · Clique para alternar|슬롯 %d/2 · 클릭하여 전환|栏位 %d/2 · 点击切换|欄位 %d/2 · 點擊切換|装備枠 %d/2 · クリックで切替
+Slot %d/2 · Click to switch|Platz %d/2 · Klicken zum Wechseln|Ranura %d/2 · Clic para cambiar|Emplacement %d/2 · Cliquer pour changer|Slot %d/2 · Clic per cambiare|Espaço %d/2 · Clique para alternar|슬롯 %d/2 / 클릭하여 전환|栏位 %d/2 / 点击切换|欄位 %d/2 / 點擊切換|装備枠 %d/2 / クリックで切替
 No player to compare|Kein Spieler zum Vergleichen|No hay jugador para comparar|Aucun joueur à comparer|Nessun giocatore da confrontare|Nenhum jogador para comparar|비교할 플레이어 없음|没有可比较的玩家|沒有可比較的玩家|比較できるプレイヤーがいません
 Show choices next to loot rolls|Auswahl neben Beutewürfen anzeigen|Mostrar elecciones junto al botín|Afficher les choix près des jets|Mostra le scelte accanto ai tiri|Mostrar escolhas ao lado da rolagem|아이템 주사위 옆에 선택 표시|在战利品掷骰旁显示选择|在戰利品擲骰旁顯示選擇|ロールの横に選択を表示
 Show comparison on roll click|Vergleich beim Klick anzeigen|Comparar al hacer clic|Comparer au clic sur un jet|Confronta al clic sul tiro|Comparar ao clicar na rolagem|클릭하여 장비 비교 표시|点击掷骰记录时显示比较|點擊擲骰記錄時顯示比較|クリックで装備を比較
 Auto|Auto|Auto|Auto|Auto|Auto|자동|自动|自動|自動
 Above|Oben|Arriba|Au-dessus|Sopra|Acima|위|上方|上方|上
 Below|Unten|Abajo|En dessous|Sotto|Abaixo|아래|下方|下方|下
-Clear History...|Verlauf löschen…|Borrar historial…|Effacer l’historique…|Cancella cronologia…|Limpar histórico…|기록 삭제…|清空历史…|清除歷史…|履歴を消去…
+Clear History...|Verlauf löschen…|Borrar historial…|Effacer l’historique…|Cancella cronologia…|Limpar histórico…|기록 삭제...|清空历史…|清除歷史…|履歴を消去…
 Left-click to open History|Linksklick: Verlauf öffnen|Clic izquierdo para abrir el historial|Clic gauche pour ouvrir l’historique|Clic sinistro per aprire la cronologia|Clique esquerdo para abrir o histórico|좌클릭으로 기록 열기|左键打开历史|左鍵開啟歷史|左クリックで履歴を開く
 Right-click to open Options|Rechtsklick: Optionen öffnen|Clic derecho para abrir opciones|Clic droit pour ouvrir les options|Clic destro per aprire le opzioni|Clique direito para abrir as opções|우클릭으로 설정 열기|右键打开设置|右鍵開啟設定|右クリックで設定を開く
 Open History|Verlauf öffnen|Abrir historial|Ouvrir l’historique|Apri cronologia|Abrir histórico|기록 열기|打开历史|開啟歷史|履歴を開く
@@ -134,8 +140,9 @@ end
 
 function locale.Text(english, russian, code)
     code = code or locale.Current()
-    if code == "ruRU" then return russian or english end
     if code == "esMX" then code = "esES" end
     local translations = strings[english]
-    return translations and translations[code] or english
+    local text = code == "ruRU" and russian or translations and translations[code] or english
+    if locale.basicPunctuation then text = text:gsub("…", "..."):gsub("·", "/"):gsub("—", "-") end
+    return text
 end
