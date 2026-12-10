@@ -71,6 +71,32 @@ class CurseForgePublishTests(unittest.TestCase):
         self.assertIn(b"Previous", payload)
         self.assertIn(data, payload)
 
+    def test_recruiter_runtime_resources_must_match_the_tag(self):
+        required = {path: path.encode() for path in publish.GUILD_RECRUITER_RESOURCES}
+        binary = "Media/fonts/AntraktUISans.ttf"
+
+        def recruiter_archive(resources):
+            target = io.BytesIO()
+            with ZipFile(target, "w") as archive:
+                root = "GuildWelcomeForever/"
+                archive.writestr(root + "CHANGELOG.md", HISTORY)
+                archive.writestr(root + "GuildWelcomeForever.toc",
+                                 "## Interface: 16001\n## Version: 1.4.6\n\nRecruiterFonts.lua\n")
+                archive.writestr(root + "RecruiterFonts.lua", b"return {}")
+                for path, content in resources.items():
+                    archive.writestr(root + path, content)
+            return target.getvalue()
+
+        def validate(resources):
+            return publish.archive_game_version(recruiter_archive(resources), "GuildWelcomeForever",
+                                                "forever", "1.4.6", HISTORY, 1840735, required)
+
+        self.assertEqual(validate(required), "1.60.1")
+        with self.assertRaisesRegex(ValueError, "missing runtime resource.*AntraktUISans"):
+            validate({path: content for path, content in required.items() if path != binary})
+        with self.assertRaisesRegex(ValueError, "resource differs from the tag.*AntraktUISans"):
+            validate({**required, binary: b"old font"})
+
     def test_declines_truncated_archive(self):
         data, event = fixture(HISTORY.split("## 1.4.5")[0])
         with self.assertRaisesRegex(ValueError, "changelog differs"):

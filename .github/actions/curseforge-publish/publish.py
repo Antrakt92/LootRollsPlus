@@ -41,6 +41,19 @@ PROJECTS = {
     ),
 }
 
+GUILD_RECRUITER_RESOURCES = (
+    "Bindings.xml",
+    "Media/Icon.tga",
+    "Media/font-star-filled.tga",
+    "Media/font-star-outline.tga",
+    "Media/fonts/AntraktUISans.ttf",
+    "Media/fonts/NOTICE.txt",
+    "Media/fonts/licenses/Apache-2.0.txt",
+    "Media/fonts/licenses/Droid-NOTICE.txt",
+    "Media/fonts/licenses/Droid-README.txt",
+    "Media/fonts/licenses/NotoSans-OFL.txt",
+)
+
 
 def command(*args):
     return subprocess.check_output(args)
@@ -78,7 +91,7 @@ def verify_release_snapshot(repository, tag, published, current):
         raise ValueError("GitHub release assets or channel changed after publication")
 
 
-def archive_game_version(data, addon, flavor, version, changelog, project_id):
+def archive_game_version(data, addon, flavor, version, changelog, project_id, resources=None):
     if not changelog.lstrip().startswith("# ") or HEADING.findall(changelog)[:1] != [version]:
         raise ValueError("Tagged changelog must start with the published version")
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -109,6 +122,12 @@ def archive_game_version(data, addon, flavor, version, changelog, project_id):
         if text(archive.read(f"{addon}/CHANGELOG.md")) != changelog:
             raise ValueError("ZIP changelog differs from the tagged changelog")
         toc = text(archive.read(tocs[0]))
+        for path, expected in (resources or {}).items():
+            member = f"{addon}/{path}"
+            if member not in entries:
+                raise ValueError(f"ZIP is missing runtime resource: {path}")
+            if archive.read(member) != expected:
+                raise ValueError(f"ZIP runtime resource differs from the tag: {path}")
     references = [
         line.replace("\\", "/") for line in map(str.strip, toc.splitlines())
         if line and not line.startswith("#")
@@ -213,7 +232,7 @@ def verify_public_file(project, file_id, name, size, version, prerelease):
     return "public file verified"
 
 
-def make_plan(repository, tag, release, changelog, download):
+def make_plan(repository, tag, release, changelog, download, resources=None):
     project, title, addon, patterns = PROJECTS[repository]
     plan = []
     for flavor, asset in select_assets(release, tag, patterns):
@@ -221,7 +240,7 @@ def make_plan(repository, tag, release, changelog, download):
         data = download(asset)
         if "sha256:" + hashlib.sha256(data).hexdigest() != asset["digest"]:
             raise ValueError(f"ZIP digest mismatch: {name}")
-        version = archive_game_version(data, addon, flavor, tag[1:], changelog, project)
+        version = archive_game_version(data, addon, flavor, tag[1:], changelog, project, resources)
         label = f"{title} {tag[1:]}" + (" Beta" if release["prerelease"] else "")
         plan.append((flavor, name, data, version, f"{label} — {flavor.title()}"))
     return project, plan
@@ -283,10 +302,13 @@ def main():
     verify_release_snapshot(repository, tag, event["release"], release)
     changelog = text(command("git", "show", f"{commit}:CHANGELOG.md"))
     verify_history(commit, tag[1:], changelog)
+    relations = optional_font_relation(repository, os.environ.get("OPTIONAL_ANTRAKT_FONTS", "false"))
+    resources = {}
+    if repository == "Antrakt92/AntraktGuildRecruiter" and relations:
+        resources = {path: command("git", "show", f"{commit}:{path}") for path in GUILD_RECRUITER_RESOURCES}
     project, plan = make_plan(repository, tag, release, changelog, lambda asset: command(
         "gh", "api", "-H", "Accept: application/octet-stream", f"repos/{repository}/releases/assets/{int(asset['id'])}",
-    ))
-    relations = optional_font_relation(repository, os.environ.get("OPTIONAL_ANTRAKT_FONTS", "false"))
+    ), resources)
     token = os.environ.get("CF_API_KEY", "").strip()
     if not token:
         raise ValueError("The marketplace-release environment needs the CF_API_KEY secret")
