@@ -91,6 +91,18 @@ def verify_release_snapshot(repository, tag, published, current):
         raise ValueError("GitHub release assets or channel changed after publication")
 
 
+def toc_runtime_files(toc):
+    return [line.replace("\\", "/") for line in map(str.strip, toc.splitlines())
+            if line and not line.startswith("#")]
+
+
+def tagged_recruiter_resources(commit):
+    toc = "GuildWelcomeForever.toc"
+    toc_bytes = command("git", "show", f"{commit}:{toc}")
+    paths = dict.fromkeys((*toc_runtime_files(text(toc_bytes)), *GUILD_RECRUITER_RESOURCES))
+    return {toc: toc_bytes, **{path: command("git", "show", f"{commit}:{path}") for path in paths}}
+
+
 def archive_game_version(data, addon, flavor, version, changelog, project_id, resources=None):
     if not changelog.lstrip().startswith("# ") or HEADING.findall(changelog)[:1] != [version]:
         raise ValueError("Tagged changelog must start with the published version")
@@ -128,10 +140,7 @@ def archive_game_version(data, addon, flavor, version, changelog, project_id, re
                 raise ValueError(f"ZIP is missing runtime resource: {path}")
             if archive.read(member) != expected:
                 raise ValueError(f"ZIP runtime resource differs from the tag: {path}")
-    references = [
-        line.replace("\\", "/") for line in map(str.strip, toc.splitlines())
-        if line and not line.startswith("#")
-    ]
+    references = toc_runtime_files(toc)
     if not references:
         raise ValueError("ZIP TOC contains no runtime files")
     for reference in references:
@@ -305,7 +314,7 @@ def main():
     relations = optional_font_relation(repository, os.environ.get("OPTIONAL_ANTRAKT_FONTS", "false"))
     resources = {}
     if repository == "Antrakt92/AntraktGuildRecruiter" and relations:
-        resources = {path: command("git", "show", f"{commit}:{path}") for path in GUILD_RECRUITER_RESOURCES}
+        resources = tagged_recruiter_resources(commit)
     project, plan = make_plan(repository, tag, release, changelog, lambda asset: command(
         "gh", "api", "-H", "Accept: application/octet-stream", f"repos/{repository}/releases/assets/{int(asset['id'])}",
     ), resources)

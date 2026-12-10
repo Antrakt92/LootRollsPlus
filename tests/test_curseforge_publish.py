@@ -72,7 +72,15 @@ class CurseForgePublishTests(unittest.TestCase):
         self.assertIn(data, payload)
 
     def test_recruiter_runtime_resources_must_match_the_tag(self):
-        required = {path: path.encode() for path in publish.GUILD_RECRUITER_RESOURCES}
+        toc = b"## Interface: 16001\n## Version: 1.4.6\n\nRecruiterFonts.lua\n"
+        source = {
+            "GuildWelcomeForever.toc": toc,
+            "RecruiterFonts.lua": b"return {}",
+            **{path: path.encode() for path in publish.GUILD_RECRUITER_RESOURCES},
+        }
+        with patch.object(publish, "command", side_effect=lambda *args: source[args[-1].split(":", 1)[1]]):
+            required = publish.tagged_recruiter_resources("tag-commit")
+        self.assertEqual(required, source)
         binary = "Media/fonts/AntraktUISans.ttf"
 
         def recruiter_archive(resources):
@@ -80,9 +88,6 @@ class CurseForgePublishTests(unittest.TestCase):
             with ZipFile(target, "w") as archive:
                 root = "GuildWelcomeForever/"
                 archive.writestr(root + "CHANGELOG.md", HISTORY)
-                archive.writestr(root + "GuildWelcomeForever.toc",
-                                 "## Interface: 16001\n## Version: 1.4.6\n\nRecruiterFonts.lua\n")
-                archive.writestr(root + "RecruiterFonts.lua", b"return {}")
                 for path, content in resources.items():
                     archive.writestr(root + path, content)
             return target.getvalue()
@@ -96,6 +101,11 @@ class CurseForgePublishTests(unittest.TestCase):
             validate({path: content for path, content in required.items() if path != binary})
         with self.assertRaisesRegex(ValueError, "resource differs from the tag.*AntraktUISans"):
             validate({**required, binary: b"old font"})
+
+        with self.assertRaisesRegex(ValueError, "resource differs from the tag.*RecruiterFonts.lua"):
+            validate({**required, "RecruiterFonts.lua": b"return nil"})
+        with self.assertRaisesRegex(ValueError, "resource differs from the tag.*GuildWelcomeForever.toc"):
+            validate({**required, "GuildWelcomeForever.toc": toc + b"# changed"})
 
     def test_declines_truncated_archive(self):
         data, event = fixture(HISTORY.split("## 1.4.5")[0])
