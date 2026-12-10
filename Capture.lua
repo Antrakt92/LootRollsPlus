@@ -19,6 +19,7 @@ local DROP_READ_RETRIES = 4
 local CHAT_LINK_RETRY_INTERVAL = 0.25
 local CHAT_LINK_RETRIES = 4
 local CHAT_COUNTDOWN_TOLERANCE = 0.1
+local CHAT_COUNTDOWN_ROUNDING = 0.001
 
 local function clean(value, expectedType)
     if isSecret(value) or type(value) ~= expectedType then return nil end
@@ -734,9 +735,14 @@ function ns.NewCapture(callbacks)
         rollID = id(rollID)
         if not rollID then return end
         local pending = pendingChatLinks[rollID]
-        pendingChatLinks[rollID] = nil
         local duration = clean(rollTime, "number")
-        if not duration or duration <= 0 then return end
+        -- An unreadable START cannot displace the countdown from a clean START.
+        -- Only millisecond rounding can be accepted as proof of the same roll.
+        if not duration or duration <= 0 then
+            if pending then pending.maskedStart = true end
+            return
+        end
+        pendingChatLinks[rollID] = nil
         local link, identity = itemLink(read(_G.GetLootRollItemLink, rollID))
         local observedAt = time()
         local historyStart = clean(read(api.GetLootHistoryTime), "number")
@@ -751,8 +757,9 @@ function ns.NewCapture(callbacks)
         local deadline = now and remaining and remaining > 0
             and remaining <= math.min(180000, duration + CHAT_COUNTDOWN_TOLERANCE * 1000)
             and type(_G.GetActiveLootRollIDs) == "function" and now + remaining / 1000
+        local pendingTolerance = pending and pending.maskedStart and CHAT_COUNTDOWN_ROUNDING or CHAT_COUNTDOWN_TOLERANCE
         if pending and (pending.cachedIdentity or not identity) and deadline
-            and math.abs(deadline - pending.deadline) <= CHAT_COUNTDOWN_TOLERANCE then
+            and math.abs(deadline - pending.deadline) <= pendingTolerance then
             -- Repeated START for the same countdown must not abandon a recheck.
             pendingChatLinks[rollID] = pending
             return
@@ -795,8 +802,9 @@ function ns.NewCapture(callbacks)
             attempts = attempts + 1
             local current = clean(read(_G.GetTime), "number")
             local left = clean(read(_G.GetLootRollTimeLeft, rollID), "number")
+            local tolerance = token.maskedStart and CHAT_COUNTDOWN_ROUNDING or CHAT_COUNTDOWN_TOLERANCE
             if not current or current <= now or current >= deadline or current > expires or (left and (left <= 0
-                or math.abs(current + left / 1000 - deadline) > CHAT_COUNTDOWN_TOLERANCE)) then
+                or math.abs(current + left / 1000 - deadline) > tolerance)) then
                 pendingChatLinks[rollID] = nil
                 return
             end
@@ -1370,12 +1378,19 @@ function ns.NewCapture(callbacks)
 
     local function baseline()
         captureStart = clean(read(api.GetLootHistoryTime), "number")
+        -- Group drops without an encounter can be available in bucket zero
+        -- even when the encounter listing does not include that bucket.
+        local visited = { [0] = true }
+        scanEncounter(0, true)
         local encounters = clean(read(api.GetAllEncounterInfos), "table")
         if not encounters then return end
         for _, raw in ipairs(encounters) do
             local encounter = clean(raw, "table")
             local encounterID = encounter and id(encounter.encounterID)
-            if encounterID then scanEncounter(encounterID, true) end
+            if encounterID and not visited[encounterID] then
+                visited[encounterID] = true
+                scanEncounter(encounterID, true)
+            end
         end
     end
 

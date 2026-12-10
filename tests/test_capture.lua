@@ -178,6 +178,25 @@ engine:Start()
 assert(#row == 0 and #notices == 1 and notices[1].entry == oldEntry and oldEntry.winnerValue == 97)
 oldEntry = nil
 
+do
+    local readRows = C_LootHistory.GetSortedDropsForEncounter
+    local winner = roll("Priest", "PRIEST", 3, 92)
+    local saved = drop(2702, clock - 1, {winner}, winner)
+    C_LootHistory.GetSortedDropsForEncounter = function(encounter)
+        if encounter == 0 then return {saved, drop(2703, clock - 1, {winner}, winner)} end
+        return readRows(encounter)
+    end
+    oldEntry = { encounterID = 0, lootListKey = saved.lootListKey, startTime = saved.startTime, link = link,
+        rolls = {{ name = "Priest", class = "PRIEST", type = "greed" }} }
+    setDrops()
+    engine = new()
+    engine:Start()
+    assert(oldEntry.winnerValue == 92 and #notices == 1 and notices[1].skipInspection and #row == 0,
+        "baseline must restore saved encounter-zero rolls without importing unrelated history")
+    C_LootHistory.GetSortedDropsForEncounter = readRows
+    oldEntry = nil
+end
+
 for _, result in ipairs({"recovered", "recycled", "fresh update", "cancelled"}) do
     local winner = roll("Priest", "PRIEST", 3, secret)
     winner.playerGUID = "Player-Priest"
@@ -1901,6 +1920,23 @@ do
     links[rollID] = link
     advance(0.25)
     assert(#row == 0, "a duplicate START must not extend the original cold-link retry window")
+
+    startCold(nil)
+    advance(0.25)
+    engine:HandleEvent("START_LOOT_ROLL", rollID, secret)
+    links[rollID] = link
+    advance(0.25)
+    assert(#row == 1 and row[1].link == link,
+        "an unreadable repeated START must preserve the initial trusted cold-link retry")
+
+    for _, gap in ipairs({0.05, 0.25}) do
+        startCold(nil)
+        advance(gap)
+        startedAt, links[rollID] = GetTime(), otherLink
+        engine:HandleEvent("START_LOOT_ROLL", rollID, secret)
+        advance(0.25)
+        assert(#row == 0, "an unreadable replacement START must not give an old retry a new countdown")
+    end
 
     startCold(nil, true)
     unreadableCountdown, links[rollID] = false, link
