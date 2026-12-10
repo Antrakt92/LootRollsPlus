@@ -81,9 +81,9 @@ local function drawPlayer(row, player, short)
     display.SetClassIcon(row.classIcon, row.classUnknown, player and player.name, player and player.class)
     if player then
         local name = short and display.ShortName(player.name) or player.name
-        row.name:SetText(display.ColoredName(name, player.class))
+        ns.Appearance.SetText(row.name, display.ColoredName(name, player.class))
     else
-        row.name:SetText("")
+        ns.Appearance.SetText(row.name, "")
     end
 end
 
@@ -588,7 +588,7 @@ showDetails = function(card, reset)
         end
     end
     details.players = players
-    details.title:SetText(entry.link or display.Escape(entry.name or ""))
+    ns.Appearance.SetText(details.title, entry.link or display.Escape(entry.name or ""))
     details:SetWidth(card:GetWidth())
     local available = details:GetWidth() - 2 * PADDING - 2
     local filterGap = 2
@@ -816,7 +816,7 @@ local function demoAnchor(index, entry)
     anchor.link = entry.link
     anchor.tag:SetText(tint(messages.demoLabel, "ffadadad"))
     anchor.icon:SetTexture(entry.icon or 134400)
-    anchor.title:SetText(display.Escape(entry.name))
+    ns.Appearance.SetText(anchor.title, display.Escape(entry.name))
     anchor:Show()
     return anchor
 end

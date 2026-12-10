@@ -479,7 +479,7 @@ local function SetResult(row, name, class, measuredWidth)
         local minimum = STATUS_WIDTH - 81
         width = finite(measuredWidth) and math.max(minimum, math.min(STATUS_WIDTH, math.ceil(measuredWidth))) or minimum
         itemInset = itemInset + width - minimum
-        row.player:SetText(display.ColoredName(display.ShortName(name), class))
+        ns.Appearance.SetText(row.player, display.ColoredName(display.ShortName(name), class))
     else
         row.right:SetPoint("RIGHT", -2, 0)
     end
@@ -502,7 +502,7 @@ local function FillRow(row, e)
     local icon = ItemIcon(e.link)
     row.icon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
     row.icon:Show()
-    row.left:SetText(e.link)
+    ns.Appearance.SetText(row.left, e.link)
     local status, warning, name, class = StatusText(e)
     row.displayedPlayer, row.displayedClass = name, class
     row.displayedGUID = name and capture:GetParticipantGUID(e, name)
@@ -985,7 +985,7 @@ local function BuildEntries(presentationOnly)
             local separator = ns.Locale.Separator()
             local context = group.visit and (MarkupText(group.visit.name) .. separator .. date("%H:%M", group.visit.startedAt))
                 or not group.imported and Label("No dungeon recorded", "Подземелье не записано") or nil
-            header:SetText(prefix and context and (prefix .. separator .. context) or prefix or context)
+            ns.Appearance.SetText(header, prefix and context and (prefix .. separator .. context) or prefix or context)
             header:Show()
             offset = offset + ROW_H + 4
         end
@@ -1006,7 +1006,7 @@ local function BuildEntries(presentationOnly)
             local item = "|cff9a9a9a" .. date("%H:%M", e.t) .. "|r " .. e.link
             local source = ItemLine(e)
             if source then item = item .. "|cff9a9a9a" .. ns.Locale.Separator() .. MarkupText(source) .. "|r" end
-            row.left:SetText(item)
+            ns.Appearance.SetText(row.left, item)
             offset = offset + ROW_H
         end
     end

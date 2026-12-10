@@ -25,7 +25,9 @@ local textRegions = setmetatable({}, { __mode = "k" })
 local tooltipFonts = setmetatable({}, { __mode = "k" })
 local bindings = {}
 local catalog, byID, usablePaths = {}, {}, {}
-local db, changed, effectivePath, probe, probeFont, activePicker
+local db, changed, effectivePath, effectiveFace, probe, probeFont, activePicker
+local isSecret = issecretvalue or function() return false end
+local fontForText
 
 local function supports(font, code)
     if font.region and (code == "zhCN" or code == "zhTW") and font.region ~= code then return false end
@@ -70,10 +72,13 @@ local function nativeCovers(code)
     return not scripts[code] or locale.Client() == code
 end
 
+local function pathKey(path)
+    return path:lower():gsub("/", "\\")
+end
+
 local function effectiveFont(region, path, size)
     local actual, actualSize = region:GetFont()
-    return type(actual) == "string" and actual:lower():gsub("/", "\\") == path:lower():gsub("/", "\\")
-        and actualSize == size
+    return type(actual) == "string" and pathKey(actual) == pathKey(path) and actualSize == size
 end
 
 local function applyFont(region, original, path)
@@ -99,6 +104,33 @@ function appearance.Text(parent, ...)
     return appearance.Track(parent:CreateFontString(...))
 end
 
+local function applyTextFont(region, original)
+    local path = fontForText(original[1], original.text)
+    if original.applied == path then return end
+    if applyFont(region, original, path) then
+        original.applied = path
+    else
+        applyFont(region, original)
+        original.applied = original[1]
+    end
+end
+
+function appearance.SetText(region, text)
+    local original = textRegions[region]
+    if original then
+        if not isSecret(text) then
+            if not original.dynamic or original.text ~= text then
+                original.dynamic, original.text = true, text
+                applyTextFont(region, original)
+            end
+        else
+            original.dynamic, original.text = true, nil
+            applyTextFont(region, original)
+        end
+    end
+    region:SetText(text)
+end
+
 local function restoreTooltip(tooltip)
     local originals = tooltipFonts[tooltip]
     for region, font in pairs(originals) do
@@ -108,25 +140,31 @@ local function restoreTooltip(tooltip)
 end
 
 function appearance.StyleTooltip(tooltip, firstLine)
-    if not effectivePath then return end
     local originals = tooltipFonts[tooltip]
-    if not originals then
-        originals = {}
-        tooltipFonts[tooltip] = originals
-        tooltip:HookScript("OnHide", restoreTooltip)
-        if hooksecurefunc then
-            hooksecurefunc(tooltip, "ClearLines", restoreTooltip)
-            hooksecurefunc(tooltip, "SetOwner", restoreTooltip)
-        end
-    end
     for i = firstLine, tooltip:NumLines() do
         local left, right = tooltip:GetLeftLine(i), tooltip:GetRightLine(i)
         for _, region in pairs({ left, right }) do
-            if not originals[region] then
-                local path, size, flags = region:GetFont()
-                if type(path) == "string" and type(size) == "number" then originals[region] = { path, size, flags } end
+            local original = originals and originals[region]
+            local path, size, flags
+            if original then path, size, flags = unpack(original)
+            else path, size, flags = region:GetFont() end
+            if type(path) == "string" and type(size) == "number" then
+                local face = fontForText(path, region:GetText())
+                if face ~= path or original then
+                    if not originals then
+                        originals = {}
+                        tooltipFonts[tooltip] = originals
+                        tooltip:HookScript("OnHide", restoreTooltip)
+                        if hooksecurefunc then
+                            hooksecurefunc(tooltip, "ClearLines", restoreTooltip)
+                            hooksecurefunc(tooltip, "SetOwner", restoreTooltip)
+                        end
+                    end
+                    original = original or { path, size, flags }
+                    originals[region] = original
+                    applyFont(region, original, face)
+                end
             end
-            if originals[region] then applyFont(region, originals[region], effectivePath) end
         end
     end
 end
@@ -149,6 +187,83 @@ local function canLoad(path)
     if probeFont[1] then applyFont(probe, probeFont) end
     if loaded then usablePaths[path] = true end
     return loaded
+end
+
+-- Item and player text follows the data source, so it can have a different
+-- script from both the game and the addon UI.
+local function textScripts(text)
+    if isSecret(text) or type(text) ~= "string" or not text:find("[\128-\255]") then return end
+    text = text:gsub("|H[^|]*|h(.-)|h", "%1"):gsub("|T.-|t", ""):gsub("|A.-|a", "")
+        :gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[%w_]+:", ""):gsub("|r", "")
+    local needs = {}
+    local i = text:find("[\128-\255]")
+    while i do
+        local lead = text:byte(i)
+        local width = lead >= 194 and lead <= 244 and (lead < 224 and 2 or lead < 240 and 3 or 4)
+        if not width then return nil, true end
+        local code = lead % 2 ^ (7 - width)
+        for j = i + 1, i + width - 1 do
+            local byte = text:byte(j)
+            if not byte or byte < 128 or byte > 191 then return nil, true end
+            code = code * 64 + byte - 128
+        end
+        if width == 3 and code < 0x800 or width == 4 and code < 0x10000
+            or code >= 0xD800 and code <= 0xDFFF or code > 0x10FFFF then return nil, true end
+        if code >= 0x400 and code <= 0x52F or code >= 0xA640 and code <= 0xA69F then needs.ruRU = true
+        elseif code >= 0x1100 and code <= 0x11FF or code >= 0x3130 and code <= 0x318F
+            or code >= 0xAC00 and code <= 0xD7FF then needs.koKR = true
+        elseif code >= 0x3040 and code <= 0x30FF or code >= 0x31F0 and code <= 0x31FF
+            or code >= 0xFF66 and code <= 0xFF9F then needs.jaJP = true
+        elseif code >= 0x3105 and code <= 0x312F then needs.zhTW = true
+        elseif code == 0x3005 or code >= 0x3400 and code <= 0x9FFF or code >= 0xF900 and code <= 0xFAFF then needs.han = true
+        elseif code >= 0xC0 and code <= 0x24F or code >= 0x300 and code <= 0x36F
+            or code >= 0x1E00 and code <= 0x1EFF then needs.latin = true
+        elseif code >= 0x370 and code <= 0x3FF or code >= 0x530 and code < 0x1100 or code >= 0x10000 then
+            return nil, true
+        end
+        i = text:find("[\128-\255]", i + width)
+    end
+    if needs.han then
+        local client = locale.Client()
+        if not needs.jaJP then needs[client == "zhTW" and "zhTW" or "zhCN"] = true end
+        needs.han = nil
+    end
+    if not next(needs) then return end
+    if text:find("[A-Za-z0-9]") then needs.enUS = true end
+    return needs
+end
+
+local function coversText(font, needs)
+    if not font then return false end
+    for code in pairs(needs) do
+        if code == "latin" then
+            if not font.latin then return false end
+        elseif not supports(font, code) or code == "koKR" and font.id == "do-hyeon" then
+            return false
+        end
+    end
+    return true
+end
+
+fontForText = function(originalPath, text)
+    local needs, unknown = textScripts(text)
+    if unknown then return originalPath end
+    if not needs or coversText(effectiveFace, needs) then return effectivePath or originalPath end
+
+    -- Preserve the client font for text in its own script. Otherwise prefer
+    -- a tested Blizzard fallback before loading an optional provider face.
+    local native = true
+    for code in pairs(needs) do
+        if code ~= "latin" and code ~= "enUS" and code ~= locale.Client() then native = false; break end
+    end
+    if native then return originalPath end
+    for _, font in ipairs(gameFonts) do
+        if coversText(font, needs) and canLoad(font.path) then return font.path end
+    end
+    for _, font in ipairs(catalog) do
+        if coversText(font, needs) and canLoad(font.path) then return font.path end
+    end
+    return originalPath
 end
 
 local function compatible(font, code)
@@ -180,11 +295,16 @@ local function apply(code, id, updateCaption)
     local basic = font and not font.latin and font.latinLocales and font.latinLocales.enUS or nil
     if code == locale.Current() and path == effectivePath and basic == locale.basicPunctuation and not updateCaption then return end
     locale.Set(code, basic)
-    if path ~= effectivePath then
+    local pathChanged = path ~= effectivePath
+    if pathChanged then
         for tooltip in pairs(tooltipFonts) do restoreTooltip(tooltip) end
-        effectivePath = path
-        for region, original in pairs(textRegions) do
-            if not applyFont(region, original, path) then applyFont(region, original) end
+    end
+    effectivePath, effectiveFace = path, font
+    for region, original in pairs(textRegions) do
+        if original.dynamic then
+            applyTextFont(region, original)
+        elseif pathChanged and not applyFont(region, original, path) then
+            applyFont(region, original)
         end
     end
     for _, update in ipairs(bindings) do update() end

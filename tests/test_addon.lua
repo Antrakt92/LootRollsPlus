@@ -683,15 +683,32 @@ do
         "starring a font must keep the picker open and leave the selected font alone")
     click(owned)
     assert(LootRollsPlusDB.fontID == "test-jp" and font.text:GetFont() == fontPath)
+    local playerText = latestNS.Appearance.Text(LootRollsPlusFrame, nil, "OVERLAY", "GameFontHighlightSmall")
+    local render = latestNS.Appearance.SetText
+    render(playerText, "|cfff58cbaТрупосвет|r")
+    assert(playerText:GetFont() == "Fonts\\ARIALN.TTF" and playerText:GetText():find("Трупосвет", 1, true),
+        "Cyrillic names need their own readable font even when the UI font lacks Cyrillic")
+    render(playerText, "|cnIQ3:|Hitem:123|h[Рунный клинок]|h|r")
+    assert(playerText:GetFont() == "Fonts\\ARIALN.TTF", "extract the displayed name from a colored hyperlink")
+    render(playerText, "東京カナ")
+    assert(playerText:GetFont() == fontPath, "keep a chosen font that covers the text")
+    render(playerText, "Arthas")
+    assert(playerText:GetFont() == fontPath and LootRollsPlusDB.fontID == "test-jp",
+        "reusing a row must clear the fallback without changing the saved font")
     local tooltip = CreateFrame("GameTooltip", nil, UIParent, "GameTooltipTemplate")
     local untouched, styled = tooltip:CreateFontString(), tooltip:CreateFontString()
     tooltip.plainLines = { untouched, styled }
     latestNS.Appearance.StyleTooltip(tooltip, 2)
     assert(styled:GetFont() == fontPath and untouched:GetFont() == "Fonts\\FRIZQT__.TTF")
+    styled:SetText("|A:lootroll-icon-need:8:8|a |cfff58cbaТрупосвет|r")
+    latestNS.Appearance.StyleTooltip(tooltip, 2)
+    assert(styled:GetFont() == "Fonts\\ARIALN.TTF", "the participant tooltip needs the same per-line fallback")
     tooltip:Hide()
     assert(styled:GetFont() == "Fonts\\FRIZQT__.TTF", "tooltip fonts must be restored before reuse")
     useFontProvider("Interface\\AddOns\\Other\\Test-JP.ttf")
     assert(latestNS.Locale.Current() == "enUS" and font.text:GetFont() == "Fonts\\FRIZQT__.TTF")
+    render(playerText, "Лилия")
+    assert(playerText:GetFont() == "Fonts\\ARIALN.TTF", "Cyrillic fallback must also work without Antrakt Fonts")
     assert(LootRollsPlusDB.uiLocale == "jaJP" and LootRollsPlusDB.fontID == "test-jp", "fallback must preserve preferences")
     widget.SetFont = function(self, path, size, flags)
         if path ~= fontPath then return originalSetFont(self, path, size, flags) end
