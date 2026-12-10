@@ -16,9 +16,9 @@ local oldEntry
 local function new()
     row, notices, removed, replacements = {}, {}, {}, {}
     return ns.NewCapture({
-        onDrop = function(drop, isNew)
+        onDrop = function(drop, isNew, skipInspection)
             if isNew then row[#row + 1] = drop end
-            notices[#notices + 1] = { entry = drop, new = isNew }
+            notices[#notices + 1] = { entry = drop, new = isNew, skipInspection = skipInspection }
         end,
         onRemove = function(drop, replacement)
             for i, entry in ipairs(row) do
@@ -29,8 +29,9 @@ local function new()
         end,
         getExisting = function(e, k, t, value)
             if oldEntry and e == oldEntry.encounterID and k == oldEntry.lootListKey
-                and t == oldEntry.startTime and value == oldEntry.link then
-                return oldEntry
+                and t == oldEntry.startTime then
+                if value == nil then return nil, true end
+                if value == oldEntry.link then return oldEntry end
             end
         end,
     })
@@ -175,6 +176,100 @@ engine = new()
 engine:Start()
 assert(#row == 0 and #notices == 1 and notices[1].entry == oldEntry and oldEntry.winnerValue == 97)
 oldEntry = nil
+
+for _, result in ipairs({"recovered", "recycled", "fresh update", "cancelled"}) do
+    local winner = roll("Priest", "PRIEST", 3, secret)
+    winner.playerGUID = "Player-Priest"
+    local saved = drop(2700, clock - 1, {winner}, winner)
+    oldEntry = { encounterID = 7, lootListKey = saved.lootListKey, startTime = saved.startTime, link = link,
+        rolls = {{ name = "Priest", class = "PRIEST", type = "greed" }} }
+    local untracked = drop(2701, clock - 1, {winner}, winner)
+    setDrops(saved, untracked)
+    engine = new()
+    engine:Start()
+    assert(oldEntry.done and not oldEntry.winnerValue and #notices == 1 and notices[1].skipInspection)
+    if result == "fresh update" then
+        emitDrop(engine, saved.lootListKey)
+    elseif result == "cancelled" then
+        engine:CancelPendingReads()
+    elseif result == "recycled" then
+        setDrops(drop(saved.lootListKey, clock, {winner}, winner), untracked)
+    end
+    winner.roll = 92
+    advance(0.5)
+    assert(#row == 0, "a baseline retry must never add an untracked or recycled drop")
+    if result == "recovered" or result == "fresh update" then
+        assert(oldEntry.winnerValue == 92 and #notices == 2, "reload must recover a temporarily masked result")
+        assert(notices[2].skipInspection == (result == "recovered"),
+            "only a fresh event may resume automatic inspection")
+    else
+        assert(not oldEntry.winnerValue and #notices == 1, "an obsolete baseline retry must not update history")
+    end
+    oldEntry = nil
+end
+
+for _, result in ipairs({"same choice", "changed choice"}) do
+    local vote = roll("Priest", "PRIEST", 0, secret)
+    vote.playerGUID = "Player-Priest"
+    local saved = drop(2702, clock - 1, {vote})
+    oldEntry = { encounterID = 7, lootListKey = saved.lootListKey, startTime = saved.startTime, link = link,
+        rolls = {{ name = "Priest", class = "PRIEST", type = "need", value = 92 }} }
+    setDrops(saved)
+    engine = new()
+    engine:Start()
+    assert(oldEntry.rolls[1].value == 92, "a masked reload snapshot must retain the saved pending vote")
+    if result == "same choice" then
+        vote.roll = 97
+        advance(0.5)
+        assert(oldEntry.rolls[1].value == 97 and notices[#notices].skipInspection)
+    else
+        vote.state, vote.roll = 3, 83
+        emitDrop(engine, saved.lootListKey)
+        assert(oldEntry.rolls[1].type == "greed" and oldEntry.rolls[1].value == 83)
+        assert(not notices[#notices].skipInspection, "restored pending rolls must accept inspections after a live update")
+    end
+    assert(#row == 0, "updates must stay on the original saved drop")
+    oldEntry = nil
+end
+
+for _, result in ipairs({"same start", "stale first", "recycled key", "no archive"}) do
+    local readDrop, reads = C_LootHistory.GetSortedInfoForDrop, 0
+    local winner = roll("Priest", "PRIEST", 3, 92)
+    local saved = drop(2703, clock - 1, {winner}, winner)
+    local archive = { encounterID = 7, lootListKey = saved.lootListKey, startTime = saved.startTime, link = link, rolls = {} }
+    if result ~= "no archive" then oldEntry = archive end
+    function C_LootHistory.GetSortedInfoForDrop(encounter, key)
+        if key == saved.lootListKey then reads = reads + 1 end
+        return readDrop(encounter, key)
+    end
+    saved.itemHyperlink = secret
+    setDrops(saved)
+    engine = new()
+    engine:Start()
+    assert(#notices == 0)
+    saved.itemHyperlink = link
+    if result == "stale first" then
+        setDrops(drop(saved.lootListKey, saved.startTime - 1, {winner}, winner))
+        advance(0.5)
+        assert(#notices == 0, "an older generation must not take the masked drop's place")
+        setDrops(saved)
+    elseif result == "recycled key" then
+        setDrops(drop(saved.lootListKey, clock, {winner}, winner))
+    end
+    advance(0.5)
+    assert(#row == 0, "a metadata retry during reload must never import unrelated drops")
+    if result == "no archive" then
+        assert(reads == 0, "no native detail reads are needed without a matching saved row")
+    end
+    if result == "same start" or result == "stale first" then
+        assert(archive.winnerValue == 92 and #notices == 1 and notices[1].skipInspection,
+            "reload must recover the saved drop once its link becomes readable")
+    else
+        assert(not archive.done and #notices == 0)
+    end
+    C_LootHistory.GetSortedInfoForDrop = readDrop
+    oldEntry = nil
+end
 
 local function start(which, itemLink)
     links[which] = itemLink or link

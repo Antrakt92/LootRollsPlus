@@ -3000,8 +3000,9 @@ do
     function InCombatLockdown() return false end
     local requests = 0
     function NotifyInspect() requests = requests + 1 end
-    for _, scenario in ipairs({"ready", "cold", "oldEpoch"}) do
-        local offset = scenario == "oldEpoch" and 30 or 0
+    for _, scenario in ipairs({"ready", "cold", "oldEpoch", "maskedLink", "maskedLinkOldEpoch"}) do
+        local maskedLink = scenario:find("maskedLink", 1, true) == 1
+        local offset = (scenario == "oldEpoch" or scenario == "maskedLinkOldEpoch") and 30 or 0
         local when, start = wallTime - 20 - offset, historyTime - 20
         local day, key = date("%Y-%m-%d", when), 3900 + offset
         local saved = {t = when, startTime = start, encounterID = 20, lootListKey = key,
@@ -3013,23 +3014,27 @@ do
         local winner = {playerName = "Other Mage", playerClass = "MAGE", playerGUID = "Player-Mage",
             state = 0, roll = hiddenScore}
         local other = {playerName = "Second Voter", playerClass = "ROGUE", playerGUID = "Player-Rogue", state = 3, roll = 79}
-        local result = {lootListKey = key, itemHyperlink = cloth, startTime = start, rollInfos = {winner, other}, winner = winner}
+        local result = {lootListKey = key, itemHyperlink = maskedLink and hiddenScore or cloth,
+            startTime = start, rollInfos = {winner, other}, winner = winner}
         LootRollsPlusCharDB.days = {[day] = {saved}}
         drops[key] = result
         C_LootHistory.GetSortedDropsForEncounter = function() return {result} end
         local getLootClock = C_LootHistory.GetLootHistoryTime
-        if scenario ~= "ready" then C_LootHistory.GetLootHistoryTime = function() return nil end end
+        if scenario == "cold" or scenario == "oldEpoch" then
+            C_LootHistory.GetLootHistoryTime = function() return nil end
+        end
         loadAddon(true)
         if scenario ~= "ready" then
             assert(saved.winnerValue == nil and #LootRollsPlusCharDB.days[day] == 1,
-                "a missing loot clock must not admit a duplicate or attach an unverified result")
+                "missing loot metadata must not admit a duplicate or attach an unverified result")
         end
         C_LootHistory.GetLootHistoryTime = getLootClock
-        if scenario == "cold" then
-            winner.roll = 96
+        if scenario == "cold" or maskedLink then
+            winner.roll, result.itemHyperlink = 96, cloth
             timerNow = timerNow + 0.5
             flushTimers()
-            assert(saved.winnerValue == 96, "an exact saved roll must recover when the loot clock returns without another event")
+            assert(saved.winnerValue == (offset == 0 and 96 or nil),
+                "recovered loot metadata must restore only an exact saved roll without another event")
         end
         assert(saved.rolls[1].value == 96, "a masked reload snapshot cannot erase a saved score")
         winner.roll = nil

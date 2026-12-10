@@ -1049,7 +1049,10 @@ function ns.NewCapture(callbacks)
                 slot.entry, slot.awaitingClock = callbacks.getExisting(encounterID, lootListKey, startTime, link, slot.startedAt)
             end
             if slot.awaitingClock then return false end
-            if slot.entry and slot.entry.done == true then slot.restoredChoiceChanges = {} end
+            if slot.entry then
+                slot.restoredChoiceChanges = {}
+                slot.restoredCompleted = slot.entry.done == true
+            end
             slot.ignored = not slot.entry and slot.ignoreUnmatched
             slot.ignoreUnmatched = nil
             if slot.ignored then return true end
@@ -1229,7 +1232,7 @@ function ns.NewCapture(callbacks)
         if fallbackAvailable and not baseline and entry.done and not wasDone then
             rememberNativeCompletion(slot, observedAt)
         end
-        if changed or bindingsChanged then callbacks.onDrop(entry, isNew, baseline or slot.restoredChoiceChanges ~= nil) end
+        if changed or bindingsChanged then callbacks.onDrop(entry, isNew, baseline or slot.restoredCompleted == true) end
         return complete
     end
 
@@ -1275,7 +1278,7 @@ function ns.NewCapture(callbacks)
         return slot and (startTime < slot.startTime or (startTime == slot.startTime and identity ~= slot.identity))
     end
 
-    local function retryDropUpdate(encounterID, lootListKey, slot, deadline, reportedStart)
+    local function retryDropUpdate(encounterID, lootListKey, slot, deadline, reportedStart, baseline)
         local expectedStart = reportedStart and (not slot or reportedStart > slot.startTime) and reportedStart
         if slot and slot.ignored and not expectedStart then return end
         local drops = bucket(encounterID)
@@ -1286,6 +1289,7 @@ function ns.NewCapture(callbacks)
         local retries = readRetries[drops]
         local pending = retries and retries[lootListKey]
         if pending then
+            if not baseline then pending.baseline = nil end
             -- Fresh events may authorize a later unseen start without extending the retry.
             if expectedStart and (not pending.expectedStart or expectedStart > pending.expectedStart) then
                 pending.expectedStart, pending.startLimit = expectedStart, expectedStart
@@ -1300,12 +1304,12 @@ function ns.NewCapture(callbacks)
             if not drop or not startTime or not identity or staleDrop(slot, startTime, identity)
                 or (retry.expectedStart and startTime < retry.expectedStart) then return false end
             if startTime <= retry.startLimit then
-                local complete = snapshotDrop(encounterID, lootListKey, drop, getSourceName(encounterID), false, nil, retry)
+                local complete = snapshotDrop(encounterID, lootListKey, drop, getSourceName(encounterID), retry.baseline, nil, retry)
                 slot = drops[lootListKey]
                 return complete
             end
             return true
-        end, deadline, {startLimit = startLimit, expectedStart = expectedStart})
+        end, deadline, {startLimit = startLimit, expectedStart = expectedStart, baseline = baseline})
     end
 
     local function scanEncounter(encounterID, baseline, startLimit, confirmed, deadline)
@@ -1326,12 +1330,16 @@ function ns.NewCapture(callbacks)
                 and (not startLimit or not startTime or startTime <= startLimit) then
                 local slot = drops[lootListKey]
                 if not startTime or not identity or staleDrop(slot, startTime, identity) then
-                    if not baseline then
-                        if not startLimit or slot or startTime then
-                            retryDropUpdate(encounterID, lootListKey, slot, deadline, not identity and startTime)
-                        else
-                            complete = false
+                    if baseline then
+                        -- A readable key and start can recheck one exact generation without importing old drops.
+                        if callbacks.getExisting and startTime and not identity then
+                            local _, mayRestore = callbacks.getExisting(encounterID, lootListKey, startTime)
+                            if mayRestore then retryDropUpdate(encounterID, lootListKey, slot, deadline, startTime, true) end
                         end
+                    elseif not startLimit or slot or startTime then
+                        retryDropUpdate(encounterID, lootListKey, slot, deadline, not identity and startTime)
+                    else
+                        complete = false
                     end
                 else
                     local readable = snapshotDrop(encounterID, lootListKey, drop, sourceName, baseline, rows)
@@ -1339,8 +1347,9 @@ function ns.NewCapture(callbacks)
                         if confirmed then confirmed[lootListKey] = startTime end
                     else
                         slot = drops[lootListKey]
-                        if not baseline or (slot and slot.awaitingClock) then
-                            retryDropUpdate(encounterID, lootListKey, slot, deadline)
+                        -- An existing saved drop can regain its details after the initial read.
+                        if not baseline or (slot and (slot.entry or slot.awaitingClock)) then
+                            retryDropUpdate(encounterID, lootListKey, slot, deadline, nil, baseline)
                         end
                     end
                 end

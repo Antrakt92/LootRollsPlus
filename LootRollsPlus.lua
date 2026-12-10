@@ -2690,7 +2690,7 @@ end
 
 local function FindSavedDrop(encounterID, lootListKey, startTime, link, startedAt)
     local itemIdentity = ns.GetItemLinkIdentity(link)
-    if not itemIdentity then return end
+    if not itemIdentity and (isSecret(link) or link ~= nil) then return end
     local now = time()
     local awaitingClock
     for i = #dayKeys, math.max(#dayKeys - 1, 1), -1 do
@@ -2699,8 +2699,10 @@ local function FindSavedDrop(encounterID, lootListKey, startTime, link, startedA
             local entry = list[j]
             if entry.capture == "history" and entry.encounterID == encounterID
                 and entry.lootListKey == lootListKey and entry.startTime == startTime
-                and ns.GetItemLinkIdentity(entry.link) == itemIdentity
+                and (not itemIdentity or ns.GetItemLinkIdentity(entry.link) == itemIdentity)
                 and math.abs(now - entry.t) < 600 then
+                -- A missing link only probes whether a retry is worth scheduling.
+                if not itemIdentity then return nil, true end
                 -- A game history key and relative start can be reused after a
                 -- clock reset, including while our archived row is unfinished.
                 if startedAt and math.abs(startedAt - entry.t) <= 2 then
