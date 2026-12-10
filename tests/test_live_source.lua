@@ -628,6 +628,120 @@ emit("LOOT_HISTORY_UPDATE_DROP", 77, 17)
 advance()
 assert(#expect(source, 601).rolls == 1, "a later event can recover after the retry window")
 
+for _, result in ipairs({"winner", "marker", "allPassed"}) do
+    reset()
+    popup(610, 1, link)
+    popup(611, 2, separate)
+    local maskedName = player(secret, "MAGE", 0, 98)
+    local firstDrop = drop(17, clock, link, {maskedName})
+    drops[77] = {firstDrop, drop(18, clock, separate, {offspec})}
+    local notices
+    source, notices = newSource()
+    assert(not expect(source, 610).finished and not expect(source, 611).finished)
+    local before = notices.count
+    if result == "winner" then
+        firstDrop.winner = maskedName
+    elseif result == "marker" then
+        maskedName.isWinner = true
+    else
+        firstDrop.allPassed = true
+    end
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, 17)
+    advance()
+    local row = expect(source, 610)
+    assert(row.finished and not row.winner and notices.count == before + 1,
+        "publish a proven result even if the winning player's name is unavailable")
+    assert(not expect(source, 611).finished, "completion applies only to its own popup")
+    if result == "winner" then
+        firstDrop.winner = secret
+    elseif result == "marker" then
+        maskedName.isWinner = secret
+    else
+        firstDrop.allPassed = secret
+    end
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, 17)
+    advance()
+    assert(expect(source, 610).finished, "a temporarily masked result must not reopen a settled popup")
+    local prior = expect(source, 610)
+    advance(3)
+    rolls[610].finish = clock + 60
+    drops[77][3] = drop(19, clock, link, {need})
+    emit("START_LOOT_ROLL", 610, 60000)
+    advance()
+    local replacement = expect(source, 610)
+    assert(replacement.generation ~= prior.generation and not replacement.finished,
+        "a fresh roll reusing the same ID and item must start open")
+end
+
+do
+    reset()
+    popup(610, 1, link)
+    popup(611, 2, link)
+    local firstDrop = drop(17, clock, link, {need})
+    drops[77] = {firstDrop, drop(18, clock, link, {offspec})}
+    source = newSource()
+    firstDrop.winner = need
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, 17)
+    advance()
+    for _, id in ipairs({610, 611}) do
+        local row = expect(source, id)
+        assert(row.ambiguous and not row.finished, "an ambiguous result must not close either popup")
+    end
+end
+
+for _, result in ipairs({"same", "masked result", "masked countdown", "replaced", "cleared history", "started while disabled",
+    "started just after enabling", "different item", "countdown shift +1", "countdown shift -1",
+    "countdown shift +2", "countdown shift -2"}) do
+    reset()
+    popup(650, 1, link)
+    local past = drop(17, clock, link, {need})
+    drops[77] = {past}
+    source = newSource()
+    past.winner = need
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, 17)
+    advance()
+    assert(expect(source, 650).finished)
+    source:SetEnabled(false)
+    local originalTimeLeft, originalHistoryTime = GetLootRollTimeLeft, C_LootHistory.GetLootHistoryTime
+    local rounding = tonumber(result:match("^countdown shift ([+-]%d)$"))
+    if result == "masked result" then
+        past.winner = secret
+    elseif result == "masked countdown" then
+        GetLootRollTimeLeft = function() return secret end
+    elseif result == "replaced" then
+        popup(650, 1, link, clock)
+    elseif result == "cleared history" then
+        local readHistoryTime = C_LootHistory.GetLootHistoryTime
+        local readLink = GetLootRollItemLink
+        local reads = 0
+        C_LootHistory.GetLootHistoryTime = function() reads = reads + 1; return readHistoryTime() end
+        GetLootRollItemLink = function(...) reads = reads + 1; return readLink(...) end
+        emit("LOOT_HISTORY_CLEAR_HISTORY")
+        advance()
+        assert(reads == 0, "native history clear while disabled must not query roll data")
+        C_LootHistory.GetLootHistoryTime, GetLootRollItemLink = readHistoryTime, readLink
+        drops[77] = {drop(past.lootListKey, past.startTime, link, {offspec})}
+    elseif result == "started while disabled" then
+        emit("START_LOOT_ROLL", 650, 60000)
+    elseif result == "different item" then
+        popup(650, 1, separate, past.startTime)
+    elseif rounding then
+        GetLootRollTimeLeft = function() return 60000 end
+        C_LootHistory.GetLootHistoryTime = function() return past.startTime + rounding / 1000 end
+    end
+    source:SetEnabled(true)
+    if result == "started just after enabling" then emit("START_LOOT_ROLL", 650, 60000) end
+    advance()
+    local same = result == "same" or result == "masked result" or rounding == 1 or rounding == -1
+    assert(expect(source, 650).finished == same,
+        "completion must survive a toggle only for a proven same occurrence: " .. result)
+    GetLootRollTimeLeft, C_LootHistory.GetLootHistoryTime = originalTimeLeft, originalHistoryTime
+    if result == "masked countdown" then
+        advance()
+        assert(expect(source, 650).finished, "restore a known completion once the countdown confirms its identity")
+    end
+end
+
 for _, event in ipairs({"LOOT_HISTORY_UPDATE_DROP", "LOOT_HISTORY_UPDATE_ENCOUNTER"}) do
     local masks = {
         {field = "itemHyperlink", value = secret},
@@ -837,6 +951,7 @@ assert(expect(source, 902).rolls[1].name == "Mage", "a readable timer must bind 
 
 for _, ordering in ipairs({
     "start", "cancel", "prune", "restricted", "restrictedCancel",
+    "maskedResult", "maskedResultPrune", "maskedResultRestricted",
     "crossIDMaskedCancel", "crossIDMaskedRestricted",
     "crossIDMaskedRestrictedAtResolve", "crossIDMaskedConcurrentAtResolve",
     "sameIDMasked", "sameIDCancelAllMasked", "sameIDMaskedRepeated",
@@ -853,13 +968,20 @@ for _, ordering in ipairs({
     emit("LOOT_HISTORY_UPDATE_DROP", 77, 27)
     advance()
     assert(expect(source, 903).winner and expect(source, 903).winner.name == "Old winner")
+    if ordering:find("^maskedResult") then
+        oldDrop.winner = secret
+        emit("LOOT_HISTORY_UPDATE_DROP", 77, 27)
+        advance()
+        local masked = expect(source, 903)
+        assert(masked.finished and not masked.winner)
+    end
     rolls[903] = nil
     local reusedID = ordering:find("^sameID") ~= nil
     if ordering == "cancel" or ordering == "restrictedCancel" or ordering:find("^crossID") or reusedID then
         emit(ordering:find("CancelAll", 1, true) and "CANCEL_ALL_LOOT_ROLLS" or "CANCEL_LOOT_ROLL", 903)
         recycled:Hide()
         advance()
-    elseif ordering == "prune" then
+    elseif ordering == "prune" or ordering == "maskedResultPrune" then
         GroupLootContainer.rollFrames[1] = nil
         advance()
     end

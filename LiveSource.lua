@@ -5,6 +5,7 @@ ns.LiveSource = Source
 
 local REFRESH_INTERVAL = 0.12
 local START_TOLERANCE = 2
+local START_ROUNDING = 0.001
 local MAX_RECENT_RETIREMENTS = 40
 local MAX_DISABLED_UNKNOWN_CANCELS = 40
 local LINK_RECHECK_WINDOW = 2
@@ -13,9 +14,10 @@ local HISTORY_RETRY_WINDOW = 2
 local CHOICE_CONFIRM_WINDOW = 2
 local LIFECYCLE_EVENTS = {
     "PLAYER_ENTERING_WORLD", "PLAYER_LEAVING_WORLD", "START_LOOT_ROLL", "CANCEL_LOOT_ROLL", "CANCEL_ALL_LOOT_ROLLS",
+    "LOOT_HISTORY_CLEAR_HISTORY",
 }
 local EVENTS = {
-    "LOOT_HISTORY_UPDATE_DROP", "LOOT_HISTORY_UPDATE_ENCOUNTER", "LOOT_HISTORY_CLEAR_HISTORY",
+    "LOOT_HISTORY_UPDATE_DROP", "LOOT_HISTORY_UPDATE_ENCOUNTER",
     "GROUP_ROSTER_UPDATE", "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED", "GAME_PAD_ACTIVE_CHANGED",
 }
 local STATE_NAMES = {
@@ -93,6 +95,10 @@ local function confirmedStart(observation)
     if not observation.provisionalStart then return observation.start end
 end
 
+local function sameStart(start, previous)
+    return start >= previous - START_ROUNDING and start <= previous + START_ROUNDING
+end
+
 local itemLink = ns.GetItemLinkIdentity
 
 local function player(raw, states)
@@ -127,7 +133,7 @@ local function sameSnapshot(a, b)
     for i, old in ipairs(a) do
         local new = b[i]
         if old.id ~= new.id or old.generation ~= new.generation or old.anchor ~= new.anchor or old.detached ~= new.detached or old.link ~= new.link
-            or old.ambiguous ~= new.ambiguous or old.allPassed ~= new.allPassed
+            or old.ambiguous ~= new.ambiguous or old.allPassed ~= new.allPassed or old.finished ~= new.finished
             or old.hasHistory ~= new.hasHistory or not samePlayer(old.winner, new.winner)
             or #old.rolls ~= #new.rolls then return false end
         for j, roll in ipairs(old.rolls) do
@@ -341,11 +347,21 @@ local function pruneRetirements(retired, now)
     end
 end
 
+local function hasProvenCompletion(observation)
+    return observation.finished == true
+        and not (observation.recheckStart or observation.linkUnconfirmed or observation.retirementUnconfirmed)
+end
+
+local function clearHistoryBinding(observation)
+    observation.historyKey, observation.historyStart, observation.finished = nil, nil, nil
+    observation.retiredHistory, observation.maskedRetirements, observation.resumeFinished = nil, nil, nil
+    observation.maskedStartAt, observation.unboundRetirements, observation.verifyFirstLink = nil, nil, nil
+end
+
 local function popupEvidence(id, observation)
     if not (observation and observation.identity) then return end
-    local candidate = observation.renderedFrom
     return {
-        id = id, identity = observation.identity, finished = candidate and candidate.finished,
+        id = id, identity = observation.identity, finished = hasProvenCompletion(observation),
         key = observation.historyKey, start = observation.historyStart,
         popupStart = confirmedStart(observation),
     }
@@ -582,6 +598,17 @@ function Source:Refresh(scanHistory)
                     observation.maskedRetirements = observation.maskedRetirements or hint.maskedRetirements
                 end
             end
+            local start = hint and hint.finished and confirmedStart(observation)
+            if start and observation.identity and not observation.recheckStart then
+                hint.finished = nil
+                -- A re-enabled panel may still see a finished native frame. Restore
+                -- its proof only after reading the same item and exact countdown.
+                if observation.identity == hint.identity and sameStart(start, hint.start)
+                    and not observation.historyKey then
+                    observation.finished = true
+                    observation.historyKey, observation.historyStart = hint.historyKey, hint.historyStart
+                end
+            end
         end
         if observation.identity then
             if not observation.linkUnconfirmed then resolveMaskedRetirements(self, id, observation) end
@@ -754,14 +781,17 @@ function Source:Refresh(scanHistory)
         end
         local ambiguous = observation.ambiguous == true or observation.provisionalOverlap == true
             or observation.retirementUnconfirmed == true
+        -- A proven result belongs to this popup generation, even if a later read masks it.
+        if candidate and candidate.finished then observation.finished = true end
+        local finished = hasProvenCompletion(observation)
         local row = observation.rendered
         if not row or row.anchor ~= item.anchor or row.detached ~= item.detached or row.link ~= observation.link
-            or row.ambiguous ~= ambiguous or observation.renderedFrom ~= candidate then
+            or row.ambiguous ~= ambiguous or row.finished ~= finished or observation.renderedFrom ~= candidate then
             -- Keep transient UI tied to this occurrence even when the native ID and item are reused.
             observation.generation = observation.generation or {}
             row = {
                 id = item.id, generation = observation.generation, anchor = item.anchor, detached = item.detached, link = observation.link,
-                rolls = {}, allPassed = false, ambiguous = ambiguous,
+                rolls = {}, allPassed = false, ambiguous = ambiguous, finished = finished,
             }
             if candidate then
                 local winner = player(candidate.winner, states)
@@ -791,7 +821,7 @@ function Source:Refresh(scanHistory)
         local choices = self.history[observation.identity]
         local bound = item.detached and observation.historyKey and choices and choices[observation.historyKey]
         -- A proven terminal result can close its card even while overlap prevents showing the votes.
-        if item.detached and (observation.resumeFinished or bound and bound.finished and bound.start == observation.historyStart) then
+        if item.detached and (finished or observation.resumeFinished or bound and bound.finished and bound.start == observation.historyStart) then
             if resumeOverlaps[observation] then
                 -- Keep only the proof until the active-ID check can succeed.
                 observation.resumeFinished = true
@@ -856,6 +886,24 @@ function Source:OnEvent(event, first, second, replay)
         self.inWorld = true
     end
     if not self.inWorld then return end
+    if event == "START_LOOT_ROLL" and self.disabledRollHints then
+        local id = key(first)
+        local hint = id and self.disabledRollHints[id]
+        if hint then hint.finished = nil end
+    end
+    if event == "LOOT_HISTORY_CLEAR_HISTORY" then
+        for _, hint in pairs(self.disabledRollHints or {}) do clearHistoryBinding(hint) end
+        if not self.enabled then
+            self.retired = {}
+            for _, prior in pairs(self.disabledKnownRolls or {}) do
+                if type(prior) == "table" then
+                    prior.key, prior.start, prior.finished, prior.retirements = nil, nil, nil, nil
+                    if prior.retained then clearHistoryBinding(prior.retained) end
+                end
+            end
+            return
+        end
+    end
     if not self.enabled then
         local id = key(first)
         local known = self.disabledKnownRolls
@@ -934,7 +982,7 @@ function Source:OnEvent(event, first, second, replay)
                 -- A repeated START can refer to the same roll after its buttons disappear.
                 -- The remaining countdown reports milliseconds, so allow that rounding only.
                 if identity and identity == observation.identity and start and timing.start
-                    and math.abs(timing.start - start) <= 0.001 and now and keepAfterChoice(observation, now) then
+                    and sameStart(timing.start, start) and now and keepAfterChoice(observation, now) then
                     self:Wake(true)
                     return
                 end
@@ -987,9 +1035,9 @@ function Source:OnEvent(event, first, second, replay)
             if identity then
                 for otherID, other in pairs(self.observations) do
                     if otherID ~= id and other.identity == identity then
-                        local prior = other.renderedFrom
-                        if prior and prior.finished and active == nil then active = readActiveRollSet() or false end
-                        if prior and prior.finished and active and active[id] and not active[otherID] then
+                        local finished = hasProvenCompletion(other)
+                        if finished and active == nil then active = readActiveRollSet() or false end
+                        if finished and active and active[id] and not active[otherID] then
                             retirePopup(self.retired, popupEvidence(otherID, other), now)
                             self.observations[otherID], self.cancelled[otherID] = nil, true
                         elseif observation.recheckLinkUntil or other.recheckLinkUntil or awaitingResumeProof(other, now) then
@@ -1058,11 +1106,7 @@ function Source:OnEvent(event, first, second, replay)
         self:Publish({})
     elseif event == "LOOT_HISTORY_CLEAR_HISTORY" then
         self.history, self.updates, self.historyRetries, self.retired = {}, {}, {}, {}
-        for _, observation in pairs(self.observations) do
-            observation.historyKey, observation.historyStart = nil, nil
-            observation.retiredHistory, observation.maskedRetirements = nil, nil
-            observation.maskedStartAt, observation.unboundRetirements, observation.verifyFirstLink = nil, nil, nil
-        end
+        for _, observation in pairs(self.observations) do clearHistoryBinding(observation) end
         self:Publish({})
     elseif event == "LOOT_HISTORY_UPDATE_DROP" or event == "LOOT_HISTORY_UPDATE_ENCOUNTER" then
         local encounter = key(first)
@@ -1148,7 +1192,9 @@ function Source:SetEnabled(enabled)
                 evidence.retained = observation
             end
             local ambiguous = observation.ambiguous or observation.provisionalOverlap
-            if observation.identity and (ambiguous or observation.recheckLinkUntil
+            local finished = hasProvenCompletion(observation) and observation.historyKey ~= nil
+                and confirmedStart(observation) ~= nil
+            if observation.identity and (finished or ambiguous or observation.recheckLinkUntil
                 or observation.retiredHistory or observation.unboundRetirements or observation.maskedRetirements) then
                 hints[id] = {
                     identity = observation.identity, start = observation.start,
@@ -1157,6 +1203,7 @@ function Source:SetEnabled(enabled)
                     historyStart = observation.historyStart,
                     retiredHistory = observation.retiredHistory, unboundRetirements = observation.unboundRetirements,
                     maskedRetirements = observation.maskedRetirements,
+                    finished = finished or nil,
                 }
             end
         end

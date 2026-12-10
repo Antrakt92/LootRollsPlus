@@ -1700,12 +1700,16 @@ do
     tickLiveSource()
     assert(LootRollsPlusHistory:IsVisible() and LootRollsPlusLiveRoll1:IsVisible(),
         "voting does not dismiss an ongoing roll or explicitly opened History")
-    local winner = drops[lootKey].rollInfos[1]
-    drops[lootKey].winner = winner
+    drops[lootKey].winner = { playerClass = "MAGE", state = 0 }
     fire("LOOT_HISTORY_UPDATE_DROP", 20, lootKey)
     tickLiveSource()
     assert(LootRollsPlusHistory:IsVisible() and not LootRollsPlusLiveRoll1:IsVisible(),
-        "active-only mode hides completed sidecars while keeping History open")
+        "active-only mode hides completed sidecars even before the winner's name is available")
+    drops[lootKey].winner = drops[lootKey].rollInfos[1]
+    fire("LOOT_HISTORY_UPDATE_DROP", 20, lootKey)
+    tickLiveSource()
+    assert(LootRollsPlusHistory:IsVisible() and not LootRollsPlusLiveRoll1:IsVisible(),
+        "the completed sidecar must not reappear once the winner's name arrives")
     controls.modes.always:GetScript("OnClick")()
     assert(controls.live.enabled and not controls.live:GetChecked() and not latestNS.LiveSource.enabled,
         "leaving active mode restores the previous sidecar preference")

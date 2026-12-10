@@ -2143,7 +2143,7 @@ RenderLiveRolls = function()
     if db.windowMode == "active" then
         local pending = {}
         for _, roll in ipairs(rolls) do
-            if not roll.winner and not roll.allPassed then pending[#pending + 1] = roll end
+            if not roll.finished then pending[#pending + 1] = roll end
         end
         rolls = pending
     end
