@@ -353,17 +353,33 @@ end
 local searchLower = {}
 do
     local letters = "[\194-\223][\128-\191]"
-    -- Pair the single-code-point lowercase forms in Latin-1, Latin Extended-A and Cyrillic.
+    -- Latin-1 and Latin Extended-A single-code-point lowercase pairs.
     local lower = ("àáâãäåæçèéêëìíîïðñòóôõöøùúûüýþ" ..
         "āăąćĉċčďđēĕėęěĝğġģĥħĩīĭįĳĵķĺļľŀłńņňŋōŏőœ" ..
-        "ŕŗřśŝşšţťŧũūŭůűųŵŷÿźżž" ..
-        "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"):gmatch(letters)
+        "ŕŗřśŝşšţťŧũūŭůűųŵŷÿźżž"):gmatch(letters)
     for upper in ("ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞ" ..
         "ĀĂĄĆĈĊČĎĐĒĔĖĘĚĜĞĠĢĤĦĨĪĬĮĲĴĶĹĻĽĿŁŃŅŇŊŌŎŐŒ" ..
-        "ŔŖŘŚŜŞŠŢŤŦŨŪŬŮŰŲŴŶŸŹŻŽ" ..
-        "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ"):gmatch(letters) do
+        "ŔŖŘŚŜŞŠŢŤŦŨŪŬŮŰŲŴŶŸŹŻŽ"):gmatch(letters) do
         searchLower[upper] = lower()
     end
+
+    -- Cyrillic and Cyrillic Supplement uppercase pairs, including Ukrainian,
+    -- Belarusian, Serbian and Macedonian letters used in character names.
+    local function encodeTwoByte(code)
+        return string.char(0xC0 + math.floor(code / 64), 0x80 + code % 64)
+    end
+    local function addRange(first, last, step, offset)
+        for upper = first, last, step do
+            searchLower[encodeTwoByte(upper)] = encodeTwoByte(upper + offset)
+        end
+    end
+    addRange(0x0400, 0x040F, 1, 0x50)
+    addRange(0x0410, 0x042F, 1, 0x20)
+    addRange(0x0460, 0x0480, 2, 1)
+    addRange(0x048A, 0x04BE, 2, 1)
+    addRange(0x04C1, 0x04CD, 2, 1)
+    addRange(0x04D0, 0x052E, 2, 1)
+    searchLower[encodeTwoByte(0x04C0)] = encodeTwoByte(0x04CF)
 end
 
 local function foldSearchText(text)

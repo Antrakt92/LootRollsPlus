@@ -55,6 +55,14 @@ do
     local result = search("łukasz gÓra żÓŁCI červený MEČ")
     assert(#result == 1 and result[1].entry == localized, "search folds Latin Extended-A letters across names and items")
     assert(#search("lukasz") == 0 and #search("cerVeny") == 0, "case-insensitive search must preserve accents")
+    localized.winner = "ЇЖАК-Ґалич"
+    localized.visit.name = "ПІДЗЕМЕЛЛЯ"
+    localized.link = "|Hitem:998|h[ЄДНІСТЬ]|h"
+    localized.sourceName = "ПАЎЛЮК ЂОРЂЕ Ӏ"
+    result = search("їжак-ґалич підземелля єдність паўлюк ђорђе ӏ")
+    assert(#result == 1 and result[1].entry == localized,
+        "search folds Cyrillic across player, item, dungeon and drop source")
+    assert(#search("іжак-галич") == 0, "Cyrillic case folding must preserve distinct letters")
 end
 
 local live = {link = link, t = 20, rolls = {}, done = false}
