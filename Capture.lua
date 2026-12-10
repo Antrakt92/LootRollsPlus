@@ -585,7 +585,7 @@ function ns.NewCapture(callbacks)
 
     local function coverRoll(rollID, nativeSlot, lifetime, deadline, historyStart, observedAt)
         nativeSlot.covered = true
-        local token = { identity = nativeSlot.identity, deadline = deadline, historyStart = historyStart,
+        local token = { identity = nativeSlot.identity, entry = nativeSlot.entry, deadline = deadline, historyStart = historyStart,
             observedAt = observedAt }
         coveredRolls[rollID] = token
         _G.C_Timer.After(lifetime, function()
@@ -763,9 +763,10 @@ function ns.NewCapture(callbacks)
         local oldChat = chatByID[rollID]
         local previous = oldChat or coveredRolls[rollID]
         local predecessor
+        local reuseTolerance = previous and previous.entry.done and CHAT_COUNTDOWN_TOLERANCE or START_TOLERANCE
         if previous and (not identity or identity == previous.identity) and previous.deadline and deadline
-            and deadline - previous.deadline > START_TOLERANCE and activeChatRoll(rollID) then
-            -- A restarted countdown can establish reuse before the old CANCEL arrives.
+            and deadline > previous.deadline + reuseTolerance and activeChatRoll(rollID) then
+            -- A settled occurrence can be replaced as soon as its deadline moves beyond countdown rounding.
             predecessor = { identity = previous.identity, historyStart = previous.historyStart,
                 observedAt = oldChat and oldChat.entry.t or previous.observedAt }
             chatByID[rollID], coveredRolls[rollID] = nil, nil

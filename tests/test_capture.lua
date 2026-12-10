@@ -2051,6 +2051,66 @@ do
             "a finished native roll cannot reserve the reused ID for the original countdown")
     end
 
+    for _, source in ipairs({"chat", "history"}) do
+        local function settle()
+            Enum = source == "history" and oldEnum or nil
+            setDrops()
+            engine = new()
+            engine:Start()
+            startedAt, active, unreadableCountdown = GetTime(), {rollID}, false
+            if source == "history" then
+                local native = drop(3985, clock)
+                setDrops(native)
+                emitDrop(engine, 3985)
+                start(rollID, link)
+                local vote = roll("Myself", "WARRIOR", 0, 91)
+                native.rollInfos, native.winner = {vote}, vote
+                emitDrop(engine, 3985)
+            else
+                start(rollID, link)
+                chat("You need " .. link)
+                chat("You won " .. link)
+            end
+            local entry = assert(row[1])
+            assert(#row == 1 and entry.done and entry.capture == source)
+            return entry
+        end
+
+        for _, proof in ipairs({"same countdown", "rounded countdown", "masked countdown", "masked IDs",
+            "clean replacement", "cold replacement"}) do
+            local settled = settle()
+            local winner, value = settled.winner, settled.winnerValue
+            advance(0.5)
+            if proof == "rounded countdown" then
+                startedAt = startedAt + 0.1
+            elseif proof ~= "same countdown" then
+                startedAt = GetTime()
+            end
+            unreadableCountdown = proof == "masked countdown"
+            if proof == "masked IDs" then active = secret end
+            if proof == "cold replacement" then
+                links[rollID] = nil
+                engine:HandleEvent("START_LOOT_ROLL", rollID, duration)
+                links[rollID] = link
+                advance(0.25)
+            else
+                start(rollID, link)
+            end
+            if proof == "clean replacement" or proof == "cold replacement" then
+                local replacement = assert(row[2], "a settled " .. source .. " roll cannot hide a verified rapid replacement")
+                assert(#row == 2 and replacement.capture == "chat" and #replacement.rolls == 0)
+                chat("You won " .. link)
+                assert(not replacement.done, "the previous result must not settle the new occurrence")
+                chat(link .. " greed by Priest")
+                chat("Priest won " .. link)
+                assert(replacement.winner == "Priest" and replacement.winnerType == "greed")
+                assert(settled.winner == winner and settled.winnerValue == value)
+            else
+                assert(#row == 1 and row[1] == settled, "duplicate or unproven countdown: " .. proof)
+            end
+        end
+    end
+
     for _, late in ipairs({"overlapping predecessor", "clear replacement"}) do
         Enum = oldEnum
         setDrops()
