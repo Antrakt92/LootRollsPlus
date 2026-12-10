@@ -173,14 +173,20 @@ def game_version_id(rows, version, flavor):
     return matches[0]
 
 
-def optional_font_relation(repository, enabled):
-    if enabled == "false":
+def font_relation(repository, optional, required="false"):
+    if optional == "false" and required == "false":
         return {}
-    if enabled == "true" and repository in {"Antrakt92/AntraktGuildRecruiter", "Antrakt92/LootRollsPlus"}:
-        return {"relations": {"projects": [
-            {"slug": "antrakt-fonts", "projectID": 1783613, "type": "optionalDependency"},
-        ]}}
-    raise ValueError("Unexpected Antrakt Fonts relation for this release")
+    if optional == "false" and required == "true" and repository == "Antrakt92/LFGPartyFinder":
+        relation_type = "requiredDependency"
+    elif required == "false" and optional == "true" and repository in {
+        "Antrakt92/AntraktGuildRecruiter", "Antrakt92/LootRollsPlus",
+    }:
+        relation_type = "optionalDependency"
+    else:
+        raise ValueError("Unexpected Antrakt Fonts relation for this release")
+    return {"relations": {"projects": [
+        {"slug": "antrakt-fonts", "projectID": 1783613, "type": relation_type},
+    ]}}
 
 
 def form(metadata, name, data):
@@ -311,7 +317,8 @@ def main():
     verify_release_snapshot(repository, tag, event["release"], release)
     changelog = text(command("git", "show", f"{commit}:CHANGELOG.md"))
     verify_history(commit, tag[1:], changelog)
-    relations = optional_font_relation(repository, os.environ.get("OPTIONAL_ANTRAKT_FONTS", "false"))
+    relations = font_relation(repository, os.environ.get("OPTIONAL_ANTRAKT_FONTS", "false"),
+                              os.environ.get("REQUIRED_ANTRAKT_FONTS", "false"))
     resources = {}
     if repository == "Antrakt92/AntraktGuildRecruiter" and relations:
         resources = tagged_recruiter_resources(commit)
