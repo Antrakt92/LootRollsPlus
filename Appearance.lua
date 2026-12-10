@@ -105,7 +105,7 @@ function appearance.Text(parent, ...)
 end
 
 local function applyTextFont(region, original)
-    local path = fontForText(original[1], original.text)
+    local path = original.unknown and original[1] or fontForText(original[1], original.text)
     if original.applied == path then return end
     if applyFont(region, original, path) then
         original.applied = path
@@ -118,13 +118,11 @@ end
 function appearance.SetText(region, text)
     local original = textRegions[region]
     if original then
-        if not isSecret(text) then
-            if not original.dynamic or original.text ~= text then
-                original.dynamic, original.text = true, text
-                applyTextFont(region, original)
-            end
-        else
-            original.dynamic, original.text = true, nil
+        local unknown = isSecret(text)
+        local readable
+        if not unknown then readable = text end
+        if not original.dynamic or original.unknown ~= unknown or original.text ~= readable then
+            original.dynamic, original.unknown, original.text = true, unknown, readable
             applyTextFont(region, original)
         end
     end
@@ -192,7 +190,8 @@ end
 -- Item and player text follows the data source, so it can have a different
 -- script from both the game and the addon UI.
 local function textScripts(text)
-    if isSecret(text) or type(text) ~= "string" or not text:find("[\128-\255]") then return end
+    if isSecret(text) then return nil, true end
+    if type(text) ~= "string" or not text:find("[\128-\255]") then return end
     text = text:gsub("|H[^|]*|h(.-)|h", "%1"):gsub("|T.-|t", ""):gsub("|A.-|a", "")
         :gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[%w_]+:", ""):gsub("|r", "")
     local needs = {}
@@ -224,8 +223,14 @@ local function textScripts(text)
         i = text:find("[\128-\255]", i + width)
     end
     if needs.han then
-        local client = locale.Client()
-        if not needs.jaJP then needs[client == "zhTW" and "zhTW" or "zhCN"] = true end
+        -- Kana or Bopomofo already disambiguates Han. The game language is a
+        -- better hint for item names; on non-Han clients use the selected UI.
+        if not needs.jaJP and not needs.zhTW then
+            local code = locale.Client()
+            if code ~= "jaJP" and code ~= "zhTW" and code ~= "zhCN" then code = locale.Current() end
+            if code ~= "jaJP" and code ~= "zhTW" then code = "zhCN" end
+            needs[code] = true
+        end
         needs.han = nil
     end
     if not next(needs) then return end
@@ -619,6 +624,8 @@ function appearance.CreatePicker(parent, inline)
             if GameTooltip:IsOwned(row) then GameTooltip:Hide() end
         end)
         row:SetScript("OnHide", function()
+            row.hovered, row.starHovered = nil, nil
+            paint(row)
             if GameTooltip:IsOwned(row) then GameTooltip:Hide() end
         end)
         local function starTooltip(self)

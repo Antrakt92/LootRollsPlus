@@ -497,12 +497,12 @@ local function ItemIcon(link)
     end
 end
 
-local function FillRow(row, e)
+local function FillRow(row, e, caption)
     row.entry = e
     local icon = ItemIcon(e.link)
     row.icon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
     row.icon:Show()
-    ns.Appearance.SetText(row.left, e.link)
+    ns.Appearance.SetText(row.left, caption or e.link)
     local status, warning, name, class = StatusText(e)
     row.displayedPlayer, row.displayedClass = name, class
     row.displayedGUID = name and capture:GetParticipantGUID(e, name)
@@ -1002,11 +1002,10 @@ local function BuildEntries(presentationOnly)
                 ReleaseTooltip(row)
                 hoverRow = nil
             end
-            FillRow(row, e)
             local item = "|cff9a9a9a" .. date("%H:%M", e.t) .. "|r " .. e.link
             local source = ItemLine(e)
             if source then item = item .. "|cff9a9a9a" .. ns.Locale.Separator() .. MarkupText(source) .. "|r" end
-            ns.Appearance.SetText(row.left, item)
+            FillRow(row, e, item)
             offset = offset + ROW_H
         end
     end
@@ -1290,19 +1289,24 @@ local function ReadMastercraftDisenchant(owner, link)
         if ns.GetItemLinkIdentity(displayed) ~= identity then return nil, "uncached" end
     end
 
-    -- Inspect only the Mastercraft section of the matching stock tooltip.
-    local lastLine
+    -- Mastercraft can reorder its sections. Its item block starts at the title
+    -- and runs until the next standalone spacer. A two-column continuation
+    -- with a blank left label is still part of the block.
+    local inSection
     local lineCount = GameTooltip:NumLines()
     if not finite(lineCount) then return end
     for i = 1, lineCount do
         local left = _G["GameTooltipTextLeft" .. i]
         local label = TooltipText(left)
         if label == "|cff4da6ffMastercraft|r" then
-            lastLine = i + 5
-        elseif lastLine and i <= lastLine and label then
+            inSection = true
+        elseif inSection then
+            if not label then break end
+            local right = _G["GameTooltipTextRight" .. i]
+            local value = right and (not right.IsShown or right:IsShown()) and TooltipText(right)
+            if label:match("^%s*$") and (not value or value:match("^%s*$")) then break end
             local base = label:match("^(.-) %([^()]+%)$") or label:match("^(.-)（.+）$") or label
             if disenchantLabels[base] then
-                local value = TooltipText(_G["GameTooltipTextRight" .. i])
                 local r, g, b = left:GetTextColor()
                 if not (isSecret(r) or isSecret(g) or isSecret(b)) and type(r) == "number"
                     and type(g) == "number" and type(b) == "number" and math.abs(r - 0.60) < 0.015

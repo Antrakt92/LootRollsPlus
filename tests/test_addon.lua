@@ -561,6 +561,10 @@ end
 do
     local originalSetFont = widget.SetFont
     local fontPath = "Interface\\AddOns\\AntraktFonts\\fonts\\Test-JP.ttf"
+    local originalIsSecret = issecretvalue
+    local secretText = {}
+    function issecretvalue(value) return value == secretText or (originalIsSecret and originalIsSecret(value)) or false end
+    loadAddon(true)
     local function pickerRow(picker, key)
         for _, row in ipairs(picker.rows) do
             if row.option and row.option.key == key then
@@ -692,6 +696,17 @@ do
     assert(playerText:GetFont() == "Fonts\\ARIALN.TTF", "extract the displayed name from a colored hyperlink")
     render(playerText, "東京カナ")
     assert(playerText:GetFont() == fontPath, "keep a chosen font that covers the text")
+    render(playerText, "東京")
+    assert(playerText:GetFont() == fontPath, "Han-only Japanese should keep the selected Japanese font")
+    render(playerText, "注音ㄓ X")
+    assert(playerText:GetFont() == "Interface\\AddOns\\AntraktFonts\\fonts\\Test-TW.ttf",
+        "Bopomofo also selects Traditional Chinese coverage for adjacent Han")
+    render(playerText, secretText)
+    assert(playerText:GetText() == secretText and playerText:GetFont() == "Fonts\\FRIZQT__.TTF",
+        "protected text should pass through using the native font")
+    render(playerText, nil)
+    assert(playerText:GetText() == nil and playerText:GetFont() == fontPath,
+        "clearing protected text should release the temporary native font")
     render(playerText, "Arthas")
     assert(playerText:GetFont() == fontPath and LootRollsPlusDB.fontID == "test-jp",
         "reusing a row must clear the fallback without changing the saved font")
@@ -703,6 +718,10 @@ do
     styled:SetText("|A:lootroll-icon-need:8:8|a |cfff58cbaТрупосвет|r")
     latestNS.Appearance.StyleTooltip(tooltip, 2)
     assert(styled:GetFont() == "Fonts\\ARIALN.TTF", "the participant tooltip needs the same per-line fallback")
+    styled:SetText(secretText)
+    latestNS.Appearance.StyleTooltip(tooltip, 2)
+    assert(styled:GetText() == secretText and styled:GetFont() == "Fonts\\FRIZQT__.TTF",
+        "a protected tooltip line keeps its native font")
     tooltip:Hide()
     assert(styled:GetFont() == "Fonts\\FRIZQT__.TTF", "tooltip fonts must be restored before reuse")
     useFontProvider("Interface\\AddOns\\Other\\Test-JP.ttf")
@@ -752,6 +771,7 @@ do
         assert(not panel:IsShown(), "rescaling must close the old picker geometry")
     end
     AntraktFonts = nil
+    issecretvalue = originalIsSecret
     loadAddon(true)
     legacy = nextVisibleRow(LootRollsPlusFrame)
 end
@@ -1043,18 +1063,23 @@ function GameTooltip:SetHyperlink(link)
         {"Disenchant", "~99g"},
         {"|cff4da6ffMastercraft|r"},
         {"Auction", "~75s"},
-        {mastercraftLabel, mastercraftValue},
     }
+    for _, row in ipairs(self.mastercraftRowsBeforeEstimate or {}) do rows[#rows + 1] = row end
+    rows[#rows + 1] = {mastercraftLabel, mastercraftValue}
+    self.mastercraftLineCount = #rows
     for i, row in ipairs(rows) do
         _G["GameTooltipTextLeft" .. i] = {
             GetText = function() return row[1] end,
             GetTextColor = function() return 0.60, 0.63, 0.70 end,
         }
-        _G["GameTooltipTextRight" .. i] = {GetText = function() return row[2] end}
+        _G["GameTooltipTextRight" .. i] = {
+            GetText = function() return row[2] end,
+            IsShown = function() return row[3] ~= false end,
+        }
     end
 end
 function GameTooltip:GetItem() return nil, self.displayedLink end
-function GameTooltip:NumLines() return 4 end
+function GameTooltip:NumLines() return self.mastercraftLineCount or 4 end
 local loadedItem
 Item = {CreateFromItemLink = function(_, link)
     assert(link == cloth)
@@ -1196,6 +1221,23 @@ for _, estimate in ipairs({{"分解", "Disenchant"}, {"分解（部分价格缺�
     assert(leftCard.doubleLines[3] and leftCard.doubleLines[3][1] == estimate[2],
         "Mastercraft's Chinese tooltip should preserve full and partial estimates")
 end
+GameTooltip.mastercraftRowsBeforeEstimate = {
+    {"Vendor", "12s"},
+    {"Owner", "Alts"},
+    {"Materials", "First group"},
+    {" ", "Continuation with a right column"},
+    {"Tracked materials", "4"},
+}
+mastercraftLabel = "Disenchant"
+comparisonRow:GetScript("OnClick")(comparisonRow)
+comparisonRow:GetScript("OnClick")(comparisonRow)
+assert(leftCard.doubleLines[3] and leftCard.doubleLines[3][2] == "~14s 97c",
+    "a reordered Mastercraft estimate must survive preceding sections and continuation lines")
+GameTooltip.mastercraftRowsBeforeEstimate = {{" ", "~12s (stale hidden text)", false}, {"Another AddOn"}}
+comparisonRow:GetScript("OnClick")(comparisonRow)
+comparisonRow:GetScript("OnClick")(comparisonRow)
+assert(#leftCard.doubleLines == 2, "a lookalike estimate after the Mastercraft section must be ignored")
+GameTooltip.mastercraftRowsBeforeEstimate = nil
 displayedMastercraftItem = cloth:gsub("item:123:", "item:123:1")
 comparisonRow:GetScript("OnClick")(comparisonRow)
 comparisonRow:GetScript("OnClick")(comparisonRow)
@@ -1551,6 +1593,23 @@ for _, child in ipairs(history.children) do
 end
 assert(not dateScroll.ScrollBar:IsShown() and not itemScroll.ScrollBar:IsShown())
 assert(historyRow:GetWidth() == shortWidth)
+do
+    local entry = historyRow.entry
+    local oldSource = entry.sourceName
+    entry.sourceName = "Караульный"
+    fire("PLAYER_ENTERING_WORLD", false, false)
+    assert(historyRow.left:GetFont() == "Fonts\\ARIALN.TTF")
+    local setFont, applications = widget.SetFont, 0
+    widget.SetFont = function(self, ...)
+        if self == historyRow.left then applications = applications + 1 end
+        return setFont(self, ...)
+    end
+    fire("PLAYER_ENTERING_WORLD", false, false)
+    widget.SetFont = setFont
+    assert(applications == 0, "redrawing a mixed-script History caption must not switch its font back and forth")
+    entry.sourceName = oldSource
+    fire("PLAYER_ENTERING_WORLD", false, false)
+end
 historyRow:GetScript("OnClick")(historyRow)
 assert(LootRollsPlusDetails:IsShown() and LootRollsPlusDroppedTooltip:IsShown())
 selectDate(dateScroll, shortDate)
