@@ -15,7 +15,7 @@
 ## Notes-zhCN: 查看 WoW Forever 的战利品掷骰、获胜者和地下城记录。
 ## Notes-zhTW: 查看 WoW Forever 的戰利品擲骰、獲勝者和地城記錄。
 ## Author: Antrakt92, based on Loot Rolls Inspector by Carlos
-## Version: 1.6.0
+## Version: 1.6.1
 ## X-Curse-Project-ID: 1806323
 ## SavedVariables: LootRollsPlusDB
 ## SavedVariablesPerCharacter: LootRollsPlusCharDB

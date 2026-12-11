@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.1 — 11-Dec-2026 — Maintenance
+
+- Use the same checks for game API responses across roll tracking, History, and gear comparisons, while preserving the distinction between an empty slot and unavailable equipment data.
+- Share click handling across the settings, font picker, raid roster, and comparison panels. Each panel keeps its existing rules for closing.
+
 ## 1.6.0 — 10-Dec-2026 — Languages and fonts
 
 - The interface follows the game language by default. Choose a different language or font in Options or WoW's AddOns settings. Hover to preview, click to apply, and star your favorite fonts.
