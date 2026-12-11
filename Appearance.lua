@@ -810,13 +810,9 @@ function appearance.CreatePicker(parent, resizeGrip)
     end)
     panel:SetScript("OnEvent", function(self, event)
         if event ~= "GLOBAL_MOUSE_DOWN" then self:Hide(); return end
-        for _, focus in ipairs(GetMouseFoci()) do
-            while focus do
-                if focus == self or focus == launcher or focus == resizeGrip then return end
-                focus = focus:GetParent()
-            end
-        end
-        self:Hide()
+        if not display.MouseFocusMatches(function(focus)
+            return focus == self or focus == launcher or focus == resizeGrip
+        end) then self:Hide() end
     end)
     function panel:Relayout()
         if not self:IsShown() then return end

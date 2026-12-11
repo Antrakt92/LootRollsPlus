@@ -405,13 +405,9 @@ end
 local function closeOnOutsideClick(frame, _, button)
     if button ~= "LeftButton" and button ~= "RightButton" and button ~= "MiddleButton" then return end
     local toggle = frame.card and frame.card.toggle
-    for _, focus in ipairs(GetMouseFoci()) do
-        while focus do
-            if focus == frame or focus == toggle or (view.KeepRosterOpen and view.KeepRosterOpen(frame, focus)) then return end
-            focus = focus:GetParent()
-        end
-    end
-    hideDetails()
+    if not display.MouseFocusMatches(function(focus)
+        return focus == frame or focus == toggle or (view.KeepRosterOpen and view.KeepRosterOpen(frame, focus))
+    end) then hideDetails() end
 end
 
 local function newDetails()

@@ -604,8 +604,10 @@ do
     assert(picker.lastPoint[2] == window and picker.lastPoint[3] == "TOPRIGHT"
         and picker:GetHeight() > 85 and picker.slider:IsShown(), "the language menu opens alongside Options")
     assert(LootRollsPlusOptions.displayControls.heading:IsShown(), "the side picker leaves the settings visible")
-    mouseDown("LeftButton", LootRollsPlusResizeGrip)
-    assert(picker:IsShown(), "the resize handle preserves the open picker")
+    local gripChild = CreateFrame("Frame", nil, LootRollsPlusResizeGrip)
+    mouseDown("LeftButton", UIParent, gripChild)
+    assert(picker:IsShown() and LootRollsPlusOptions:IsShown(),
+        "a later mouse focus inside the resize handle preserves the picker and Options")
     local shortHeight = picker:GetHeight()
     window:SetHeight(320)
     window:GetScript("OnSizeChanged")(window, window:GetWidth(), 320)
@@ -1336,11 +1338,17 @@ contains(rightCard.value, "1/2")
 comparisonRow.entry.inspections.Self = savedEquipment
 fire("PLAYER_ENTERING_WORLD", false, false)
 assert(rightCard.tooltipLink == equipped)
-mouseDown("LeftButton", UIParent, rightCard)
-assert(leftCard:IsShown() and rightCard:IsShown())
+mouseDown("LeftButton", UIParent, CreateFrame("Frame", nil, rightCard))
+assert(leftCard:IsShown() and rightCard:IsShown(),
+    "a later mouse focus nested under the comparison keeps both tooltips open")
 mouseDown("RightButton")
 assert(not LootRollsPlusDetails:IsShown(), "clicking the world should dismiss the comparison")
 assert(not leftCard:IsShown() and not rightCard:IsShown())
+comparisonRow:GetScript("OnClick")(comparisonRow)
+shift = true
+mouseDown("LeftButton", comparisonRow)
+shift = false
+assert(not LootRollsPlusDetails:IsShown(), "shift-clicking a roll dismisses the comparison")
 comparisonRow:GetScript("OnClick")(comparisonRow)
 auctionPrice = 0
 mouseDown("LeftButton", comparisonRow)
@@ -1907,8 +1915,8 @@ assert(firstLive.leaders[1].classIcon.coords[2] == CLASS_ICON_TCOORDS.PALADIN[2]
 secondLive.toggle:GetScript("OnClick")()
 assert(liveDetails:IsVisible() and liveDetails.offset == 0)
 contains(liveDetails.title.value, "Spellsever Crossbow")
-mouseDown("LeftButton", liveDetails.slider)
-assert(liveDetails:IsVisible(), "scrollbar click must keep live roll details open")
+mouseDown("LeftButton", UIParent, liveDetails.slider)
+assert(liveDetails:IsVisible(), "a later focus on the scrollbar must keep live roll details open")
 mouseDown("LeftButton", UIParent)
 assert(not liveDetails:IsVisible())
 

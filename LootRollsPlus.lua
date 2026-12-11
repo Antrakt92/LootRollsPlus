@@ -696,13 +696,9 @@ local function HideMainList()
 end
 
 local function DismissOutside(panel, keepOpen)
-    for _, focus in ipairs(GetMouseFoci()) do
-        while focus do
-            if focus == main or focus == main.minimapButton or keepOpen and keepOpen(focus) then return end
-            focus = focus:GetParent()
-        end
-    end
-    panel:Hide()
+    if not display.MouseFocusMatches(function(focus)
+        return focus == main or focus == main.minimapButton or keepOpen and keepOpen(focus)
+    end) then panel:Hide() end
 end
 
 grip:SetScript("OnMouseDown", function(_, button)
@@ -2022,18 +2018,15 @@ end
 details:SetScript("OnEvent", function(self, _, button)
     if button ~= "LeftButton" and button ~= "RightButton" and button ~= "MiddleButton" then return end
     local rollClick = button == "LeftButton" and not IsShiftKeyDown()
-    for _, focus in ipairs(GetMouseFoci()) do
-        while focus do
-            if focus == self then return end
-            local parent = focus:GetParent()
-            -- Roll rows handle switching or closing on mouse-up.
-            if rollClick and (parent == main or parent == content) and focus.entry then return end
-            if rollClick and focus.livePlayer and focus.liveCard and focus.liveCard.entry
-                and focus.liveCard.entry.canInspect then return end
-            focus = parent
-        end
-    end
-    self:Hide()
+    local keepOpen = display.MouseFocusMatches(function(focus)
+        if focus == self then return true end
+        if not rollClick then return false end
+        -- Roll rows handle switching or closing on mouse-up.
+        local parent = focus:GetParent()
+        if (parent == main or parent == content) and focus.entry then return true end
+        return focus.livePlayer and focus.liveCard and focus.liveCard.entry and focus.liveCard.entry.canInspect
+    end)
+    if not keepOpen then self:Hide() end
 end)
 
 HideAttachedDetails = function(anchor)

@@ -134,6 +134,16 @@ function display.WarningDot(kind)
     return warningMarkers[kind]
 end
 
+function display.MouseFocusMatches(matches)
+    for _, focus in ipairs(GetMouseFoci()) do
+        while focus do
+            if matches(focus) then return true end
+            focus = focus:GetParent()
+        end
+    end
+    return false
+end
+
 function display.TrackLeftPress(button, target)
     button:HookScript("OnMouseDown", function(self, click)
         if click == "LeftButton" then self.leftPress = {target = target(self)} end
