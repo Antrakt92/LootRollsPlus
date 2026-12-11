@@ -21,19 +21,7 @@ local CHAT_LINK_RETRIES = 4
 local CHAT_COUNTDOWN_TOLERANCE = 0.1
 local CHAT_COUNTDOWN_ROUNDING = 0.001
 
-local function clean(value, expectedType)
-    if isSecret(value) or type(value) ~= expectedType then return nil end
-    if expectedType == "number" and (value ~= value or value == math.huge or value == -math.huge) then
-        return nil
-    end
-    return value
-end
-
-local function read(method, ...)
-    if type(method) ~= "function" then return nil end
-    local ok, value = pcall(method, ...)
-    if ok and not isSecret(value) then return value end
-end
+local clean, read = ns.CleanValue, ns.ReadAPI
 
 local function nonempty(value)
     local s = clean(value, "string")

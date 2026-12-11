@@ -28,6 +28,7 @@ end
 NameUtil = {GetUnmodifiedUnitFullName = function(unit) return members[unit] and members[unit][1] end}
 C_Item = {GetItemInfoInstant = function() return 123, nil, nil, location end}
 C_Timer = {After = function(_, callback) timers[#timers + 1] = callback end}
+assert(loadfile(root .. "/API.lua"))("LootRollsPlus", ns)
 assert(loadfile(root .. "/LootLink.lua"))("LootRollsPlus", ns)
 assert(loadfile(root .. "/Capture.lua"))("LootRollsPlus", ns)
 assert(loadfile(root .. "/Inspect.lua"))("LootRollsPlus", ns)

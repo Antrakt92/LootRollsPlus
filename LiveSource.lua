@@ -32,22 +32,14 @@ local STATE_NAMES = {
 
 local isSecret = _G.issecretvalue or function() return false end
 
-local function clean(value, want)
-    if not isSecret(value) and type(value) == want then return value end
-end
+local clean, read = ns.CleanValue, ns.ReadAPI
 
 local function number(value)
-    if clean(value, "number") and value > -math.huge and value < math.huge then return value end
+    return clean(value, "number")
 end
 
 local function key(value)
     if number(value) and value >= 0 and value % 1 == 0 then return value end
-end
-
-local function read(method, ...)
-    if type(method) ~= "function" then return end
-    local ok, value = pcall(method, ...)
-    if ok and not isSecret(value) then return value end
 end
 
 local function readActiveRollSet()

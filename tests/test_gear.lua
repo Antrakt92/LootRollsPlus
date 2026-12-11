@@ -12,7 +12,9 @@ local instant = function(itemLink)
     return 12345, "Item", "Item subclass", slot, 123, itemClass, itemSubclass
 end
 C_Item = {GetItemInfoInstant = instant}
-assert(loadfile((source:match("^(.*[/\\])") or "") .. "LootLink.lua"))("LootRollsPlus", namespace)
+local directory = source:match("^(.*[/\\])") or ""
+assert(loadfile(directory .. "API.lua"))("LootRollsPlus", namespace)
+assert(loadfile(directory .. "LootLink.lua"))("LootRollsPlus", namespace)
 assert(loadfile(source))("LootRollsPlus", namespace)
 local classify = namespace.Gear.Classify
 

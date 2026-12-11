@@ -16,17 +16,7 @@ local slotsByType = {
     INVTYPE_RANGED = {"RangedSlot"}, INVTYPE_RANGEDRIGHT = {"RangedSlot"}, INVTYPE_THROWN = {"RangedSlot"},
 }
 
-local function tryRead(method, ...)
-    if type(method) ~= "function" then return false end
-    local ok, value = pcall(method, ...)
-    if not ok or isSecret(value) then return false end
-    return true, value
-end
-
-local function read(method, ...)
-    local _, value = tryRead(method, ...)
-    return value
-end
+local tryRead, read = ns.TryReadAPI, ns.ReadAPI
 
 local function slotNames(link)
     local itemID = ns.GetLootItemID(link)

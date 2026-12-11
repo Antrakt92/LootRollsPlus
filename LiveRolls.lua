@@ -3,11 +3,7 @@ local _, ns = ...
 local priority = { need = 1, offspec = 2, disenchant = 3, greed = 4, transmog = 5, pass = 6, waiting = 7 }
 local isSecret = issecretvalue or function() return false end
 
-local function read(method, ...)
-    if type(method) ~= "function" then return end
-    local ok, value = pcall(method, ...)
-    if ok and not isSecret(value) then return value end
-end
+local read = ns.ReadAPI
 
 local function groupUnitsByGUID()
     local units = {}

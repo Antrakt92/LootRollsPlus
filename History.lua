@@ -2,19 +2,13 @@ local _, addon = ...
 local History = {}
 addon.History = History
 
-local isSecret = issecretvalue or function() return false end
+local clean = addon.CleanValue
 local rollTypes = {
     need = true,
     greed = true,
     disenchant = true,
     pass = true,
 }
-
-local function clean(value, kind)
-    if isSecret(value) or type(value) ~= kind then return end
-    if kind == "number" and (value ~= value or value == math.huge or value == -math.huge) then return end
-    return value
-end
 
 local function positiveInteger(value)
     value = clean(value, "number")

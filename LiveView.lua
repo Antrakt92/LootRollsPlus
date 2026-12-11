@@ -184,9 +184,7 @@ local function drawRows(rows, players, offset, inset, width, card, short, panel,
     end
 end
 
-local function finite(value)
-    return not isSecret(value) and type(value) == "number" and value > -math.huge and value < math.huge
-end
+local finite = ns.IsFiniteNumber
 
 local function scalePosition(frame, method)
     if isSecret(frame) or (type(frame) ~= "table" and type(frame) ~= "userdata")

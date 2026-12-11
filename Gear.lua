@@ -51,11 +51,7 @@ local weaponSlots = {
     INVTYPE_THROWN = true,
 }
 
-local function clean(value, expectedType)
-    if isSecret(value) or type(value) ~= expectedType then return end
-    if expectedType == "number" and (value ~= value or value == math.huge or value == -math.huge) then return end
-    return value
-end
+local clean = addon.CleanValue
 
 local function hasClass(mask, classBit)
     return math.floor(mask / classBit) % 2 == 1

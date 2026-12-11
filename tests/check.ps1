@@ -9,6 +9,7 @@ foreach ($file in $luaFiles) {
 }
 
 $tests = [ordered]@{
+    test_api = $addonRoot
     test_history = Join-Path $addonRoot 'History.lua'
     test_gear = Join-Path $addonRoot 'Gear.lua'
     test_capture = $addonRoot

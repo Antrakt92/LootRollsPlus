@@ -37,9 +37,7 @@ local SHORT_CHOICES = ns.Locale.Labels({
 local OTHER_CHOICES = { "greed", "pass", "disenchant", "transmog" }
 local MarkupText = display.Escape
 
-local function finite(value)
-    return not isSecret(value) and type(value) == "number" and value > -math.huge and value < math.huge
-end
+local finite = ns.IsFiniteNumber
 
 ---------------------------------------------------------------------------
 -- Localizacion (se adapta al idioma del cliente; por defecto ingles)
