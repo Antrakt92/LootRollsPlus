@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.2 — 12-Dec-2026 — Roll results and gear comparisons
+
+- Retry missing player and winner details when the game temporarily hides them, so History can recover the winning roll even without another loot update.
+- Avoid showing the wrong class or equipped item when players share a first name and the game hides a surname or part of the group roster.
+- Keep the Game language label readable when the selected language uses a different alphabet from the game client.
+- Keep buttons and roll panels usable when the game cannot measure text width.
+
 ## 1.6.1 — 11-Dec-2026 — Maintenance
 
 - Use the same checks for game API responses across roll tracking, History, and gear comparisons, while preserving the distinction between an empty slot and unavailable equipment data.
