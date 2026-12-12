@@ -85,7 +85,8 @@ local function missingSavedDetails(previous, roll, raw, sameState)
     return false
 end
 
-local function readRolls(rawRolls, stateTypes, previous, resolveLevels, playersByGUID, winningRoll, restoredChoiceChanges)
+local function readRolls(rawRolls, stateTypes, previous, resolveLevels, slot, winningRoll)
+    local playersByGUID, restoredChoiceChanges = slot.playersByGUID, slot.restoredChoiceChanges
     if not clean(rawRolls, "table") then return nil end
     local uniqueGUIDs = {}
     for _, raw in ipairs(rawRolls) do
@@ -100,7 +101,11 @@ local function readRolls(rawRolls, stateTypes, previous, resolveLevels, playersB
         if roll and roll.name then
             roll.isWinner = winningRoll ~= nil and rawequal(raw, winningRoll)
             local guid = nonempty(raw.playerGUID)
-            local guidRestricted = isSecret(raw.playerGUID)
+            if isSecret(raw.playerGUID) then
+                slot.maskedNames = slot.maskedNames or {}
+                slot.maskedNames[roll.name] = true
+            end
+            local guidRestricted = not guid and slot.maskedNames and slot.maskedNames[roll.name]
             local known = guid and uniqueGUIDs[guid] and playersByGUID[guid]
             if guid then
                 if known and (not roll.class or not known.class or known.class == roll.class) then
@@ -130,7 +135,7 @@ local function readRolls(rawRolls, stateTypes, previous, resolveLevels, playersB
                     roll.class, roll.level = class, level
                 end
             end
-            if (not roll.class and isSecret(raw.playerClass)) or (not roll.value and isSecret(raw.roll)) then
+            if guidRestricted or (not roll.class and isSecret(raw.playerClass)) or (not roll.value and isSecret(raw.roll)) then
                 retryDetails = true
             end
             if restoredChoiceChanges then
@@ -384,8 +389,8 @@ end
 
 groupMember = function(name, guid)
     if not name and not guid then return end
-    local size = id(read(_G.GetNumGroupMembers)) or 0
-    local raid = clean(read(_G.IsInRaid), "boolean") == true
+    local size, raid = ns.ReadGroupRoster()
+    if not size and not guid then return end
     local seenUnit, seenName, unknownName
     local function consider(unit)
         if guid then
@@ -412,9 +417,9 @@ groupMember = function(name, guid)
         end
     end
     local found = not raid and consider("player")
-    if not found then
+    if not found and size then
         local count = raid and size or math.max(0, size - 1)
-        for index = 1, math.min(count, 40) do
+        for index = 1, count do
             if consider((raid and "raid" or "party") .. index) then break end
         end
     end
@@ -1078,7 +1083,8 @@ function ns.NewCapture(callbacks)
         local restrictedWinner = winnerInfo and isSecret(winnerInfo.playerGUID)
         local winningRoll
         if winnerInfo or not allpassed then
-            if restrictedWinner then
+            -- A name-only refresh cannot resolve a previously masked winner identity.
+            if restrictedWinner or (not winnerGUID and winnerName and slot.blockedWinner == winnerName) then
                 winningRoll = ns.FindWinningLootRoll(raw.rollInfos, winnerName, false, winnerClass)
             else
                 winningRoll = ns.FindWinningLootRoll(raw.rollInfos, winnerName, winnerGUID, winnerClass)
@@ -1101,7 +1107,7 @@ function ns.NewCapture(callbacks)
             changed = true
         end
         local rolls, rosterComplete, retryDetails, maskedWinner, missingSaved = readRolls(rollInfos, states, entry.rolls,
-            not entry.done and not entry.closed and not baseline, slot.playersByGUID, presentationWinner, slot.restoredChoiceChanges)
+            not entry.done and not entry.closed and not baseline, slot, presentationWinner)
         -- Preserve the last roster as a unit when a masked refresh would discard known votes.
         local useCurrentRolls = rolls and (rosterComplete or coversRoster(rolls, entry.rolls))
         local complete = rosterComplete and not retryDetails
@@ -1197,16 +1203,6 @@ function ns.NewCapture(callbacks)
             complete = false
         end
         if maskedWinner and not winnerInfo and not winningRoll and not allpassed then complete = false end
-        if retries then
-            if complete or (slot ~= originalSlot and retries[lootListKey] ~= retry) then
-                retries[lootListKey] = nil
-            end
-            -- An individual update supersedes only this row of an older encounter read.
-            if not encounterDrops and retries[encounterRetry] then
-                retries[encounterRetry].confirmed[lootListKey] = startTime
-            end
-        end
-
         -- Store current player identities on the capture engine, outside SavedVariables.
         local bindings = false
         if not isSecret(raw.winner) then
@@ -1221,6 +1217,29 @@ function ns.NewCapture(callbacks)
                 bindings = bindParticipantGUIDs(raw.rollInfos, winnerName, winnerGUID)
             end
         end
+        -- Keep a masked participant blocked across partial reads until a unique GUID returns.
+        if slot.maskedNames and bindings ~= false then
+            bindings = bindings or {}
+            for name in pairs(slot.maskedNames) do
+                if bindings[name] then
+                    slot.maskedNames[name] = nil
+                else
+                    bindings[name] = false
+                end
+            end
+            if not next(slot.maskedNames) then slot.maskedNames = nil end
+        end
+        if slot.blockedWinner or slot.maskedNames then complete = false end
+        if retries then
+            if complete or (slot ~= originalSlot and retries[lootListKey] ~= retry) then
+                retries[lootListKey] = nil
+            end
+            -- An individual update supersedes only this row of an older encounter read.
+            if not encounterDrops and retries[encounterRetry] then
+                retries[encounterRetry].confirmed[lootListKey] = startTime
+            end
+        end
+
         local bindingsChanged = not sameBindings(participantGUIDs[entry], bindings)
         participantGUIDs[entry] = bindings
         if fallbackAvailable and not baseline and (isNew or wasActive or slot.expiry) then

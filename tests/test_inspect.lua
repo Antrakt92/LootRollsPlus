@@ -364,4 +364,31 @@ do
         "equipment read across a recycled party token must not be attributed to either player")
 end
 
+do
+    local masked = ns.NewInspect()
+    members.player, members.party1 = {"Self", "P", "MAGE"}, {"Self Other", "B", "MAGE"}
+    GetInventoryItemLink = function() return weapon end
+    local before = requests
+    GetNumGroupMembers = function() return restricted end
+    assert(masked:Request(drop, "Self", "MAGE", receive) == "absent",
+        "an unknown group size cannot rule out another player with the same first name")
+    assert(masked:Request(drop, "Self", "MAGE", receive, "P") == nil and resultGUID == "P")
+    GetNumGroupMembers = function() return 2 end
+    IsInRaid = function() return restricted end
+    members.party1, members.raid1 = nil, members.party1
+    assert(masked:Request(drop, "Self", "MAGE", receive) == "absent",
+        "an unreadable raid flag cannot prove the party roster is complete")
+    IsInRaid = function() return false end
+    members.party1 = {"Other", "B", "MAGE"}
+    UnitNameUnmodified = function(unit)
+        if unit == "party1" then return "Other", restricted end
+        return UnitName(unit)
+    end
+    assert(masked:Request(drop, "Other", "MAGE", receive) == "absent" and requests == before,
+        "a first-name fallback with a restricted surname cannot authorize a name-only inspection")
+    assert(masked:Request(drop, "Other", "MAGE", receive, "B") == "loading")
+    masked:Ready("B")
+    assert(status == "ready" and resultGUID == "B")
+end
+
 print("Inspect tests passed")

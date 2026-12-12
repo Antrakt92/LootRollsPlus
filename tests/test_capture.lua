@@ -91,6 +91,7 @@ local roster = {
     party2 = { "Priest", "", "PRIEST", 30, "Player-Priest" },
 }
 function GetNumGroupMembers() return 3 end
+function IsInRaid() return false end
 function UnitName(unit)
     if roster[unit] then return roster[unit][1], roster[unit][2] end
 end
@@ -340,6 +341,24 @@ local function start(which, itemLink)
 end
 local function chat(message)
     engine:HandleEvent("CHAT_MSG_LOOT", message)
+end
+
+for _, masked in ipairs({"size", "raid"}) do
+    local getSize, inRaid = GetNumGroupMembers, IsInRaid
+    if masked == "size" then GetNumGroupMembers = function() return secret end
+    else IsInRaid = function() return secret end end
+    setDrops()
+    engine = new()
+    engine:Start()
+    start(4050)
+    chat(link .. " greed by Myself")
+    assert(not row[1].rolls[1].class, "unknown group " .. masked .. " cannot prove a unique name")
+    engine = new()
+    engine:Start()
+    start(4051)
+    chat("You need " .. link)
+    assert(row[1].rolls[1].class == "WARRIOR", "a first-person announcement still proves identity")
+    GetNumGroupMembers, IsInRaid = getSize, inRaid
 end
 
 setDrops()
@@ -1536,6 +1555,40 @@ for _, maskedField in ipairs({"winner", "winnerName", "allPassed", "isWinner"}) 
     advance(0.5)
     assert(row[1].done and (row[1].winnerValue == 87 or row[1].allpassed),
         "readable participants must not suppress a retry for an unreadable " .. maskedField)
+end
+
+for _, target in ipairs({"participant", "winner"}) do
+    setDrops()
+    engine = new()
+    engine:Start()
+    local vote = roll("Somebody", "PALADIN", 0, 91)
+    vote.playerGUID = "Player-Member"
+    local result = target == "winner" and {playerName = vote.playerName} or nil
+    local masked = result or vote
+    masked.playerGUID = secret
+    setDrops(drop(32605, clock, {vote}, result))
+    emitDrop(engine, 32605)
+    assert(engine:GetParticipantGUID(row[1], vote.playerName) == false and not row[1].winnerValue)
+    if result then
+        drops[1].winner = nil
+        advance(0.5)
+        assert(engine:GetParticipantGUID(row[1], vote.playerName) == false and not row[1].winnerValue)
+        drops[1].winner = {playerName = vote.playerName}
+        advance(0.5)
+        assert(engine:GetParticipantGUID(row[1], vote.playerName) == false and not row[1].winnerValue,
+            "a name alone cannot clear a previously hidden winner GUID")
+        drops[1].winner = result
+    else
+        vote.playerGUID = nil
+        advance(0.5)
+        assert(engine:GetParticipantGUID(row[1], vote.playerName) == false,
+            "a missing participant GUID cannot authorize name-only inspection after a restriction")
+    end
+    masked.playerGUID = "Player-Member"
+    advance(0.5)
+    assert(engine:GetParticipantGUID(row[1], vote.playerName) == "Player-Member",
+        "the " .. target .. " GUID must recover without a new event")
+    assert(not result or row[1].winnerValue == 91)
 end
 
 for maskedField, result in pairs({state = "winnerType", roll = "winnerValue", playerClass = "winnerClass"}) do

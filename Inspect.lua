@@ -34,12 +34,18 @@ function ns.HasInspectSlot(link)
     return slots ~= nil, pending
 end
 
-local function nameMatch(unit, name)
+local function nameMatch(unit, name, expectedGUID)
     local full = NameUtil and read(NameUtil.GetUnmodifiedUnitFullName, unit)
     if type(full) ~= "string" or full == "" then full = ns.GetLootPlayerNames(unit) end
-    if full == name then return "exact" end
     local nameMethod = UnitNameUnmodified or UnitName
     local ok, short, surname = pcall(nameMethod, unit)
+    if full == name then
+        -- NameUtil may return only the first name when the surname is hidden.
+        if not expectedGUID and ok and isSecret(surname) and (isSecret(short) or short == name) then
+            return "unverified"
+        end
+        return "exact"
+    end
     if not ok or isSecret(short) or type(short) ~= "string" or short == "" then return "unverified" end
     if isSecret(surname) then
         if short == name or ((not full or full == "" or full == short) and ns.MatchesHiddenLootSurname(name, short)) then
@@ -63,7 +69,7 @@ local function findMember(name, class, expectedGUID)
         local candidate = unit == "player" and selfGUID or read(UnitGUID, unit)
         if unit ~= "player" and selfGUID and candidate == selfGUID then return end
         if expectedGUID and candidate ~= expectedGUID then return end
-        local match = nameMatch(unit, name)
+        local match = nameMatch(unit, name, expectedGUID)
         if not match then return end
         if class then
             local ok, _, classFile = pcall(UnitClass, unit)
@@ -88,10 +94,10 @@ local function findMember(name, class, expectedGUID)
         if guid and guid ~= candidate then multiple = true end
         result, guid = unit, candidate
     end
-    local raid = read(IsInRaid) == true
+    local count, raid = ns.ReadGroupRoster()
+    if not count and not expectedGUID then return end
     consider("player")
-    local count = read(GetNumGroupMembers)
-    if type(count) == "number" and count >= 1 and count <= 40 and count % 1 == 0 then
+    if count then
         for i = 1, raid and count or count - 1 do
             consider((raid and "raid" or "party") .. i)
         end

@@ -12,8 +12,8 @@ local function groupUnitsByGUID()
         if type(guid) == "string" and guid ~= "" and not units[guid] then units[guid] = unit end
     end
     add("player")
-    local raid, count = read(IsInRaid), read(GetNumGroupMembers)
-    if type(raid) == "boolean" and type(count) == "number" and count >= 1 and count <= 40 and count % 1 == 0 then
+    local count, raid = ns.ReadGroupRoster()
+    if count and count >= 1 then
         local prefix = raid and "raid" or "party"
         for i = 1, raid and count or count - 1 do add(prefix .. i) end
     end

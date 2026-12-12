@@ -32,4 +32,21 @@ assert(type(ns.ReadAPI(nil)) == "nil")
 assert(type(ns.ReadAPI(failed)) == "nil")
 assert(type(ns.ReadAPI(lookup, restricted)) == "nil")
 
+local count, raid = 40, true
+function GetNumGroupMembers() return count end
+function IsInRaid() return raid end
+local size, inRaid = ns.ReadGroupRoster()
+assert(size == 40 and inRaid == true)
+for _, invalid in ipairs({restricted, false, "2", 0 / 0, math.huge, -1, 1.5, 41}) do
+    count = invalid
+    assert(ns.ReadGroupRoster() == nil)
+end
+count, raid = 2, restricted
+assert(ns.ReadGroupRoster() == nil)
+for solo = 0, 1 do
+    count = solo
+    size, inRaid = ns.ReadGroupRoster()
+    assert(size == solo and inRaid == false)
+end
+
 print("WoW API response tests passed")

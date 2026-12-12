@@ -27,3 +27,13 @@ function ns.ReadAPI(method, ...)
     local _, value = tryRead(method, ...)
     return value
 end
+
+-- A missing roster cannot rule out another player with the same name.
+-- Solo counts identify the player even if the group type is unavailable.
+function ns.ReadGroupRoster()
+    local count = ns.ReadAPI(GetNumGroupMembers)
+    if not isFiniteNumber(count) or count < 0 or count > 40 or count % 1 ~= 0 then return end
+    local raid = ns.CleanValue(ns.ReadAPI(IsInRaid), "boolean")
+    if count > 1 and raid == nil then return end
+    return count, raid == true
+end
