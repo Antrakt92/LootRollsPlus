@@ -340,7 +340,9 @@ end
 local function choices(kind)
     local T = locale.Text
     if kind == "uiLocale" then
-        local list = { { label = T("Game language", "Язык игры"), code = locale.Client() } }
+        local list = { {
+            label = T("Game language", "Язык игры"), labelCode = locale.Current(), code = locale.Client(),
+        } }
         for _, language in ipairs(locale.Languages) do
             local code = language[1]
             if resolve(code, db.fontID) then
@@ -389,8 +391,7 @@ local function mark(frame, width, x, angle)
 end
 
 local function textOverflows(text, width)
-    local unbounded = text.GetUnboundedStringWidthForText
-    local measured = unbounded and unbounded(text, text:GetText()) or text:GetStringWidth()
+    local measured = ns.RollDisplay.MeasureText(text, text:GetText()) or ns.RollDisplay.LabelWidth(text)
     return measured > width
 end
 
@@ -777,7 +778,7 @@ function appearance.CreatePicker(parent, resizeGrip)
             row.text:SetPoint("LEFT", 21, 0)
             row.text:SetPoint("RIGHT", hasStar and -25 or -5, 0)
             row.text:SetText(option.label)
-            local _, path = resolve(option.code, fontFor(option))
+            local _, path = resolve(option.labelCode or option.code, fontFor(option))
             if row.original[1] then applyFont(row.text, row.original, path) end
             row.star:SetShown(hasStar)
             paint(row)

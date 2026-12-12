@@ -21,6 +21,19 @@ local BACKDROP = {
 
 display.Label = ns.Locale.Text
 
+function display.MeasureText(region, text)
+    local width = ns.ReadAPI(region.GetUnboundedStringWidthForText, region, text)
+    if ns.IsFiniteNumber(width) and width >= 0 then return width end
+end
+
+function display.LabelWidth(region)
+    local width = ns.ReadAPI(region.GetStringWidth, region)
+    if ns.IsFiniteNumber(width) and width > 0 then
+        region.lastLabelWidth = width
+    end
+    return region.lastLabelWidth or 48
+end
+
 local months = {
     enUS = { "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC" },
     ruRU = { "ЯНВ", "ФЕВ", "МАР", "АПР", "МАЙ", "ИЮН", "ИЮЛ", "АВГ", "СЕН", "ОКТ", "НОЯ", "ДЕК" },

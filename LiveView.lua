@@ -87,16 +87,8 @@ local function drawPlayer(row, player, short)
     end
 end
 
-local function measuredWidth(fontString, text)
-    if not fontString.GetUnboundedStringWidthForText then return end
-    local measured = fontString:GetUnboundedStringWidthForText(text)
-    if not isSecret(measured) and type(measured) == "number" and measured >= 0 and measured < math.huge then
-        return measured
-    end
-end
-
 local function fits(fontString, text, width)
-    local measured = measuredWidth(fontString, text)
+    local measured = display.MeasureText(fontString, text)
     return not measured or measured <= width
 end
 
@@ -175,7 +167,7 @@ local function drawRows(rows, players, offset, inset, width, card, short, panel,
         if player then
             row.result:SetPoint("RIGHT", -1 - inset, 0)
             local result = rowResult(row.result, player, resultWidth)
-            local measured = measuredWidth(row.result, result)
+            local measured = display.MeasureText(row.result, result)
             row.result:SetWidth(measured and math.min(resultWidth, math.max(24, math.ceil(measured) + 2)) or resultWidth)
             row.result:SetText(result)
             drawPlayer(row, player, short)
@@ -325,8 +317,8 @@ local function fitCard(card, anchor, entry, raid, height)
         for _, player in ipairs(entry.winner and { entry.winner } or entry.players) do
             local name = display.ShortName(player.name)
             local result = display.WarningDot(player.warning) .. (display.ChoiceText(player.choice, player.roll, true) or "")
-            names = math.max(names, math.min(86, measuredWidth(card.summary, name) or 50))
-            choices = math.max(choices, math.min(90, measuredWidth(card.summary, result) or 75))
+            names = math.max(names, math.min(86, display.MeasureText(card.summary, name) or 50))
+            choices = math.max(choices, math.min(90, display.MeasureText(card.summary, result) or 75))
         end
         preferred = math.min(182, math.max(minimum, math.ceil(names + choices + 36)))
     end

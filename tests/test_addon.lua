@@ -380,7 +380,19 @@ local function loadAddon(isReload)
     fire("PLAYER_ENTERING_WORLD", not isReload, isReload)
     assert(lootApiReads > before, "loot history was not initialized after entering the world")
 end
-loadAddon(false)
+do
+    local originalWidth = widget.GetStringWidth
+    function widget:GetStringWidth() return nil end
+    loadAddon(false)
+    assert(LootRollsPlusHistoryTab:GetWidth() > 14)
+    widget.GetStringWidth = originalWidth
+    latestNS.Appearance.Refresh()
+    local width = LootRollsPlusHistoryTab:GetWidth()
+    function widget:GetStringWidth() error("width unavailable") end
+    latestNS.Appearance.Refresh()
+    assert(LootRollsPlusHistoryTab:GetWidth() == width, "retain the last readable label width")
+    widget.GetStringWidth = originalWidth
+end
 
 local legacy = nextVisibleRow(LootRollsPlusFrame)
 contains(legacy.right.value, "Greed 99")
@@ -696,6 +708,14 @@ do
         local narrow = LootRollsPlusOptionsAppearancePicker
         assert(narrow.slider:IsShown() and narrow.scroll:GetVerticalScroll() > 0,
             "a short viewport scrolls to the saved language and shows the scrollbar")
+        local automatic = assert(pickerRow(narrow, nil))
+        assert(automatic.text:GetText() == "ゲームの言語" and automatic.text:GetFont() == fontPath,
+            "the game language label must use a font that can display the current translation")
+        automatic:GetScript("OnEnter")(automatic)
+        assert(latestNS.Locale.Current() == "enUS" and LootRollsPlusDB.uiLocale == "jaJP",
+            "hovering the localized label still previews the client language")
+        automatic:GetScript("OnLeave")(automatic)
+        assert(latestNS.Locale.Current() == "jaJP")
         click(LootRollsPlusOptionsLanguage)
         UIParent:SetSize(width, height)
     end

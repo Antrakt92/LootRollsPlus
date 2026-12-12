@@ -508,8 +508,7 @@ local function FillRow(row, e, caption)
     row.right:SetText(status)
     local measuredWidth
     if name or alertColor then
-        measuredWidth = row.right.GetUnboundedStringWidthForText
-            and row.right:GetUnboundedStringWidthForText(status) or row.right:GetStringWidth()
+        measuredWidth = display.MeasureText(row.right, status) or ns.ReadAPI(row.right.GetStringWidth, row.right)
     end
     local itemInset = SetResult(row, name, class, measuredWidth)
     if alertColor then
@@ -611,7 +610,7 @@ local function PaintButton(button)
 end
 
 local function TextButton(label, parent, name, destructive)
-    local b = CreateFrame("Button", name, parent or main)
+    local b = CreateFrame("Button", name, parent)
     b:SetHeight(17)
     b.destructive = destructive
     local edge = b:CreateTexture(nil, "BACKGROUND")
@@ -622,15 +621,10 @@ local function TextButton(label, parent, name, destructive)
     b.bg:SetPoint("BOTTOMRIGHT", -1, 1)
     b.text = ns.Appearance.Text(b, nil, "OVERLAY", "GameFontNormalSmall")
     b.text:SetPoint("CENTER")
-    if type(label) == "function" then
-        ns.Appearance.Bind(function()
-            b.text:SetText(label())
-            b:SetWidth(b.text:GetStringWidth() + 14)
-        end)
-    else
-        b.text:SetText(label)
-        b:SetWidth(b.text:GetStringWidth() + 14)
-    end
+    ns.Appearance.Bind(function()
+        b.text:SetText(label())
+        b:SetWidth(display.LabelWidth(b.text) + 14)
+    end)
     b:SetScript("OnEnter", function(self)
         self.hovered = true
         PaintButton(self)
@@ -891,7 +885,7 @@ local function FitDates()
     local maxWidth = 1
     for _, b in ipairs(dayButtons) do
         if b:IsShown() then
-            local width = b.text.GetUnboundedStringWidthForText and b.text:GetUnboundedStringWidthForText(DayText(b.key))
+            local width = display.MeasureText(b.text, DayText(b.key))
             maxWidth = math.max(maxWidth, finite(width) and math.ceil(width) + 8 or DAY_W)
         end
     end
@@ -2281,7 +2275,7 @@ function main:CreateDisplayControls(parent, anchor, point, x, y)
         label:SetWordWrap(false)
         ns.Appearance.Bind(function()
             label:SetText(L[text])
-            button:SetHitRectInsets(0, -label:GetStringWidth() - 3, 0, 0)
+            button:SetHitRectInsets(0, -display.LabelWidth(label) - 3, 0, 0)
         end)
         button:SetScript("OnClick", function() self:SetWindowMode(mode) end)
         controls.modes[mode] = button
@@ -2295,7 +2289,7 @@ function main:CreateDisplayControls(parent, anchor, point, x, y)
     label:SetPoint("LEFT", minimap, "RIGHT", 2, 0)
     ns.Appearance.Bind(function()
         label:SetText(L.showMinimap)
-        minimap:SetHitRectInsets(0, -label:GetStringWidth() - 2, 0, 0)
+        minimap:SetHitRectInsets(0, -display.LabelWidth(label) - 2, 0, 0)
     end)
     minimap:SetScript("OnClick", function(button)
         if not db then return end
@@ -2352,7 +2346,7 @@ do
     liveCheck.label:SetPoint("LEFT", liveCheck, "RIGHT", 2, 0)
     ns.Appearance.Bind(function()
         liveCheck.label:SetText(Label("Show choices next to loot rolls", "Показывать выбор рядом с розыгрышем"))
-        liveCheck:SetHitRectInsets(0, -liveCheck.label:GetStringWidth() - 2, 0, 0)
+        liveCheck:SetHitRectInsets(0, -display.LabelWidth(liveCheck.label) - 2, 0, 0)
     end)
     liveCheck:SetScript("OnClick", function(self)
         if db.windowMode == "active" then return end
@@ -2385,7 +2379,7 @@ do
         label:SetPoint("LEFT", button, "RIGHT", 3, 0)
         ns.Appearance.Bind(function()
             label:SetText(Label(choice.en, choice.ru))
-            button:SetHitRectInsets(0, -label:GetStringWidth() - 3, 0, 0)
+            button:SetHitRectInsets(0, -display.LabelWidth(label) - 3, 0, 0)
         end)
         button.position = choice.value
         button:SetScript("OnClick", function(self)
