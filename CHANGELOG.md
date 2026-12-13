@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.6.3 — 13-Dec-2026 — Player matching and History
+
+- Keep live rolls and History from attributing a score or gear to the wrong player when names match and the game temporarily hides player details. Reopening the live panel preserves these checks.
+- Ignore class and level readings if another player takes the same group slot during a roster update.
+- Fix false matches in My wins and imported class details when only a first name is available.
+- Keep separate dungeon visits apart after a reload if the saved visit is out of date.
+- Preserve the roll window and History sizing when the screen resolution or UI scale changes during a drag. Automatic sizing now reuses the list of recent rolls.
+- Update price labels on open comparisons when switching languages. If the vendor price lookup fails, the item tooltip still opens.
+
 ## 1.6.2 — 12-Dec-2026 — Roll results and gear comparisons
 
 - Retry missing player and winner details when the game temporarily hides them, so History can recover the winning roll even without another loot update.
