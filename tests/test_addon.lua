@@ -1052,6 +1052,16 @@ local width = frame:GetWidth()
 assert(frame.resizeBounds[1] == width and frame.resizeBounds[3] == width)
 grip:GetScript("OnMouseDown")(grip, "LeftButton")
 assert(frame.sizingDirection == "BOTTOM")
+do
+    local screenWidth, screenHeight = UIParent:GetWidth(), UIParent:GetHeight()
+    UIParent:SetSize(1000, 281)
+    fire("UI_SCALE_CHANGED")
+    grip:GetScript("OnMouseUp")(grip, "LeftButton")
+    assert(frame.resizeBounds[4] == 265, "screen changes during a drag must refresh the resize limit")
+    UIParent:SetSize(screenWidth, screenHeight)
+    fire("DISPLAY_SIZE_CHANGED")
+    grip:GetScript("OnMouseDown")(grip, "LeftButton")
+end
 frame:SetHeight(frame.resizeBounds[4])
 frame:GetScript("OnSizeChanged")(frame, width, frame:GetHeight())
 grip:GetScript("OnMouseUp")(grip, "LeftButton")
@@ -1155,6 +1165,17 @@ assert(#leftCard.excludedLines == 1 and leftCard.excludedLines[1] == Enum.Toolti
 assert(not rightCard.excludedLines)
 assert(leftCard.doubleLines[2][1] == "Auction" and leftCard.doubleLines[2][2] == "7500c")
 assert(leftCard.doubleLines[3][1] == "Disenchant" and leftCard.doubleLines[3][2] == "~14s 97c")
+do
+    local saved = LootRollsPlusDB.uiLocale
+    LootRollsPlusDB.uiLocale = "ruRU"
+    latestNS.Appearance.Refresh()
+    assert(latestNS.Locale.Current() == "ruRU")
+    assert(leftCard.doubleLines[1][1] == "Торговец" and leftCard.doubleLines[2][1] == "Аукцион"
+        and leftCard.doubleLines[3][1] == "Распыление", "an open comparison should follow language changes")
+    LootRollsPlusDB.uiLocale = saved
+    latestNS.Appearance.Refresh()
+    assert(leftCard.doubleLines[1][1] == "Vendor")
+end
 assert(#rightCard.doubleLines == 0)
 contains(rightCard.footer, "Equipped now")
 assert(leftCard.lastPoint[1] == "BOTTOMRIGHT" and rightCard.lastPoint[1] == "BOTTOMLEFT")
@@ -1380,6 +1401,15 @@ Auctionator.API.v1.GetAuctionPriceByItemLink = function() error("Auctionator not
 comparisonRow:GetScript("OnClick")(comparisonRow)
 comparisonRow:GetScript("OnClick")(comparisonRow)
 assert(leftCard.tooltipLink == cloth and #leftCard.doubleLines == 1 and leftCard.doubleLines[1][1] == "Vendor")
+do
+    local itemInfo = C_Item.GetItemInfo
+    C_Item.GetItemInfo = function() error("item data unavailable") end
+    comparisonRow:GetScript("OnClick")(comparisonRow)
+    comparisonRow:GetScript("OnClick")(comparisonRow)
+    assert(leftCard.tooltipLink == cloth and not leftCard.excludedLines and #leftCard.doubleLines == 0,
+        "an unavailable vendor price must leave the native tooltip intact")
+    C_Item.GetItemInfo = itemInfo
+end
 Auctionator = nil
 vendorPrice = 0
 comparisonRow:GetScript("OnClick")(comparisonRow)
@@ -1812,6 +1842,9 @@ assert(main.sizingDirection == "BOTTOM")
 assert(main.resizeBounds[1] == historyWidth and main.resizeBounds[3] == historyWidth)
 main:SetHeight(175)
 main:GetScript("OnSizeChanged")(main, historyWidth, 175)
+fire("UI_SCALE_CHANGED")
+assert(main.resizeBounds[1] == historyWidth and main:GetHeight() == 175,
+    "a scale change during a History resize must preserve its width and the dragged height")
 historyGrip:GetScript("OnMouseUp")(historyGrip, "LeftButton")
 assert(LootRollsPlusDB.windowHeight == 175)
 loadAddon(true)

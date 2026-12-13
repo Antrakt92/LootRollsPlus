@@ -656,17 +656,22 @@ local function WindowHeightLimit()
 end
 
 local function ApplyWindowHeight()
-    local height = db.windowHeight or WINDOW_PADDING + math.max(1, #Latest(DEFAULT_VISIBLE)) * ROW_H
+    local latest = not db.windowHeight and Latest(DEFAULT_VISIBLE)
+    local height = db.windowHeight or WINDOW_PADDING + math.max(1, #latest) * ROW_H
     main:SetHeight(math.max(MIN_WINDOW_HEIGHT, math.min(height, WindowHeightLimit())))
+    return latest
 end
 
 local function DrawMain()
     if main.options and main.options:IsShown() or main.history and main.history:IsShown() then return end
-    if not sizing then ApplyWindowHeight() end
+    local latest = not sizing and ApplyWindowHeight()
     if not main:IsShown() then return end
     pendingItems:KeepLiveWarnings()
-    local latest = Latest(sizing and dragRows or FitRows(main:GetHeight()))
-    for i, entry in ipairs(latest) do
+    local limit = sizing and dragRows or FitRows(main:GetHeight())
+    latest = latest or Latest(limit)
+    local visible = math.min(limit, #latest)
+    for i = 1, visible do
+        local entry = latest[i]
         local row = mainRows[i]
         if not row then
             row = MakeRow(main, MAIN_WIDTH - 8, true)
@@ -675,7 +680,7 @@ local function DrawMain()
         end
         FillRow(row, entry)
     end
-    for i = #latest + 1, #mainRows do
+    for i = visible + 1, #mainRows do
         mainRows[i].entry = nil
         mainRows[i]:Hide()
     end
@@ -1333,10 +1338,11 @@ end
 
 local function ShowComparisonTooltip(tooltip, link, status, disenchant)
     if tooltip:IsShown() and tooltip.shownLink == link and tooltip.shownStatus == status
-        and tooltip.shownDisenchant == disenchant then
+        and tooltip.shownDisenchant == disenchant and tooltip.shownLocale == ns.Locale.Current() then
         ns.Appearance.StyleTooltip(tooltip, 1)
         return
     end
+    tooltip.shownLocale = ns.Locale.Current()
     tooltip.shownLink, tooltip.shownStatus, tooltip.shownDisenchant = link, status, disenchant
     tooltip:SetOwner(details, "ANCHOR_NONE")
     tooltip:ClearLines()
@@ -1344,7 +1350,8 @@ local function ShowComparisonTooltip(tooltip, link, status, disenchant)
     if link and (status or tooltip == droppedTooltip) then
         local vendor
         if tooltip == droppedTooltip and C_Item and C_Item.GetItemInfo then
-            vendor = CoinPrice(select(11, C_Item.GetItemInfo(link)))
+            local ok, _, _, _, _, _, _, _, _, _, _, sellPrice = pcall(C_Item.GetItemInfo, link)
+            if ok then vendor = CoinPrice(sellPrice) end
         end
         local sellPrice = Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.SellPrice
         loaded = tooltip:ProcessInfo({
@@ -2895,15 +2902,16 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, ...)
             SaveMainPosition()
         elseif event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then
             if liveDemo then C_Timer.After(0, RenderLiveRolls) end
-            if hist:IsShown() and not hist.sizing then
+            if hist:IsShown() then
+                StopHistorySizing()
                 ApplyHistorySize()
                 ApplyWindowHeight()
                 FitHistory()
                 if detailAnchor == hist then PlaceComparison() end
-            elseif not sizing then
+            else
+                StopSizing()
                 main:SetResizeBounds(MAIN_WIDTH, MIN_WINDOW_HEIGHT, MAIN_WIDTH, WindowHeightLimit())
-                ApplyWindowHeight()
-                DrawMain()
+                if main.options:IsShown() then ApplyWindowHeight() else DrawMain() end
                 PlaceComparison(main)
             end
         elseif event == "ZONE_CHANGED_NEW_AREA" then
