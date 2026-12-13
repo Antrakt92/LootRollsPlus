@@ -680,6 +680,36 @@ assert(fullNames.rolls[3].name == "Myself Ember" and fullNames.winner == "Myself
     and fullNames.winnerType == "need" and fullNames.winnerClass == "WARRIOR",
     "self and named announcements should use the same canonical identity")
 
+for _, swap in ipairs({"guid level", "name level", "name read"}) do
+    setDrops()
+    engine = new()
+    engine:Start()
+    local voter = roll("Somebody Ashwood", "PALADIN", 0)
+    if swap == "guid level" then voter.playerGUID = "Player-Member" end
+    local level, readName, original = UnitLevel, UnitNameUnmodified, roster.party1
+    local function replace(unit)
+        if unit == "party1" then roster.party1 = {"Replacement", "", "PALADIN", 39, "Player-New"} end
+    end
+    if swap == "name read" then
+        UnitNameUnmodified = function(unit)
+            local first, surname = readName(unit)
+            replace(unit)
+            return first, surname
+        end
+    else
+        UnitLevel = function(unit)
+            replace(unit)
+            return level(unit)
+        end
+    end
+    setDrops(drop(4099, clock, {voter}))
+    emitDrop(engine, 4099)
+    assert(not row[1].rolls[1].level, "a recycled roster token cannot supply another player's level")
+    UnitLevel, UnitNameUnmodified, roster.party1 = level, readName, original
+    emitDrop(engine, 4099)
+    assert(row[1].rolls[1].level == 51, "a stable roster can supply the missing level")
+end
+
 do
     local other = roster.party2
     roster.party2 = {secret, secret, "PRIEST", 30, "Player-Other"}
@@ -1557,6 +1587,25 @@ for _, maskedField in ipairs({"winner", "winnerName", "allPassed", "isWinner"}) 
         "readable participants must not suppress a retry for an unreadable " .. maskedField)
 end
 
+do
+    setDrops()
+    engine = new()
+    engine:Start()
+    local vote = roll("Somebody", "PALADIN", secret, 91)
+    vote.playerGUID = secret
+    setDrops(drop(32604, clock, {vote}))
+    emitDrop(engine, 32604)
+    assert(engine:GetParticipantGUID(row[1], vote.playerName) == false)
+    vote.state, vote.playerGUID = 0, nil
+    advance(0.5)
+    assert(engine:GetParticipantGUID(row[1], vote.playerName) == false and not row[1].rolls[1].level,
+        "an unreadable choice must not discard the restriction on that player's identity")
+    vote.playerGUID = "Player-Member"
+    advance(0.5)
+    assert(engine:GetParticipantGUID(row[1], vote.playerName) == "Player-Member" and row[1].rolls[1].level == 51,
+        "recover the level only once the player is identified")
+end
+
 for _, target in ipairs({"participant", "winner"}) do
     setDrops()
     engine = new()
@@ -1580,7 +1629,10 @@ for _, target in ipairs({"participant", "winner"}) do
         drops[1].winner = result
     else
         vote.playerGUID = nil
+        drops[1].winner = {playerName = vote.playerName}
         advance(0.5)
+        assert(not row[1].winnerValue, "a masked participant cannot supply a name-only winner score")
+        drops[1].winner.playerGUID = "Player-Member"
         assert(engine:GetParticipantGUID(row[1], vote.playerName) == false,
             "a missing participant GUID cannot authorize name-only inspection after a restriction")
     end
@@ -1588,7 +1640,7 @@ for _, target in ipairs({"participant", "winner"}) do
     advance(0.5)
     assert(engine:GetParticipantGUID(row[1], vote.playerName) == "Player-Member",
         "the " .. target .. " GUID must recover without a new event")
-    assert(not result or row[1].winnerValue == 91)
+    assert(row[1].winnerValue == 91)
 end
 
 for maskedField, result in pairs({state = "winnerType", roll = "winnerValue", playerClass = "winnerClass"}) do

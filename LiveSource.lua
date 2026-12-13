@@ -170,6 +170,39 @@ local function incompletePlayer(raw)
         or isSecret(raw.playerClass) or isSecret(raw.playerGUID) or isSecret(raw.isSelf) or isSecret(raw.isWinner)
 end
 
+-- A missing field after a restriction is not permission to inspect by name.
+-- Keep the restriction on the matched popup until the identity is readable.
+local function trackGUIDs(observation, row, rosterComplete)
+    local winner = row.winner
+    if winner then
+        if not winner.guid and observation.maskedNames and observation.maskedNames[winner.name] then
+            winner.guid = false
+        end
+        if winner.guid == false then
+            observation.maskedWinner = winner.name
+        elseif winner.guid or observation.maskedWinner ~= winner.name then
+            observation.maskedWinner = nil
+        else
+            winner.guid = false
+        end
+    end
+    local masked = observation.maskedNames
+    if not masked then return end
+    local seen = {}
+    for _, roll in ipairs(row.rolls) do
+        if masked[roll.name] then
+            if not roll.guid then roll.guid = false end
+            seen[roll.name] = seen[roll.name] == nil and roll.guid or false
+        end
+    end
+    -- A hidden choice can remove a namesake from the displayed rows.
+    if not rosterComplete then return end
+    for name, guid in pairs(seen) do
+        if guid then masked[name] = nil end
+    end
+    if not next(masked) then observation.maskedNames = nil end
+end
+
 local function readHistory(api, interests, bindings, updates, previous, retries, now)
     local drops = previous or {}
     for identity in pairs(drops) do
@@ -192,15 +225,17 @@ local function readHistory(api, interests, bindings, updates, previous, retries,
         if not start then return false end
         if math.abs(start - popupStart) > START_TOLERANCE
             and not (binding and start == binding.historyStart and identity == binding.identity) then return end
+        local prior = binding and binding.historyStart == start and binding
         local winner = clean(raw.winner, "table")
         local rollInfos = clean(raw.rollInfos, "table")
         local allPassed = clean(raw.allPassed, "boolean") == true
         local winningRoll, marked
         if winner or not allPassed then
             local guid = winner and clean(winner.playerGUID, "string")
+            local name = winner and clean(winner.playerName, "string")
             if winner and isSecret(winner.playerGUID) then guid = false end
-            winningRoll, marked = ns.FindWinningLootRoll(rollInfos, winner and clean(winner.playerName, "string"),
-                guid, winner and clean(winner.playerClass, "string"))
+            winningRoll, marked = ns.FindWinningLootRoll(rollInfos, name,
+                guid, winner and clean(winner.playerClass, "string"), prior)
         end
         local choices = drops[identity] or {}
         drops[identity] = choices
@@ -215,6 +250,7 @@ local function readHistory(api, interests, bindings, updates, previous, retries,
             allPassed = allPassed,
             finished = winner ~= nil or allPassed or marked == true,
         }
+        if prior and (prior.maskedWinner or prior.maskedNames) then return false end
         if not rollInfos or isSecret(raw.winner) or isSecret(raw.allPassed)
             or (winner and incompletePlayer(winner)) then return false end
         -- A readable list can still contain restricted participant rows.
@@ -361,6 +397,7 @@ end
 
 local function clearHistoryBinding(observation)
     observation.historyKey, observation.historyStart, observation.finished = nil, nil, nil
+    observation.maskedNames, observation.maskedWinner = nil, nil
     observation.retiredHistory, observation.maskedRetirements, observation.resumeFinished = nil, nil, nil
     observation.maskedStartAt, observation.unboundRetirements, observation.verifyFirstLink = nil, nil, nil
 end
@@ -586,6 +623,7 @@ function Source:Refresh(scanHistory)
             if hint and hint.recheckStart and observation.identity == hint.identity and not observation.start then
                 observation.start = hint.start
                 observation.historyKey, observation.historyStart = hint.historyKey, hint.historyStart
+                observation.maskedNames, observation.maskedWinner = hint.maskedNames, hint.maskedWinner
                 observation.recheckStart, observation.recheckDuration = hint.recheckStart, hint.recheckDuration
                 observation.anchorCheckUntil = hint.anchorCheckUntil
                 observation.recheckLinkUntil = now + LINK_RECHECK_WINDOW
@@ -642,16 +680,17 @@ function Source:Refresh(scanHistory)
                     observation.maskedRetirements = observation.maskedRetirements or hint.maskedRetirements
                 end
             end
-            local start = hint and hint.finished and confirmedStart(observation)
+            local start = hint and (hint.finished or hint.maskedNames or hint.maskedWinner) and confirmedStart(observation)
             if start and observation.identity and not observation.recheckStart then
-                hint.finished = nil
-                -- A re-enabled panel may still see a finished native frame. Restore
+                -- A re-enabled panel may still see a finished or restricted roll. Restore
                 -- its proof only after reading the same item and exact countdown.
                 if observation.identity == hint.identity and sameStart(start, hint.start)
                     and not observation.historyKey then
-                    observation.finished = true
+                    observation.finished = hint.finished
                     observation.historyKey, observation.historyStart = hint.historyKey, hint.historyStart
+                    observation.maskedNames, observation.maskedWinner = hint.maskedNames, hint.maskedWinner
                 end
+                hint.finished, hint.maskedNames, hint.maskedWinner = nil, nil, nil
             end
         end
         if observation.identity then
@@ -853,11 +892,16 @@ function Source:Refresh(scanHistory)
                 local rolls = candidate.rollInfos
                 for _, data in ipairs(rolls or {}) do
                     local roll = player(data, states)
+                    if roll and roll.guid == false then
+                        observation.maskedNames = observation.maskedNames or {}
+                        observation.maskedNames[roll.name] = true
+                    end
                     if roll and roll.state then
                         row.rolls[#row.rolls + 1] = roll
                         if roll.isSelf and roll.state ~= "waiting" then observation.confirmedChoice = true end
                     end
                 end
+                trackGUIDs(observation, row, rolls and #rolls == #row.rolls)
                 row.hasHistory = rolls ~= nil and (#rolls == 0 or #row.rolls > 0)
                 row.allPassed = not row.winner and candidate.allPassed
             end
@@ -935,7 +979,7 @@ function Source:OnEvent(event, first, second, replay)
     if event == "START_LOOT_ROLL" and self.disabledRollHints then
         local id = key(first)
         local hint = id and self.disabledRollHints[id]
-        if hint then hint.finished = nil end
+        if hint then hint.finished, hint.maskedNames, hint.maskedWinner = nil, nil, nil end
     end
     if event == "LOOT_HISTORY_CLEAR_HISTORY" then
         for _, hint in pairs(self.disabledRollHints or {}) do clearHistoryBinding(hint) end
@@ -1256,7 +1300,8 @@ function Source:SetEnabled(enabled)
             local ambiguous = observation.ambiguous or observation.provisionalOverlap
             local finished = hasProvenCompletion(observation) and observation.historyKey ~= nil
                 and confirmedStart(observation) ~= nil
-            if observation.identity and (finished or ambiguous or observation.recheckLinkUntil or observation.recheckStart
+            if observation.identity and (finished or ambiguous or observation.maskedNames or observation.maskedWinner
+                or observation.recheckLinkUntil or observation.recheckStart
                 or observation.retiredHistory or observation.unboundRetirements or observation.maskedRetirements) then
                 hints[id] = {
                     identity = observation.identity, start = observation.start,
@@ -1265,6 +1310,7 @@ function Source:SetEnabled(enabled)
                     anchorCheckUntil = observation.anchorCheckUntil,
                     historyKey = observation.historyKey,
                     historyStart = observation.historyStart,
+                    maskedNames = observation.maskedNames, maskedWinner = observation.maskedWinner,
                     retiredHistory = observation.retiredHistory, unboundRetirements = observation.unboundRetirements,
                     maskedRetirements = observation.maskedRetirements,
                     finished = finished or nil,

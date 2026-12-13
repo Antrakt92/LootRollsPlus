@@ -805,6 +805,56 @@ for _, result in ipairs({"same", "masked result", "masked countdown", "replaced"
 end
 
 for _, event in ipairs({"LOOT_HISTORY_UPDATE_DROP", "LOOT_HISTORY_UPDATE_ENCOUNTER"}) do
+    for _, target in ipairs({"participant", "winner"}) do
+        reset()
+        popup(606, 1, link)
+        local vote = player("Mage", "MAGE", 0, 98)
+        local currentDrop = drop(17, clock, link, {vote})
+        drops[77] = {currentDrop}
+        source = newSource()
+        advance(3)
+        if target == "winner" then currentDrop.winner = {playerName = "Mage"} end
+        local masked = currentDrop.winner or vote
+        masked.playerGUID = secret
+        emit(event, 77, 17)
+        advance()
+        local function shown()
+            local row = expect(source, 606)
+            if target == "winner" then return assert(row.winner) end
+            return assert(row.rolls[#row.rolls])
+        end
+        assert(shown().guid == false)
+        if target == "participant" and event == "LOOT_HISTORY_UPDATE_ENCOUNTER" then
+            local twin = player("Mage", "PRIEST", 3, 60)
+            twin.playerGUID = "Player-Twin"
+            currentDrop.rollInfos = {twin, vote}
+            vote.state = secret
+            emit(event, 77, 17)
+            advance()
+            assert(#expect(source, 606).rolls == 1, "the restricted choice must not become a visible vote")
+            vote.state = 0
+        end
+        masked.playerGUID = nil
+        if target == "participant" and event == "LOOT_HISTORY_UPDATE_DROP" then
+            currentDrop.winner = {playerName = "Mage"}
+        end
+        if event == "LOOT_HISTORY_UPDATE_ENCOUNTER" then
+            source:SetEnabled(false)
+            source:SetEnabled(true)
+        end
+        advance(0.6)
+        assert(shown().guid == false, "a missing " .. target .. " GUID cannot restore name-only inspection")
+        if currentDrop.winner then
+            local result = assert(expect(source, 606).winner)
+            assert(result.guid == false and not result.roll, "an unresolved name cannot supply the winner's identity or score")
+            currentDrop.winner.playerGUID = "Player-Mage"
+        end
+        currentDrop.rollInfos = {vote}
+        masked.playerGUID = "Player-Mage"
+        advance(0.6)
+        assert(shown().guid == "Player-Mage" and shown().roll == 98, "retry through missing " .. target .. " GUID")
+    end
+
     local masks = {
         {field = "itemHyperlink", value = secret},
         {field = "startTime", value = secret},

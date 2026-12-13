@@ -168,6 +168,13 @@ assert(not History.IsPlayerWin({done = true, winner = "Self", rolls = {{name = "
 assert(History.IsPlayerWin({done = true, winner = "Self", winnerClass = "PALADIN"},
     "Self Surname", "Self", "PALADIN"))
 
+assert(not History.IsPlayerWin({done = true, winner = "Self", winnerClass = "MAGE"},
+    "Self", nil, "PALADIN"), "a full-name API returning only a first name cannot override a class mismatch")
+assert(not History.IsPlayerWin({done = true, winner = "Self", rolls = {{name = "Self Other"}}},
+    "Self", nil, "PALADIN"), "a missing short name cannot turn a bare winner into a confirmed full name")
+assert(History.IsPlayerWin({done = true, winner = "Self Surname", rolls = {{name = "Self Other"}}},
+    "Self Surname", nil, "PALADIN"), "an actual full name remains distinct when the short name is unavailable")
+
 local sparseDB = {days = {}}
 local sparseEntry = {
     link = link, t = 22, winner = "Winner",
@@ -226,6 +233,8 @@ assert(History.NewVisits({currentVisit = staleVisit}, maxArchivedVisit):Update(1
 local currentVisit = {id = 20, instanceID = 189, name = "Library", startedAt = 30}
 assert(History.NewVisits({currentVisit = currentVisit}, maxArchivedVisit):Update(189, "Library", 32, true) == currentVisit,
     "an intact saved current visit still resumes after reloading")
+assert(History.NewVisits({currentVisit = currentVisit, lastVisitID = 21}, maxArchivedVisit)
+    :Update(189, "Library", 32, true).id == 22, "a visit older than the last assigned ID cannot resume")
 local exhausted = History.NewVisits({lastVisitID = 2 ^ 53 - 2}, maxArchivedVisit)
 assert(exhausted:Update(189, "Library", 31, false).id == 2 ^ 53 - 1)
 assert(not exhausted:Update(189, "Armory", 32, false), "allocating past Lua's exact range must not reuse an ID")
@@ -274,6 +283,10 @@ local shortRun = {started = 100, last = 119, loot = {{link = link, who = "Bear"}
 assert(History.RecoverClasses({[day] = {shortWinner}}, {runLog = {shortRun}}, identity, colors) == 0)
 assert(not shortWinner.verifiedWinnerClass and not shortWinner.rolls[1].class,
     "a bare roster name must be unique even when the roster key matches literally")
+
+assert(History.RecoverClasses({[day] = {shortWinner}}, {runLog = {shortRun}}, identity, colors,
+    "Bear", "PRIEST", "Bear") == 0, "a bare full-name result must not assign your class to an ambiguous winner")
+assert(not shortWinner.winnerClass and not shortWinner.rolls[1].class)
 
 local linkedAtlasWinner = {link = link, winner = "Same-RealmA", t = 118, legacy = true,
     rolls = {{name = "Same-RealmA"}, {name = "Same-RealmB"}}}

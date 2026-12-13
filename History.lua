@@ -280,8 +280,8 @@ function History.NewVisits(charDB, archivedVisitID)
     local previous = clean(charDB.currentVisit, "table")
     local previousID = previous and validVisitID(previous.id) or 0
     archivedVisitID = validVisitID(archivedVisitID) or 0
-    if previousID < archivedVisitID then previous = nil end
     local lastID = math.max(validVisitID(charDB.lastVisitID) or 0, previousID, archivedVisitID)
+    if previousID < lastID then previous = nil end
     charDB.lastVisitID = lastID
     local controller = {}
 
@@ -318,12 +318,21 @@ local function firstName(name)
     return name:match("^[^%s%-]+")
 end
 
+-- NameUtil can return a bare name even when the separate first name is unavailable.
+local function playerNames(fullName, shortName)
+    fullName, shortName = plainText(fullName), plainText(shortName)
+    if fullName and (fullName == shortName or (not shortName and firstName(fullName) == fullName)) then
+        return nil, fullName
+    end
+    return fullName, shortName
+end
+
 function History.IsPlayerWin(entry, fullName, shortName, playerClass)
     if not clean(entry, "table") or entry.done ~= true or entry.ambiguous or entry.allpassed then return false end
     local winner = plainText(entry.winner)
     if not winner then return false end
-    fullName, shortName = plainText(fullName), plainText(shortName)
-    local exact = winner == fullName and fullName ~= shortName
+    fullName, shortName = playerNames(fullName, shortName)
+    local exact = winner == fullName
     if not exact and winner ~= shortName then return false end
 
     playerClass = plainText(playerClass)
@@ -510,7 +519,8 @@ end
 function History.RecoverClasses(days, atlas, itemIdentity, classColors, selfName, selfClass, selfFullName)
     local runs = clean(atlas, "table") and clean(atlas.runLog, "table")
     if not runs or not classColors then return 0 end
-    selfName, selfClass, selfFullName = plainText(selfName), plainText(selfClass), plainText(selfFullName)
+    selfFullName, selfName = playerNames(selfFullName, selfName)
+    selfClass = plainText(selfClass)
     local recovered = 0
     local byItem = atlasLootByItem(runs, itemIdentity)
     for _, match in ipairs(findLegacyMatches(days, byItem, itemIdentity)) do

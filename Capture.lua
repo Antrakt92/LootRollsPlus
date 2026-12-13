@@ -90,8 +90,19 @@ local function readRolls(rawRolls, stateTypes, previous, resolveLevels, slot, wi
     if not clean(rawRolls, "table") then return nil end
     local uniqueGUIDs = {}
     for _, raw in ipairs(rawRolls) do
-        local guid = clean(raw, "table") and nonempty(raw.playerGUID)
-        if guid then uniqueGUIDs[guid] = uniqueGUIDs[guid] == nil end
+        if clean(raw, "table") then
+            local guid = nonempty(raw.playerGUID)
+            if guid then
+                uniqueGUIDs[guid] = uniqueGUIDs[guid] == nil
+            elseif isSecret(raw.playerGUID) then
+                -- The identity can be masked before the choice is readable.
+                local name = nonempty(raw.playerName)
+                if name then
+                    slot.maskedNames = slot.maskedNames or {}
+                    slot.maskedNames[name] = true
+                end
+            end
+        end
     end
     local rolls = {}
     local complete = true
@@ -101,10 +112,6 @@ local function readRolls(rawRolls, stateTypes, previous, resolveLevels, slot, wi
         if roll and roll.name then
             roll.isWinner = winningRoll ~= nil and rawequal(raw, winningRoll)
             local guid = nonempty(raw.playerGUID)
-            if isSecret(raw.playerGUID) then
-                slot.maskedNames = slot.maskedNames or {}
-                slot.maskedNames[roll.name] = true
-            end
             local guidRestricted = not guid and slot.maskedNames and slot.maskedNames[roll.name]
             local known = guid and uniqueGUIDs[guid] and playersByGUID[guid]
             if guid then
@@ -185,7 +192,11 @@ local function coversRoster(newRolls, previous)
     return true
 end
 
-function ns.FindWinningLootRoll(rawRolls, winnerName, winnerGUID, winnerClass)
+function ns.FindWinningLootRoll(rawRolls, winnerName, winnerGUID, winnerClass, prior)
+    if prior and winnerName and (not winnerGUID or winnerGUID == "")
+        and (prior.maskedWinner == winnerName or prior.maskedNames and prior.maskedNames[winnerName]) then
+        winnerGUID = false
+    end
     if not clean(rawRolls, "table") then return nil end
     local marked, exactGUID, matchedName
     local duplicateGUID, duplicateName, hiddenName
@@ -392,10 +403,12 @@ groupMember = function(name, guid)
     local size, raid = ns.ReadGroupRoster()
     if not size and not guid then return end
     local seenUnit, seenName, unknownName
+    local seenGUID
     local function consider(unit)
+        local candidate = nonempty(read(_G.UnitGUID, unit))
         if guid then
-            if nonempty(read(_G.UnitGUID, unit)) == guid then
-                seenUnit = unit
+            if candidate == guid then
+                seenUnit, seenGUID = unit, candidate
                 return true
             end
             return
@@ -404,7 +417,7 @@ groupMember = function(name, guid)
         if restricted and (not fullName or fullName == short)
             and (not short or ns.MatchesHiddenLootSurname(name, short)) then
             unknownName = true
-        elseif not fullName and not short and (nonempty(read(_G.UnitGUID, unit))
+        elseif not fullName and not short and (candidate
             or clean(read(_G.UnitExists, unit), "boolean") == true) then
             unknownName = true
         end
@@ -413,7 +426,7 @@ groupMember = function(name, guid)
                 seenUnit = false
                 return true
             end
-            seenUnit, seenName = unit, fullName or short
+            seenUnit, seenName, seenGUID = unit, fullName or short, candidate
         end
     end
     local found = not raid and consider("player")
@@ -427,6 +440,7 @@ groupMember = function(name, guid)
         local ok, _, class = pcall(_G.UnitClass, seenUnit)
         if ok then
             local level = id(read(_G.UnitLevel, seenUnit))
+            if nonempty(read(_G.UnitGUID, seenUnit)) ~= seenGUID then return end
             return nonempty(class), level and level > 0 and level or nil, seenName
         end
     end
@@ -1083,18 +1097,15 @@ function ns.NewCapture(callbacks)
         local restrictedWinner = winnerInfo and isSecret(winnerInfo.playerGUID)
         local winningRoll
         if winnerInfo or not allpassed then
-            -- A name-only refresh cannot resolve a previously masked winner identity.
-            if restrictedWinner or (not winnerGUID and winnerName and slot.blockedWinner == winnerName) then
-                winningRoll = ns.FindWinningLootRoll(raw.rollInfos, winnerName, false, winnerClass)
-            else
-                winningRoll = ns.FindWinningLootRoll(raw.rollInfos, winnerName, winnerGUID, winnerClass)
-            end
+            local identity = winnerGUID
+            if restrictedWinner then identity = false end
+            winningRoll = ns.FindWinningLootRoll(raw.rollInfos, winnerName, identity, winnerClass, slot)
         end
         local presentationWinner = winningRoll
         if not presentationWinner and not winnerInfo and not allpassed and entry.winner then
             local presentationGUID = slot.winnerGUID
-            if slot.blockedWinner == entry.winner then presentationGUID = false end
-            presentationWinner = ns.FindWinningLootRoll(raw.rollInfos, entry.winner, presentationGUID, entry.winnerClass)
+            if slot.maskedWinner == entry.winner then presentationGUID = false end
+            presentationWinner = ns.FindWinningLootRoll(raw.rollInfos, entry.winner, presentationGUID, entry.winnerClass, slot)
         end
         local wasActive = slot.expiry ~= nil
         local changed = observeNativeActivity(slot, raw, winnerInfo ~= nil or winningRoll ~= nil or allpassed) or isNew
@@ -1207,12 +1218,12 @@ function ns.NewCapture(callbacks)
         local bindings = false
         if not isSecret(raw.winner) then
             if restrictedWinner then
-                slot.blockedWinner = winnerName or entry.winner
-            elseif winnerGUID or (winnerName and winnerName ~= slot.blockedWinner) then
-                slot.blockedWinner = nil
+                slot.maskedWinner = winnerName or entry.winner
+            elseif winnerGUID or (winnerName and winnerName ~= slot.maskedWinner) then
+                slot.maskedWinner = nil
             end
-            if slot.blockedWinner then
-                bindings = bindParticipantGUIDs(raw.rollInfos, slot.blockedWinner, false)
+            if slot.maskedWinner then
+                bindings = bindParticipantGUIDs(raw.rollInfos, slot.maskedWinner, false)
             else
                 bindings = bindParticipantGUIDs(raw.rollInfos, winnerName, winnerGUID)
             end
@@ -1229,7 +1240,7 @@ function ns.NewCapture(callbacks)
             end
             if not next(slot.maskedNames) then slot.maskedNames = nil end
         end
-        if slot.blockedWinner or slot.maskedNames then complete = false end
+        if slot.maskedWinner or slot.maskedNames then complete = false end
         if retries then
             if complete or (slot ~= originalSlot and retries[lootListKey] ~= retry) then
                 retries[lootListKey] = nil
