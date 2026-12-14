@@ -834,6 +834,14 @@ for _, event in ipairs({"LOOT_HISTORY_UPDATE_DROP", "LOOT_HISTORY_UPDATE_ENCOUNT
             assert(#expect(source, 606).rolls == 1, "the restricted choice must not become a visible vote")
             vote.state = 0
         end
+        if target == "winner" then
+            currentDrop.winner, vote.playerGUID = nil, nil
+            advance(0.6)
+            local partial = expect(source, 606)
+            assert(not partial.winner and partial.rolls[1].guid == false,
+                "a temporarily missing winner cannot authorize name-only inspection through a vote")
+            currentDrop.winner, vote.playerGUID = masked, "Player-Mage"
+        end
         masked.playerGUID = nil
         if target == "participant" and event == "LOOT_HISTORY_UPDATE_DROP" then
             currentDrop.winner = {playerName = "Mage"}

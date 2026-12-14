@@ -1244,6 +1244,33 @@ local function knownWinner(key)
     return vote
 end
 
+for _, hidden in ipairs({false, true}) do
+    knownWinner(49)
+    local current = drops[1]
+    current.rollInfos = {}
+    current.winner = roll("Replacement", "PRIEST", 3, 61)
+    if hidden then current.winner.playerGUID = secret end
+    emitDrop(engine, 49)
+    assert(row[1].winner == "Replacement" and row[1].winnerValue == 61)
+    current.winner = {playerGUID = "Player-Confirmed", state = 0, playerClass = "MAGE", roll = 98}
+    for _ = 1, 2 do
+        emitDrop(engine, 49)
+        if hidden then
+            assert(engine:GetParticipantGUID(row[1], "Replacement") == false,
+                "an unrelated GUID must not unblock inspection of a restricted winner")
+        end
+        assert(row[1].winner == "Replacement" and row[1].winnerType == "greed"
+            and row[1].winnerClass == "PRIEST" and row[1].winnerValue == 61,
+            "a corrected winner must not inherit late updates for the previous winner's GUID")
+    end
+    current.winner = {playerName = "Replacement", playerGUID = "Player-New"}
+    emitDrop(engine, 49)
+    current.winner = {playerGUID = "Player-New", state = 3, roll = 65}
+    emitDrop(engine, 49)
+    assert(row[1].winner == "Replacement" and row[1].winnerValue == 65,
+        "an identified replacement may still receive a late score")
+end
+
 local correctedWinner = knownWinner(45)
 correctedWinner.state, correctedWinner.roll = secret, secret
 emitDrop(engine, 45)

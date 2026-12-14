@@ -187,16 +187,17 @@ local function trackGUIDs(observation, row, rosterComplete)
         end
     end
     local masked = observation.maskedNames
-    if not masked then return end
-    local seen = {}
+    if not masked and not observation.maskedWinner then return end
+    local seen = masked and {}
     for _, roll in ipairs(row.rolls) do
-        if masked[roll.name] then
-            if not roll.guid then roll.guid = false end
+        local blocked = masked and masked[roll.name]
+        if not roll.guid and (blocked or observation.maskedWinner == roll.name) then roll.guid = false end
+        if blocked then
             seen[roll.name] = seen[roll.name] == nil and roll.guid or false
         end
     end
     -- A hidden choice can remove a namesake from the displayed rows.
-    if not rosterComplete then return end
+    if not masked or not rosterComplete then return end
     for name, guid in pairs(seen) do
         if guid then masked[name] = nil end
     end

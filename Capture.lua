@@ -1174,8 +1174,9 @@ function ns.NewCapture(callbacks)
             local priorWinnerGUID = slot.winnerGUID
             local sameIdentity = winnerGUID and winnerGUID == priorWinnerGUID
             local changedIdentity = winnerGUID and priorWinnerGUID and not sameIdentity
-            if winnerGUID then slot.winnerGUID = winnerGUID end
             if changedIdentity or (winnerName and winnerName ~= entry.winner) then
+                -- A corrected name may arrive before its GUID. Drop the old binding immediately.
+                slot.winnerGUID = winnerGUID
                 if not useCurrentRolls then
                     for _, confirmedRoll in ipairs(entry.rolls) do confirmedRoll.isWinner = nil end
                 end
@@ -1186,6 +1187,7 @@ function ns.NewCapture(callbacks)
                 entry.winnerValue = winnerValue
                 changed = true
             elseif sameIdentity or not entry.winner or (winnerName and winnerName == entry.winner) then
+                if winnerGUID then slot.winnerGUID = winnerGUID end
                 local classChanged = winnerClass and entry.winnerClass and winnerClass ~= entry.winnerClass
                 local choiceChanged = winnerType and ((entry.winnerType and winnerType ~= entry.winnerType)
                     or (slot.winnerState and winnerState ~= slot.winnerState))
@@ -1219,7 +1221,7 @@ function ns.NewCapture(callbacks)
         if not isSecret(raw.winner) then
             if restrictedWinner then
                 slot.maskedWinner = winnerName or entry.winner
-            elseif winnerGUID or (winnerName and winnerName ~= slot.maskedWinner) then
+            elseif (winnerGUID and winnerGUID == slot.winnerGUID) or (winnerName and winnerName ~= slot.maskedWinner) then
                 slot.maskedWinner = nil
             end
             if slot.maskedWinner then
