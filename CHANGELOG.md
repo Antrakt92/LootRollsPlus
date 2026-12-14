@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.6.4 — 14-Dec-2026 — Winner corrections and dungeon history
+
+- When the game corrects a winner, late results from the previous winner no longer overwrite the new player's class, choice or score.
+- Avoid inspecting the wrong player when the winner's identity is temporarily hidden and another player has the same name.
+- Check all recorded drops in Dungeon Quest Atlas when restoring classes, even if its log has gaps.
+- If the game cannot identify the new dungeon, retry on the next drop instead of assigning loot to the previous visit.
+- Keep loading History and My wins if the game cannot report your class.
+- A typo after `/lrplus` no longer hides or opens the roll window. The command on its own still toggles it.
+
 ## 1.6.3 — 13-Dec-2026 — Player matching and History
 
 - Keep live rolls and History from attributing a score or gear to the wrong player when names match and the game temporarily hides player details. Reopening the live panel preserves these checks.
