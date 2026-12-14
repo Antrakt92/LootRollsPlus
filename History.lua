@@ -469,13 +469,13 @@ end
 
 local function atlasLootByItem(runs, itemIdentity)
     local byItem = {}
-    for _, run in ipairs(runs) do
-        if clean(run, "table") then
+    for runIndex, run in pairs(runs) do
+        if positiveInteger(runIndex) and clean(run, "table") then
             local started, last = positiveInteger(run.started), positiveInteger(run.last)
             local loot, party = clean(run.loot, "table"), clean(run.party, "table")
             if started and last and last >= started and loot then
-                for _, drop in ipairs(loot) do
-                    local winner = clean(drop, "table") and playerName(drop.who)
+                for slot, drop in pairs(loot) do
+                    local winner = positiveInteger(slot) and clean(drop, "table") and playerName(drop.who)
                     local item = winner and itemIdentity(drop.link)
                     if item then
                         local byWinner = byItem[item] or {}

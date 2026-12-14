@@ -408,6 +408,8 @@ do
     assert(options:GetParent() == main and tab and not options:IsShown())
     tab:GetScript("OnClick")(tab)
     assert(options:IsVisible() and options.events.GLOBAL_MOUSE_DOWN)
+    SlashCmdList.LOOTROLLSPLUS("histroy")
+    assert(options:IsVisible() and not LootRollsPlusDB.hidden, "a typo must not hide the window")
     assert(not legacy:IsVisible() and grip:IsVisible() and main:GetHeight() == originalHeight)
     mouseDown("LeftButton", LootRollsPlusShowLiveRolls)
     fire("PLAYER_ENTERING_WORLD", false, false)
@@ -4156,6 +4158,28 @@ do
     verifyWarningRequests(true, false, true)
     verifyWarningRequests(false, false)
     verifyWarningRequests(false, true)
+end
+
+do
+    local originalInstance, originalClass = GetInstanceInfo, UnitClass
+    instanceID = 189
+    LootRollsPlusCharDB.days = {}
+    C_LootHistory.GetSortedDropsForEncounter = function() return {} end
+    loadAddon(false)
+    local oldVisit = assert(LootRollsPlusCharDB.currentVisit)
+    GetInstanceInfo = function() error("instance unavailable") end
+    fire("ZONE_CHANGED_NEW_AREA")
+    assert(not LootRollsPlusCharDB.currentVisit, "a failed zone read must not retain the last dungeon")
+    GetInstanceInfo, instanceID = originalInstance, 190
+    drops[9901] = {lootListKey = 9901, itemHyperlink = cloth, startTime = historyTime, rollInfos = {}}
+    fire("LOOT_HISTORY_UPDATE_DROP", 20, 9901)
+    local visit = assert(LootRollsPlusCharDB.currentVisit)
+    assert(visit.instanceID == 190 and visit.id ~= oldVisit.id)
+    assert(LootRollsPlusCharDB.days[date("%Y-%m-%d", wallTime)][1].visit == visit)
+    UnitClass = function() error("class unavailable") end
+    loadAddon(true)
+    assert(LootRollsPlusCharDB.currentVisit == visit)
+    UnitClass = originalClass
 end
 
 print("Addon TOC, event, and UI integration tests passed")

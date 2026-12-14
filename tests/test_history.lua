@@ -253,6 +253,15 @@ local run = {
 local savedDays = {[day] = {winner, other, outside}}
 local function identity(value) return value:match("|H(item:[^|]+)|h") end
 local colors = {DRUID = true, MAGE = true, PRIEST = true}
+local sparseRun = {started = 100, last = 119, loot = {[1] = loot, [3] = loot}, party = run.party}
+assert(History.RecoverClasses(savedDays, {runLog = {[1] = run, [3] = run}}, identity, colors) == 0,
+    "a gap in Atlas run history must not hide a second matching run")
+assert(History.RecoverClasses(savedDays, {runLog = {sparseRun}}, identity, colors) == 0,
+    "a gap in Atlas drops must not hide a second matching item")
+sparseRun.loot = {[3] = loot, metadata = loot}
+local sparseWinner = {link = link, winner = winner.winner, t = 118, legacy = true}
+assert(History.RecoverClasses({[day] = {sparseWinner}}, {runLog = {[3] = sparseRun, metadata = run}}, identity, colors) == 1)
+assert(sparseWinner.verifiedWinnerClass == "DRUID", "only numeric Atlas rows should participate in matching")
 assert(History.RecoverClasses(savedDays, {runLog = {run, run}}, identity, colors) == 0)
 assert(History.RecoverClasses(savedDays, {runLog = {run}}, identity, colors, "Self", "PRIEST", "Self Surname") == 1)
 assert(winner.winnerClass == "DRUID" and not other.winnerClass and not outside.winnerClass)

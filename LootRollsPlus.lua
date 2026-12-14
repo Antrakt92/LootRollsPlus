@@ -912,12 +912,17 @@ local function EnsureSelected()
     end
 end
 
+local function PlayerClass()
+    local ok, _, class = pcall(UnitClass, "player")
+    if ok then return ns.CleanValue(class, "string") end
+end
+
 local function BuildEntries(presentationOnly)
     local groups, byVisit = {}, {}
     local include
     if hist.myWins.active then
         local fullName, firstName = ns.GetLootPlayerNames("player")
-        local _, playerClass = UnitClass("player")
+        local playerClass = PlayerClass()
         include = function(entry) return ns.History.IsPlayerWin(entry, fullName, firstName, playerClass) end
     end
     local function addEntry(entry, day)
@@ -2520,14 +2525,19 @@ end
 ---------------------------------------------------------------------------
 -- Eventos
 ---------------------------------------------------------------------------
-local function UpdateVisit(isReload)
-    local name, instanceType, _, _, _, _, _, instanceID = GetInstanceInfo()
-    if issecretvalue and issecretvalue(instanceType) then return end
+local pendingVisitStart
+local function UpdateVisit(isReload, startedAt)
+    local ok, name, instanceType, _, _, _, _, _, instanceID = pcall(GetInstanceInfo)
+    instanceType = ok and ns.CleanValue(instanceType, "string")
+    pendingVisitStart = nil
     if instanceType == "party" or instanceType == "raid" then
-        visits:Update(instanceID, name, time(), isReload)
+        if visits:Update(instanceID, name, startedAt or time(), isReload) then return end
     else
         visits:Update(nil, nil, time(), isReload)
+        if instanceType and instanceType ~= "" then return end
     end
+    -- Retry only when a new drop arrives. Never reuse the previous zone in the meantime.
+    pendingVisitStart = startedAt or time()
 end
 
 local function TryImport()
@@ -2537,7 +2547,7 @@ local function TryImport()
         RebuildDayKeys()
         PruneDays()
     end
-    local _, playerClass = UnitClass("player")
+    local playerClass = PlayerClass()
     local fullName, playerName = ns.GetLootPlayerNames("player")
     local recovered = ns.History.RecoverClasses(days, DungeonQuestAtlasCharDB,
         ns.GetItemLinkIdentity, RAID_CLASS_COLORS, playerName, playerClass, fullName)
@@ -2729,6 +2739,7 @@ local function RecordDrop(entry, isNew, skipInspection)
     local key = DayKey(entry.t)
     local newDay
     if isNew then
+        if pendingVisitStart then UpdateVisit(false, pendingVisitStart) end
         local visit = visits:Get()
         if visit and entry.t >= visit.startedAt then entry.visit = visit end
         newDay = type(days[key]) ~= "table"
@@ -2976,7 +2987,7 @@ SlashCmdList.LOOTROLLSPLUS = function(msg)
         if details:IsShown() and (detailAnchor == main or detailAnchor == hist) then
             QueueComparisonPlacement()
         end
-    else
+    elseif msg == "" then
         db.hidden = not db.hidden
         if db.hidden then
             main.options:Hide()
