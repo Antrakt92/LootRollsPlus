@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.5 — 15-Dec-2026 — Player names and group visibility
+
+- Use the full character name for equipment checks when the game reports the surname separately. This also avoids looking up the same name twice.
+- Skip name-only inspections when two players share a name, even if the game temporarily hides one player's roll choice.
+- Correct your class in imported History when a teammate's short name in Dungeon Quest Atlas caused a false Need warning.
+- Keep the roll window from flashing open or disappearing in **In a group** mode when group status is temporarily unavailable.
+
 ## 1.6.4 — 14-Dec-2026 — Winner corrections and dungeon history
 
 - When the game corrects a winner, late results from the previous winner no longer overwrite the new player's class, choice or score.
