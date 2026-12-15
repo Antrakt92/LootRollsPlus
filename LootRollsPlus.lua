@@ -2131,13 +2131,14 @@ queueRefresh = function(key, withLive, presentationOnly)
 end
 
 -- Visibilidad ---------------------------------------------------------------
+local lastGrouped
 local function SoloHidden()
-    if db.windowMode ~= "group" then return false end
-    local grouped = IsInGroup()
-    return not isSecret(grouped) and grouped == false
+    return db.windowMode == "group" and not lastGrouped
 end
 
 UpdateVisibility = function()
+    local grouped = ns.CleanValue(ns.ReadAPI(IsInGroup), "boolean")
+    if grouped ~= nil then lastGrouped = grouped end
     local wasShown = main:IsShown()
     main:SetShown(main.options:IsShown() or hist:IsShown()
         or (not db.hidden and db.windowMode ~= "active" and not SoloHidden()))

@@ -459,6 +459,18 @@ do
     assert(options:IsVisible(), "a roster event must not close Options while editing Hide Solo")
     mouseDown("LeftButton", UIParent)
     assert(not main:IsVisible() and not options:IsShown())
+    IsInGroup = function() return nil end
+    fire("GROUP_ROSTER_UPDATE")
+    assert(not main:IsVisible(), "missing group state must not reopen a solo player's window")
+    IsInGroup = function() return true end
+    fire("GROUP_ROSTER_UPDATE")
+    assert(main:IsVisible(), "a confirmed group should restore the window")
+    IsInGroup = function() error("group status unavailable") end
+    fire("GROUP_ROSTER_UPDATE")
+    assert(main:IsVisible(), "a failed roster read must preserve confirmed group visibility")
+    IsInGroup = function() return false end
+    fire("GROUP_ROSTER_UPDATE")
+    assert(not main:IsVisible())
     SlashCmdList.LOOTROLLSPLUS("history")
     fire("GROUP_ROSTER_UPDATE")
     assert(LootRollsPlusHistory:IsVisible() and LootRollsPlusDB.windowMode == "group",
