@@ -805,6 +805,27 @@ for _, result in ipairs({"same", "masked result", "masked countdown", "replaced"
 end
 
 for _, event in ipairs({"LOOT_HISTORY_UPDATE_DROP", "LOOT_HISTORY_UPDATE_ENCOUNTER"}) do
+    for _, first in ipairs({true, false}) do
+        reset()
+        popup(606, 1, link)
+        local vote, twin = player("Mage", "MAGE", 0, 98), player("Mage", "MAGE", secret)
+        vote.playerGUID, twin.playerGUID = nil, "Player-Twin"
+        local currentDrop = drop(17, clock, link, first and {vote, twin} or {twin, vote})
+        drops[77] = {currentDrop}
+        source = newSource()
+        advance()
+        local partial = expect(source, 606)
+        assert(#partial.rolls == 1 and partial.rolls[1].guid == false,
+            "a hidden namesake must prevent inspection by name alone")
+        currentDrop.winner = {playerName = "Mage"}
+        emit(event, 77, 17)
+        advance()
+        assert(expect(source, 606).winner.guid == false, "an ambiguous winner cannot be inspected by name")
+        vote.playerGUID, currentDrop.winner.playerGUID = "Player-Mage", "Player-Mage"
+        emit(event, 77, 17)
+        advance()
+        assert(expect(source, 606).winner.guid == "Player-Mage")
+    end
     for _, target in ipairs({"participant", "winner"}) do
         reset()
         popup(606, 1, link)

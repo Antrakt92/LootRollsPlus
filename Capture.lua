@@ -357,7 +357,7 @@ local function unitNames(unit)
     if not ok then return full end
     local restricted = isSecret(first) or isSecret(suffix)
     first, suffix = playerName(first), playerName(suffix)
-    if not full and first then
+    if first and (not full or full == first) then
         local surnameSeparator = lootSurnameSeparator()
         if suffix and surnameSeparator then
             full = first .. surnameSeparator .. suffix
@@ -365,7 +365,7 @@ local function unitNames(unit)
             full = first .. "-" .. suffix
         end
     end
-    return full, first, restricted
+    return full, first, restricted, suffix
 end
 
 ns.GetLootPlayerNames = unitNames

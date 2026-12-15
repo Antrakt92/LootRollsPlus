@@ -521,6 +521,7 @@ function History.RecoverClasses(days, atlas, itemIdentity, classColors, selfName
     if not runs or not classColors then return 0 end
     selfFullName, selfName = playerNames(selfFullName, selfName)
     selfClass = plainText(selfClass)
+    if not classColors[selfClass] then selfClass = nil end
     local recovered = 0
     local byItem = atlasLootByItem(runs, itemIdentity)
     for _, match in ipairs(findLegacyMatches(days, byItem, itemIdentity)) do
@@ -541,8 +542,12 @@ function History.RecoverClasses(days, atlas, itemIdentity, classColors, selfName
             end
             local winnerKey = firstName(name)
             if winnerKey and not winnerInRolls then counts[winnerKey] = (counts[winnerKey] or 0) + 1 end
-            local winnerClass = classFromParty(party, name, classColors, counts[winnerKey] == 1)
-            if not entry.winnerClass then
+            -- Atlas records teammates. A short party label may refer to a
+            -- namesake even when the imported roll list contains only you.
+            local winnerClass = classFromParty(party, name, classColors, name ~= selfFullName and counts[winnerKey] == 1)
+            if name == selfFullName and selfClass and entry.winnerClass ~= selfClass then
+                entry.winnerClass, changed = selfClass, true
+            elseif not entry.winnerClass then
                 entry.winnerClass = winnerClass
                 changed = entry.winnerClass ~= nil
             end
@@ -553,10 +558,11 @@ function History.RecoverClasses(days, atlas, itemIdentity, classColors, selfName
                 entry.verifiedWinnerClass, changed = verifiedClass, true
             end
             for _, roll in ipairs(entry.rolls or {}) do
-                if not roll.class then
+                if roll.name == selfFullName and selfClass then
+                    if roll.class ~= selfClass then roll.class, changed = selfClass, true end
+                elseif not roll.class and roll.name ~= selfFullName then
                     local class = classFromParty(party, roll.name, classColors, counts[firstName(roll.name)] == 1)
-                    if not class and selfClass and classColors[selfClass]
-                        and (roll.name == selfFullName or (roll.name == selfName and counts[firstName(roll.name)] == 1)) then
+                    if not class and roll.name == selfName and counts[firstName(roll.name)] == 1 then
                         class = selfClass
                     end
                     if class then roll.class, changed = class, true end

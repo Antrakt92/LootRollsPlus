@@ -198,6 +198,26 @@ UnitNameUnmodified = function(unit)
     return standardUnitName(unit)
 end
 Constants = {CharacterNameSeparatorConsts = {CHARACTERNAME_SURNAME_SEPARATOR = " "}}
+do
+    local original = NameUtil
+    NameUtil = {GetUnmodifiedUnitFullName = function(unit) return standardUnitName(unit) end}
+    local partial = ns.NewInspect()
+    assert(partial:Request(drop, "Other", "MAGE", receive) == "absent",
+        "a bare NameUtil result cannot authorize inspection when a surname is available")
+    assert(ns.GetLootPlayerNames("party1") == "Other Mage")
+    assert(partial:Request(drop, "Other Mage", "MAGE", receive) == "loading")
+    partial:Ready("B")
+    assert(status == "ready" and resultGUID == "B")
+    local separator = Constants
+    Constants = nil
+    local unknownSeparator = ns.NewInspect()
+    assert(unknownSeparator:Request(drop, "Other", "MAGE", receive) == "absent")
+    assert(unknownSeparator:Request(drop, "Other", "MAGE", receive, "B") == "loading")
+    unknownSeparator:Ready("B")
+    assert(status == "ready" and resultGUID == "B")
+    Constants = separator
+    NameUtil = original
+end
 clock = 37
 assert(ns.GetLootPlayerNames("party1") == "Other Mage")
 assert(inspect:Request(drop, "Other Mage", "MAGE", receive, "A") == "absent")

@@ -35,26 +35,22 @@ function ns.HasInspectSlot(link)
 end
 
 local function nameMatch(unit, name, expectedGUID)
-    local full = NameUtil and read(NameUtil.GetUnmodifiedUnitFullName, unit)
-    if type(full) ~= "string" or full == "" then full = ns.GetLootPlayerNames(unit) end
-    local nameMethod = UnitNameUnmodified or UnitName
-    local ok, short, surname = pcall(nameMethod, unit)
+    local full, short, restricted, surname = ns.GetLootPlayerNames(unit)
     if full == name then
         -- NameUtil may return only the first name when the surname is hidden.
-        if not expectedGUID and ok and isSecret(surname) and (isSecret(short) or short == name) then
-            return "unverified"
-        end
+        if not expectedGUID and restricted and (not short or short == name) then return "unverified" end
+        if short == name and surname then return "short" end
         return "exact"
     end
-    if not ok or isSecret(short) or type(short) ~= "string" or short == "" then return "unverified" end
-    if isSecret(surname) then
-        if short == name or ((not full or full == "" or full == short) and ns.MatchesHiddenLootSurname(name, short)) then
+    if not short then return "unverified" end
+    if restricted then
+        if short == name or ((not full or full == short) and ns.MatchesHiddenLootSurname(name, short)) then
             return "unverified"
         end
         return
     end
     if short ~= name then return end
-    if (type(full) ~= "string" or full == "") and (surname == nil or surname == "") then return "exact" end
+    if not full and not surname then return "exact" end
     return "short"
 end
 

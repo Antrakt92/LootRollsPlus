@@ -172,10 +172,11 @@ end
 
 -- A missing field after a restriction is not permission to inspect by name.
 -- Keep the restriction on the matched popup until the identity is readable.
-local function trackGUIDs(observation, row, rosterComplete)
+local function trackGUIDs(observation, row, rosterComplete, names)
+    local masked = observation.maskedNames
     local winner = row.winner
     if winner then
-        if not winner.guid and observation.maskedNames and observation.maskedNames[winner.name] then
+        if not winner.guid and ((masked and masked[winner.name]) or names[winner.name] == false) then
             winner.guid = false
         end
         if winner.guid == false then
@@ -186,12 +187,11 @@ local function trackGUIDs(observation, row, rosterComplete)
             winner.guid = false
         end
     end
-    local masked = observation.maskedNames
-    if not masked and not observation.maskedWinner then return end
     local seen = masked and {}
     for _, roll in ipairs(row.rolls) do
         local blocked = masked and masked[roll.name]
-        if not roll.guid and (blocked or observation.maskedWinner == roll.name) then roll.guid = false end
+        if not roll.guid and (blocked or observation.maskedWinner == roll.name
+            or names[roll.name] == false) then roll.guid = false end
         if blocked then
             seen[roll.name] = seen[roll.name] == nil and roll.guid or false
         end
@@ -891,8 +891,11 @@ function Source:Refresh(scanHistory)
                 end
                 row.winner = winner or winningRoll
                 local rolls = candidate.rollInfos
+                -- A hidden choice still counts when deciding whether a name identifies one player.
+                local names = {}
                 for _, data in ipairs(rolls or {}) do
                     local roll = player(data, states)
+                    if roll then names[roll.name] = names[roll.name] == nil end
                     if roll and roll.guid == false then
                         observation.maskedNames = observation.maskedNames or {}
                         observation.maskedNames[roll.name] = true
@@ -902,7 +905,7 @@ function Source:Refresh(scanHistory)
                         if roll.isSelf and roll.state ~= "waiting" then observation.confirmedChoice = true end
                     end
                 end
-                trackGUIDs(observation, row, rolls and #rolls == #row.rolls)
+                trackGUIDs(observation, row, rolls and #rolls == #row.rolls, names)
                 row.hasHistory = rolls ~= nil and (#rolls == 0 or #row.rolls > 0)
                 row.allPassed = not row.winner and candidate.allPassed
             end

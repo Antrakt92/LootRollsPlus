@@ -253,6 +253,20 @@ local run = {
 local savedDays = {[day] = {winner, other, outside}}
 local function identity(value) return value:match("|H(item:[^|]+)|h") end
 local colors = {DRUID = true, MAGE = true, PRIEST = true}
+do
+    local mine = {link = link, winner = "Bear Dillinger", t = 118, legacy = true, rolls = {{name = "Bear Dillinger"}}}
+    local function recover()
+        return History.RecoverClasses({[day] = {mine}}, {runLog = {run}}, identity, colors,
+            "Bear", "MAGE", "Bear Dillinger")
+    end
+    assert(recover() == 1)
+    assert(mine.winnerClass == "MAGE" and mine.rolls[1].class == "MAGE" and not mine.verifiedWinnerClass,
+        "a party member's short name must not override your full identity")
+    mine.winnerClass, mine.verifiedWinnerClass, mine.rolls[1].class = "DRUID", "DRUID", "DRUID"
+    assert(recover() == 1 and mine.winnerClass == "MAGE" and mine.rolls[1].class == "MAGE"
+        and not mine.verifiedWinnerClass, "remove past false warnings on your own imported wins")
+    assert(recover() == 0)
+end
 local sparseRun = {started = 100, last = 119, loot = {[1] = loot, [3] = loot}, party = run.party}
 assert(History.RecoverClasses(savedDays, {runLog = {[1] = run, [3] = run}}, identity, colors) == 0,
     "a gap in Atlas run history must not hide a second matching run")
