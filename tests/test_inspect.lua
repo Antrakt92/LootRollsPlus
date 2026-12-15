@@ -227,6 +227,47 @@ inspect:Ready("B")
 assert(status == "ready" and resultGUID == "B")
 NameUtil, UnitNameUnmodified, Constants = standardNameUtil, nil, nil
 
+do
+    local surname = "Mage"
+    UnitNameUnmodified = function(unit)
+        if unit == "party1" then return restricted, surname end
+        return standardUnitName(unit)
+    end
+    Constants = {CharacterNameSeparatorConsts = {CHARACTERNAME_SURNAME_SEPARATOR = " "}}
+    local before = requests
+    local partial = ns.NewInspect()
+    members.party1[1] = "Other"
+    assert(partial:Request(drop, "Other", "MAGE", receive) == "absent")
+    members.party1[1] = "Other Mage"
+    local separators = Constants.CharacterNameSeparatorConsts
+    separators.CHARACTERNAME_SURNAME_SEPARATOR = nil
+    assert(partial:Request(drop, "Other Mage", "MAGE", receive) == "absent")
+    separators.CHARACTERNAME_SURNAME_SEPARATOR = " "
+    for _, hidden in ipairs({restricted, "Other", "age"}) do
+        surname = hidden
+        assert(partial:Request(drop, "Other Mage", "MAGE", receive) == "absent")
+    end
+    surname = "Mage"
+    members.party2 = {"Other Mage", "C", "MAGE"}
+    GetNumGroupMembers = function() return 3 end
+    assert(partial:Request(drop, "Other Mage", "MAGE", receive) == "absent")
+    members.party2 = nil
+    GetNumGroupMembers = function() return 2 end
+    assert(requests == before, "ambiguous or incomplete names must not start an inspection")
+    assert(partial:Request(drop, "Other Mage", "MAGE", receive) == "loading",
+        "a unique full name with a matching visible surname survives a hidden first name")
+    partial:Ready("B")
+    assert(status == "ready" and resultGUID == "B" and requests == before + 1)
+    separators.CHARACTERNAME_SURNAME_SEPARATOR = ". "
+    members.party1[1] = "Other. Mage"
+    local custom = ns.NewInspect()
+    assert(custom:Request(drop, "Other. Mage", "MAGE", receive) == "loading")
+    custom:Ready("B")
+    assert(status == "ready" and resultGUID == "B")
+    members.party1[1] = "Other Mage"
+    UnitNameUnmodified, Constants = nil, nil
+end
+
 clock = 40
 local readsBeforeLateResult = #reads
 local lateResults = 0

@@ -338,6 +338,7 @@ local function lootSurnameSeparator()
     local separator = _G.Constants and _G.Constants.CharacterNameSeparatorConsts
     return separator and nonempty(separator.CHARACTERNAME_SURNAME_SEPARATOR)
 end
+ns.LootSurnameSeparator = lootSurnameSeparator
 
 function ns.MatchesHiddenLootSurname(name, first)
     if not nonempty(name) or not nonempty(first) or name:sub(1, #first) ~= first then return false end

@@ -38,7 +38,12 @@ local function nameMatch(unit, name, expectedGUID)
     local full, short, restricted, surname = ns.GetLootPlayerNames(unit)
     if full == name then
         -- NameUtil may return only the first name when the surname is hidden.
-        if not expectedGUID and restricted and (not short or short == name) then return "unverified" end
+        if not expectedGUID and restricted and (not short or short == name) then
+            -- A visible surname can confirm that NameUtil supplied the full name.
+            local separator = surname and ns.LootSurnameSeparator()
+            local ending = separator and (separator .. surname)
+            if not ending or #name <= #ending or name:sub(-#ending) ~= ending then return "unverified" end
+        end
         if short == name and surname then return "short" end
         return "exact"
     end
