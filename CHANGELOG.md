@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.6 — 15-Dec-2026 — Equipment checks
+
+- Fixed a bug in 1.6.5 that could block equipment checks when the game hid a player's first name but still reported their full name and matching surname. Loot Rolls Plus still skips the check if it can't tell two players apart.
+
 ## 1.6.5 — 15-Dec-2026 — Player names and group visibility
 
 - Use the full character name for equipment checks when the game reports the surname separately. This also avoids looking up the same name twice.
