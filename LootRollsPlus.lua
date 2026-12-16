@@ -1125,6 +1125,7 @@ do
         end
     end)
     box:HookScript("OnTextChanged", function()
+        ns.Appearance.StyleText(box, box:GetText())
         if not box:IsShown() or not hist:IsShown() then return end
         revision = revision + 1
         local requested = revision
@@ -1270,6 +1271,8 @@ local droppedTooltip = ComparisonTooltip("LootRollsPlusDroppedTooltip")
 local equippedTooltip = ComparisonTooltip("LootRollsPlusEquippedTooltip")
 
 local disenchantLabels = {
+    -- Mastercraft uses different Italian labels for full and partial estimates.
+    ["Disincantare"] = true, ["Disincanto"] = true,
     ["Disenchant"] = true, ["Распыление"] = true, ["Désenchanter"] = true,
     ["Desencantar"] = true, ["Entzaubern"] = true, ["마력 추출"] = true, ["分解"] = true,
 }

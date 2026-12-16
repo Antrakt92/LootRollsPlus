@@ -208,49 +208,42 @@ local function frameRect(frame, reserveUnknownHeight)
     return { left = left, right = right, bottom = bottom, top = top }
 end
 
+local function addVisibleRect(rectangles, frame, seen)
+    if isSecret(frame) or (type(frame) ~= "table" and type(frame) ~= "userdata")
+        or (seen and seen[frame]) or type(frame.IsVisible) ~= "function" then return end
+    if seen then seen[frame] = true end
+    local ok, visible = pcall(frame.IsVisible, frame)
+    if not ok or isSecret(visible) or visible ~= true then return end
+    local readable, bounds = pcall(frameRect, frame, true)
+    if readable and bounds then
+        bounds.anchor = frame
+        rectangles[#rectangles + 1] = bounds
+    end
+    return true
+end
+
 function view.VisiblePawnRects()
     local rectangles = {}
-    local function addVisible(frame)
-        if isSecret(frame) or (type(frame) ~= "table" and type(frame) ~= "userdata")
-            or type(frame.IsVisible) ~= "function" then return end
-        local visible = frame:IsVisible()
-        if isSecret(visible) or visible ~= true then return end
-        local bounds = frameRect(frame, true)
-        if bounds then rectangles[#rectangles + 1] = bounds end
-        return true
-    end
     for i = 1, 4 do
         local advisor = _G["PawnUI_LootUpgradeAdvisor" .. i]
-        if addVisible(advisor) then addVisible(advisor.arrow) end
+        if addVisibleRect(rectangles, advisor) then addVisibleRect(rectangles, advisor.arrow) end
     end
     return rectangles
 end
 
 function view.VisiblePromptRects()
     local rectangles, seen = {}, {}
-    local function addVisible(anchor)
-        if isSecret(anchor) or (type(anchor) ~= "table" and type(anchor) ~= "userdata")
-            or seen[anchor] or type(anchor.IsVisible) ~= "function" then return end
-        seen[anchor] = true
-        local ok, visible = pcall(anchor.IsVisible, anchor)
-        if not ok or isSecret(visible) or visible ~= true then return end
-        local readable, box = pcall(frameRect, anchor, true)
-        if readable and box then
-            box.anchor = anchor
-            rectangles[#rectangles + 1] = box
-        end
-    end
 
     -- The source omits rolls whose item cannot be read. Their buttons still need space.
     local container = _G.GroupLootContainer
     if not isSecret(container) and type(container) == "table" then
         local frames = container.rollFrames
         if not isSecret(frames) and type(frames) == "table" then
-            for _, anchor in pairs(frames) do addVisible(anchor) end
+            for _, anchor in pairs(frames) do addVisibleRect(rectangles, anchor, seen) end
         end
     end
     for _, entry in ipairs(geometryWatch.entries or {}) do
-        addVisible(entry.anchor)
+        addVisibleRect(rectangles, entry.anchor, seen)
     end
     return rectangles
 end

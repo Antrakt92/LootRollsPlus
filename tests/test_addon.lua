@@ -175,6 +175,7 @@ function CreateFrame(kind, name, parent, template)
     elseif template == "UIPanelButtonTemplate" then
         frame.fontString = frame:CreateFontString()
     end
+    if kind == "EditBox" then frame:SetFont("Fonts\\FRIZQT__.TTF", 12, "") end
     frames[#frames + 1] = frame
     if name then _G[name] = frame end
     return frame
@@ -1295,12 +1296,15 @@ mastercraftLabel = "Распыление (не хватает некоторых
 comparisonRow:GetScript("OnClick")(comparisonRow)
 comparisonRow:GetScript("OnClick")(comparisonRow)
 assert(leftCard.doubleLines[3][1] == "Disenchant (partial)")
-for _, estimate in ipairs({{"分解", "Disenchant"}, {"分解（部分价格缺失）", "Disenchant (partial)"}}) do
+for _, estimate in ipairs({
+    {"分解", "Disenchant"}, {"分解（部分价格缺失）", "Disenchant (partial)"},
+    {"Disincantare", "Disenchant"}, {"Disincanto (mancano alcuni prezzi)", "Disenchant (partial)"},
+}) do
     mastercraftLabel = estimate[1]
     comparisonRow:GetScript("OnClick")(comparisonRow)
     comparisonRow:GetScript("OnClick")(comparisonRow)
     assert(leftCard.doubleLines[3] and leftCard.doubleLines[3][1] == estimate[2],
-        "Mastercraft's Chinese tooltip should preserve full and partial estimates")
+        "Missing Mastercraft estimate for " .. estimate[1])
 end
 GameTooltip.mastercraftRowsBeforeEstimate = {
     {"Vendor", "12s"},
@@ -1765,6 +1769,10 @@ do
     itemScroll:SetVerticalScroll(30)
     click(searchButton)
     assert(box:IsVisible() and box.focused and dateScroll:IsShown())
+    box:SetText("Лилия")
+    assert(box:GetFont() == "Fonts\\ARIALN.TTF", "search input needs Cyrillic glyphs")
+    box:SetText("Alpha")
+    assert(box:GetFont() == "Fonts\\FRIZQT__.TTF", "search input must restore the selected font")
     query("|cnIQ2:|Hitem:123" .. string.rep(":0", 60) .. "|h[Cloth Robe]|h|r")
     assert(results()[current], "a long item hyperlink must reach the search parser without truncation")
     query(" NEEDLECASE  ")
@@ -2237,6 +2245,12 @@ do
         local watch = LootRollsPlusLiveGeometry
         PawnUI_LootUpgradeAdvisor4 = pawn
         pawn.mockLeft, pawn.mockRight, pawn.mockBottom, pawn.mockTop = 1230, 1390, 500, 700
+        pawn.GetLeft = function() error("geometry unavailable") end
+        pawn.arrow = CreateFrame("Frame", nil, pawn)
+        pawn.arrow.mockLeft, pawn.arrow.mockRight = 1210, 1230
+        local obstacles = latestNS.LiveView.VisiblePawnRects()
+        assert(#obstacles == 1 and obstacles[1].left == 1210, "keep a visible Pawn arrow when its parent bounds fail")
+        pawn.GetLeft, pawn.arrow = nil, nil
         watch:GetScript("OnUpdate")(watch, 0.2)
         flushTimers()
         assert(liveGear.alpha ~= 0 and liveGear.mouseEnabled and liveGear.lastPoint[5] == 293,

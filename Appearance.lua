@@ -115,7 +115,7 @@ local function applyTextFont(region, original)
     end
 end
 
-function appearance.SetText(region, text)
+function appearance.StyleText(region, text)
     local original = textRegions[region]
     if original then
         local unknown = isSecret(text)
@@ -126,6 +126,10 @@ function appearance.SetText(region, text)
             applyTextFont(region, original)
         end
     end
+end
+
+function appearance.SetText(region, text)
+    appearance.StyleText(region, text)
     region:SetText(text)
 end
 
