@@ -185,6 +185,88 @@ local need = player("Mage", "MAGE", 0)
 local offspec = player("Paladin", "PALADIN", 1, 94)
 local waiting = player("Waiting", "DRUID", 4)
 
+for _, timing in ipairs({"disabled", "just enabled", "replacement"}) do
+    reset()
+    popup(601, 1, link)
+    local vote = player("Mage", "MAGE", 0, 98)
+    vote.playerGUID = secret
+    drops[77] = {drop(17, clock, link, {vote})}
+    local live = newSource()
+    advance(3)
+    assert(expect(live, 601).rolls[1].guid == false)
+    live:SetEnabled(false)
+    vote.playerGUID = nil
+    if timing == "replacement" then
+        popup(601, 1, link)
+        drops[77] = {drop(18, clock, link, {vote})}
+    elseif timing == "just enabled" then live:SetEnabled(true) end
+    emit("START_LOOT_ROLL", 601, 60000)
+    live:SetEnabled(true)
+    advance(0.55)
+    local guid = expect(live, 601).rolls[1].guid
+    if timing == "replacement" then
+        assert(guid == nil, "a different occurrence cannot inherit an old mask")
+    else
+        assert(guid == false, "a duplicate START cannot unlock name-only inspection: " .. timing)
+    end
+end
+
+for _, missing in ipairs({"drop", "votes"}) do
+    reset()
+    popup(601, 1, link)
+    local current = drop(17, clock, link, {need})
+    drops[77] = {current}
+    local live = newSource()
+    advance(3)
+    assert(#expect(live, 601).rolls == 1)
+    if missing == "drop" then drops[77] = {} else current.rollInfos = {} end
+    emit("LOOT_HISTORY_UPDATE_ENCOUNTER", 77)
+    advance()
+    assert(#expect(live, 601).rolls == 0)
+    current.rollInfos, drops[77] = {offspec}, {current}
+    advance(0.55)
+    assert(#expect(live, 601).rolls == 1, "retry a temporarily missing " .. missing)
+    assert(expect(live, 601).rolls[1].name == "Paladin")
+end
+
+do
+    reset()
+    local live = newSource()
+    live:SetEnabled(false)
+    popup(910, 1, link)
+    drops[77] = {drop(35, clock, link, {need})}
+    emit("START_LOOT_ROLL", 910, 60000)
+    emit("CANCEL_LOOT_ROLL", 910)
+    for id = 1, 41 do emit("CANCEL_LOOT_ROLL", id) end
+    live:SetEnabled(true)
+    advance()
+    assert(not lookup(live, 910), "keep cancellations for frames still reported by the game")
+    for cycle = 1, 5 do
+        live:SetEnabled(false)
+        for id = cycle * 40, cycle * 40 + 39 do
+            emit("START_LOOT_ROLL", id, 60000)
+            emit("CANCEL_LOOT_ROLL", id)
+        end
+        live:SetEnabled(true)
+    end
+    local count = 0
+    for _ in pairs(live.cancelled) do count = count + 1 end
+    assert(count <= 40 and live.cancelled[910], "rapid toggles must not accumulate obsolete cancellations")
+end
+
+for _, cancel in ipairs({"CANCEL_LOOT_ROLL", "CANCEL_ALL_LOOT_ROLLS"}) do
+    reset()
+    local live = newSource()
+    live:SetEnabled(false)
+    for id = 1, 200 do
+        emit("START_LOOT_ROLL", id, 60000)
+        emit(cancel, id)
+    end
+    local count = #(live.disabledCancels or {})
+    for _ in pairs(live.cancelled) do count = count + 1 end
+    assert(count <= 40, "disabled START/cancel churn must be bounded")
+end
+
 for _, options in ipairs({
     {hook = "RollOnLoot", cancel = "before", finish = "winner"},
     {hook = "RollOnLoot", cancel = "after", finish = "allPassed"},
@@ -1669,7 +1751,7 @@ for _, scenario in ipairs({
     if cancelAll then emit(scenario.event) else emit(scenario.event, 950) end
     GetActiveLootRollIDs, GetLootRollItemLink = readIDs, readLink
     assert(reads == 0, "disabled cancellation must use lifecycle and frame data only")
-    assert(#(source.disabledUnknownCancels or {}) <= 40, "unseen cancellations cannot accumulate while disabled")
+    assert(#(source.disabledCancels or {}) <= 40, "unseen cancellations cannot accumulate while disabled")
     if cancelAll then
         GroupLootContainer.waitingRolls = {}
         popup(951, 2, link)
