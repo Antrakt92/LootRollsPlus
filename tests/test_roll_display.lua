@@ -4,6 +4,8 @@ function GetLocale() return locale end
 
 local function loadDisplay()
     local ns = {}
+    assert(loadfile(root .. "/API.lua"))("LootRollsPlus", ns)
+    assert(loadfile(root .. "/LootLink.lua"))("LootRollsPlus", ns)
     assert(loadfile(root .. "/Locale.lua"))("LootRollsPlus", ns)
     assert(loadfile(root .. "/RollDisplay.lua"))("LootRollsPlus", ns)
     return ns.RollDisplay
@@ -70,5 +72,9 @@ assert(display.ChoiceText("greed", nil, true) == "|cff50ff50Алчность|r")
 assert(display.ChoiceText("offspec", nil, true) == "|cffffae63Доп. роль|r")
 assert(display.WarningDot("incompatible") == "|cffff384d!|r ")
 assert(display.ShortName("Ирина-СеребряныйБор") == "Ирина")
+Constants = {CharacterNameSeparatorConsts = {CHARACTERNAME_SURNAME_SEPARATOR = ". "}}
+assert(display.ShortName("Self. Surname") == "Self")
+assert(display.ShortName("SelfX Surname") == "SelfX")
+Constants = nil
 assert(display.PlayerText("Ирина", "PALADIN"):find("|cfff58cbaИрина|r", 1, true))
 print("Shared roll display locale, class, and atlas tests passed")

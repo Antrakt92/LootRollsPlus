@@ -24,6 +24,19 @@ function ns.GetLootItemID(value)
     return id
 end
 
+function ns.LootSurnameSeparator()
+    local constants = _G.Constants and _G.Constants.CharacterNameSeparatorConsts
+    local separator = constants and ns.CleanValue(constants.CHARACTERNAME_SURNAME_SEPARATOR, "string")
+    if separator and separator ~= "" then return separator end
+end
+
+function ns.LootFirstName(name)
+    local separator = ns.LootSurnameSeparator()
+    local start = separator and name:find(separator, 1, true)
+    if start then name = name:sub(1, start - 1) end
+    return name:match("^[^%s%-]+")
+end
+
 function ns.ParseLootPlayerName(value)
     if isSecret(value) or type(value) ~= "string" or value == "" then return end
     local plain = stripColor(value)

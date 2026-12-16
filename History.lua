@@ -314,9 +314,7 @@ function History.NewVisits(charDB, archivedVisitID)
     return controller
 end
 
-local function firstName(name)
-    return name:match("^[^%s%-]+")
-end
+local firstName = addon.LootFirstName
 
 -- NameUtil can return a bare name even when the separate first name is unavailable.
 local function playerNames(fullName, shortName)

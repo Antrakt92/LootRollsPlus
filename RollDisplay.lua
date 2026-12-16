@@ -73,7 +73,7 @@ function display.Tint(text, color)
 end
 
 function display.ShortName(name)
-    return name:match("^[^%s%-]+") or name
+    return ns.LootFirstName(name) or name
 end
 
 local function coordinates(class)

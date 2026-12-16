@@ -258,6 +258,24 @@ do
         "a unique full name with a matching visible surname survives a hidden first name")
     partial:Ready("B")
     assert(status == "ready" and resultGUID == "B" and requests == before + 1)
+    members.party2 = {"Third Mage", "C", "MAGE"}
+    GetNumGroupMembers = function() return 3 end
+    UnitNameUnmodified = function(unit)
+        if unit == "party1" or unit == "party2" then return restricted, "Mage" end
+        return standardUnitName(unit)
+    end
+    local distinct = ns.NewInspect()
+    assert(distinct:Request(drop, "Other Mage", "MAGE", receive) == "loading",
+        "another confirmed full name with a hidden first name must not block inspection")
+    distinct:Ready("B")
+    assert(status == "ready" and resultGUID == "B")
+    members.party2[1] = "Other Mage"
+    assert(ns.NewInspect():Request(drop, "Other Mage", "MAGE", receive) == "absent")
+    members.party2[1] = "Third Other"
+    assert(ns.NewInspect():Request(drop, "Other Mage", "MAGE", receive) == "absent",
+        "a mismatched surname cannot exclude a competing member")
+    members.party2 = nil
+    GetNumGroupMembers = function() return 2 end
     separators.CHARACTERNAME_SURNAME_SEPARATOR = ". "
     members.party1[1] = "Other. Mage"
     local custom = ns.NewInspect()

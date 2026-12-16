@@ -175,6 +175,16 @@ assert(not History.IsPlayerWin({done = true, winner = "Self", rolls = {{name = "
 assert(History.IsPlayerWin({done = true, winner = "Self Surname", rolls = {{name = "Self Other"}}},
     "Self Surname", nil, "PALADIN"), "an actual full name remains distinct when the short name is unavailable")
 
+do
+    Constants = {CharacterNameSeparatorConsts = {CHARACTERNAME_SURNAME_SEPARATOR = ". "}}
+    assert(not History.IsPlayerWin({done = true, winner = "Self", rolls = {{name = "Self. Another"}}},
+        "Self. Surname", "Self"), "a custom separator cannot hide a namesake from My wins")
+    assert(History.IsPlayerWin({done = true, winner = "Self", rolls = {{name = "Self. Surname"}}},
+        "Self. Surname", "Self"))
+    assert(History.IsPlayerWin({done = true, winner = "Self", rolls = {{name = "SelfX Another"}}},
+        "Self. Surname", "Self"), "the separator is literal, not a Lua pattern")
+    Constants = nil
+end
 local sparseDB = {days = {}}
 local sparseEntry = {
     link = link, t = 22, winner = "Winner",

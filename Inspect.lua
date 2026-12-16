@@ -34,20 +34,30 @@ function ns.HasInspectSlot(link)
     return slots ~= nil, pending
 end
 
+local function confirmedSeparator(full, surname)
+    local separator = full and surname and ns.LootSurnameSeparator()
+    if not separator then return end
+    local ending = separator .. surname
+    if #full > #ending and full:sub(-#ending) == ending then return separator end
+end
+
 local function nameMatch(unit, name, expectedGUID)
     local full, short, restricted, surname = ns.GetLootPlayerNames(unit)
     if full == name then
         -- NameUtil may return only the first name when the surname is hidden.
         if not expectedGUID and restricted and (not short or short == name) then
             -- A visible surname can confirm that NameUtil supplied the full name.
-            local separator = surname and ns.LootSurnameSeparator()
-            local ending = separator and (separator .. surname)
-            if not ending or #name <= #ending or name:sub(-#ending) ~= ending then return "unverified" end
+            if not confirmedSeparator(full, surname) then return "unverified" end
         end
         if short == name and surname then return "short" end
         return "exact"
     end
-    if not short then return "unverified" end
+    if not short then
+        -- A different confirmed full name rules out a full-name match only.
+        local separator = confirmedSeparator(full, surname)
+        if separator and name:find(separator, 1, true) then return end
+        return "unverified"
+    end
     if restricted then
         if short == name or ((not full or full == short) and ns.MatchesHiddenLootSurname(name, short)) then
             return "unverified"
