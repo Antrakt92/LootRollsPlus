@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.6.7 — 16-Dec-2026 — Live rolls and player names
+
+- The live panel checks again if the game temporarily stops reporting a drop or its votes.
+- Switching the panel off and on no longer brings back cancelled rolls. The addon also keeps fewer old cancellations in memory.
+- Repeated roll notifications no longer trigger name-only equipment checks when the game has hidden a player's identity.
+- Equipment checks now work when several players have hidden first names but the game still confirms their distinct full names.
+- Short names and **My wins** now use the game's surname separator, so players who share a first name are easier to tell apart.
+- History search switches to a compatible font as you type and restores your chosen font when possible.
+- Fixed missing full and partial disenchant estimates when Mastercraft uses Italian.
+- The live panel keeps working if Pawn can't report the position of its upgrade indicator.
+
 ## 1.6.6 — 15-Dec-2026 — Equipment checks
 
 - Fixed a bug in 1.6.5 that could block equipment checks when the game hid a player's first name but still reported their full name and matching surname. Loot Rolls Plus still skips the check if it can't tell two players apart.
