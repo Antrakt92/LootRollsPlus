@@ -2523,6 +2523,19 @@ do
     auditView:Render({entry}, false, false)
     local card = LootRollsPlusLiveRoll1
     assert(card:IsVisible(), "the live card renders even after the native prompt disappears")
+    local container = GroupLootContainer
+    GroupLootContainer = {}
+    for _, method in ipairs({"GetEffectiveScale", "GetWidth", "GetHeight"}) do
+        local original = UIParent[method]
+        UIParent[method] = function() error("viewport unavailable") end
+        auditView:Render({entry}, false, false)
+        assert(not card:IsVisible(), "a detached card needs a readable viewport")
+        UIParent[method] = original
+        local watch = LootRollsPlusLiveGeometry
+        watch:GetScript("OnUpdate")(watch, 0.2)
+        assert(card:IsVisible(), "restore a detached card after " .. method .. " recovers")
+    end
+    GroupLootContainer = container
     local anchor = card.lastPoint[2]
     assert(anchor ~= auditAnchor and anchor.lastPoint[2] == UIParent, "the retained card uses its own screen anchor")
     contains(card.rows[1].result.value, "Need 100")
@@ -2531,6 +2544,31 @@ do
 end
 auditView:Render({auditEntry(cloth)}, true, false)
 local auditCard = LootRollsPlusLiveRoll1
+do
+    for _, method in ipairs({"IsVisible", "GetLeft", "GetRight"}) do
+        local original, reads = auditAnchor[method], 0
+        auditAnchor[method] = function(self)
+            reads = reads + 1
+            if reads > 1 then error("inconsistent prompt geometry") end
+            return original(self)
+        end
+        auditView:Render({auditEntry(cloth)}, true, false)
+        auditAnchor[method] = original
+        assert(auditCard:IsVisible(), "use the same prompt bounds for placement and collision checks: " .. method)
+    end
+    for _, method in ipairs({"IsVisible", "GetLeft", "GetRight", "GetTop", "GetBottom", "GetEffectiveScale"}) do
+        local original = auditAnchor[method]
+        auditAnchor[method] = function() error("native prompt geometry unavailable") end
+        auditView:Render({auditEntry(cloth)}, true, false)
+        if method ~= "GetTop" and method ~= "GetBottom" then
+            assert(not auditCard:IsVisible(), "hide the card until " .. method .. " recovers")
+        end
+        auditAnchor[method] = original
+        local watch = LootRollsPlusLiveGeometry
+        watch:GetScript("OnUpdate")(watch, 0.2)
+        assert(auditCard:IsVisible(), "restore the card after " .. method .. " recovers")
+    end
+end
 auditCard.toggle:GetScript("OnClick")()
 assert(LootRollsPlusLiveDetails:IsVisible())
 auditView:Render({auditEntry(cloth)}, true, false)

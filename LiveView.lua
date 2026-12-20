@@ -177,12 +177,16 @@ local function drawRows(rows, players, offset, inset, width, card, short, panel,
 end
 
 local finite = ns.IsFiniteNumber
+local read = ns.ReadAPI
+
+local function isFrame(frame)
+    return not isSecret(frame) and (type(frame) == "table" or type(frame) == "userdata")
+end
 
 local function scalePosition(frame, method)
-    if isSecret(frame) or (type(frame) ~= "table" and type(frame) ~= "userdata")
-        or type(frame[method]) ~= "function" or type(frame.GetEffectiveScale) ~= "function" then return end
-    local value = frame[method](frame)
-    local scale, parentScale = frame:GetEffectiveScale(), UIParent:GetEffectiveScale()
+    if not isFrame(frame) then return end
+    local value = read(frame[method], frame)
+    local scale, parentScale = read(frame.GetEffectiveScale, frame), read(UIParent.GetEffectiveScale, UIParent)
     if not finite(value) or not finite(scale) or scale <= 0 or not finite(parentScale) or parentScale <= 0 then return end
     local coordinate = value * scale / parentScale
     if finite(coordinate) then return coordinate end
@@ -193,9 +197,10 @@ local function frameRect(frame, reserveUnknownHeight)
     local left, right = scalePosition(frame, "GetLeft"), scalePosition(frame, "GetRight")
     if not left or not right or left >= right then return end
     local bottom, top = scalePosition(frame, "GetBottom"), scalePosition(frame, "GetTop")
-    if not bottom or not top or bottom >= top then
+    local estimated = not bottom or not top or bottom >= top
+    if estimated then
         if not reserveUnknownHeight then return end
-        local screenHeight = UIParent:GetHeight()
+        local screenHeight = read(UIParent.GetHeight, UIParent)
         if not finite(screenHeight) or screenHeight <= 0 then return end
         if bottom and not top and bottom < screenHeight then
             bottom, top = math.max(0, bottom), screenHeight
@@ -205,17 +210,15 @@ local function frameRect(frame, reserveUnknownHeight)
             bottom, top = 0, screenHeight
         end
     end
-    return { left = left, right = right, bottom = bottom, top = top }
+    return { left = left, right = right, bottom = bottom, top = top, estimated = estimated }
 end
 
 local function addVisibleRect(rectangles, frame, seen)
-    if isSecret(frame) or (type(frame) ~= "table" and type(frame) ~= "userdata")
-        or (seen and seen[frame]) or type(frame.IsVisible) ~= "function" then return end
+    if not isFrame(frame) or (seen and seen[frame]) then return end
     if seen then seen[frame] = true end
-    local ok, visible = pcall(frame.IsVisible, frame)
-    if not ok or isSecret(visible) or visible ~= true then return end
-    local readable, bounds = pcall(frameRect, frame, true)
-    if readable and bounds then
+    if read(frame.IsVisible, frame) ~= true then return end
+    local bounds = frameRect(frame, true)
+    if bounds then
         bounds.anchor = frame
         rectangles[#rectangles + 1] = bounds
     end
@@ -297,11 +300,10 @@ local function verticalRect(anchor, width, height, screenWidth, screenHeight)
     return below
 end
 
-local function fitCard(card, anchor, entry, raid, height)
-    local left = scalePosition(anchor, "GetLeft")
-    local right = scalePosition(anchor, "GetRight")
-    local screenWidth, screenHeight = UIParent:GetWidth(), UIParent:GetHeight()
-    if not left or not right or left >= right or not finite(screenWidth) or screenWidth <= 0
+local function fitCard(card, anchor, entry, raid, height, rect)
+    local left, right = rect.left, rect.right
+    local screenWidth, screenHeight = read(UIParent.GetWidth, UIParent), read(UIParent.GetHeight, UIParent)
+    if not finite(screenWidth) or screenWidth <= 0
         or not finite(screenHeight) or screenHeight < height then return false end
     local preferred, minimum = WIDTH, MIN_WIDTH
     if not raid and #entry.players <= PARTY_ROWS then
@@ -315,7 +317,7 @@ local function fitCard(card, anchor, entry, raid, height)
         end
         preferred = math.min(182, math.max(minimum, math.ceil(names + choices + 36)))
     end
-    local anchorRect = frameRect(anchor)
+    local anchorRect = not rect.estimated and rect
     local bottom = anchorRect and (anchorRect.top + anchorRect.bottom - height) / 2
     local rightWidth = math.floor(math.min(preferred, screenWidth - right - 2 * GAP))
     local leftWidth = math.floor(math.min(preferred, left - 2 * GAP))
@@ -482,13 +484,13 @@ end
 local function positionDetails(frame, card)
     local left = scalePosition(card, "GetLeft")
     local right = scalePosition(card, "GetRight")
-    local screenWidth = UIParent:GetWidth()
+    local screenWidth = read(UIParent.GetWidth, UIParent)
     if not finite(screenWidth) or screenWidth <= 0 then return end
     local popupLeft = card.onRight and scalePosition(card.anchor, "GetLeft")
     frame:ClearAllPoints()
     local width = frame:GetWidth()
     local cardRect = card.placement == "vertical" and card.bounds or frameRect(card) or card.bounds
-    local screenHeight, height = UIParent:GetHeight(), frame:GetHeight()
+    local screenHeight, height = read(UIParent.GetHeight, UIParent), frame:GetHeight()
     if not finite(screenHeight) or screenHeight < height then return false end
     local function canAlign(leftEdge, top)
         if not leftEdge then return #layoutObstacles == 0 end
@@ -802,8 +804,8 @@ end
 
 local detachedAnchors = {}
 local function detachedAnchor(index, bounds)
-    local scale = UIParent:GetEffectiveScale()
-    if not finite(scale) or scale <= 0 or bounds.right <= bounds.left or bounds.top <= bounds.bottom then return end
+    local scale = geometryWatch.parentScale
+    if not scale or bounds.right <= bounds.left or bounds.top <= bounds.bottom then return end
     local frame = detachedAnchors[index]
     if not frame then
         frame = CreateFrame("Frame", nil, UIParent)
@@ -823,16 +825,20 @@ local function render(entries, raid, demo, pawnRects, promptRects)
     local anchors = {}
     layoutObstacles = {}
     for _, obstacle in ipairs(pawnRects) do layoutObstacles[#layoutObstacles + 1] = obstacle end
-    for _, obstacle in ipairs(promptRects) do layoutObstacles[#layoutObstacles + 1] = obstacle end
+    -- Place cards against the same snapshot used to reserve native prompt space.
+    local byAnchor = {}
+    for _, obstacle in ipairs(promptRects) do
+        layoutObstacles[#layoutObstacles + 1] = obstacle
+        byAnchor[obstacle.anchor] = obstacle
+    end
     for i, entry in ipairs(entries) do
         local anchor = demo and demoAnchor(i, entry) or entry.anchor or (entry.detached and detachedAnchor(i, entry.detached))
-        if anchor and anchor:IsVisible() then
-            anchors[i] = anchor
-            if demo then
-                local bounds = frameRect(anchor)
-                if bounds then layoutObstacles[#layoutObstacles + 1] = bounds end
-            end
+        if (demo or not entry.anchor) and isFrame(anchor) and read(anchor.IsVisible, anchor) == true then
+            local bounds = frameRect(anchor, true)
+            byAnchor[anchor] = bounds
+            if demo and bounds then layoutObstacles[#layoutObstacles + 1] = bounds end
         end
+        if isFrame(anchor) and byAnchor[anchor] then anchors[i] = anchor end
     end
 
     local expanded
@@ -843,7 +849,7 @@ local function render(entries, raid, demo, pawnRects, promptRects)
             card = card or newCard(i)
             cards[i] = card
             local presentation = cardPresentation(entry, raid)
-            if fitCard(card, anchor, entry, raid, presentation.height) then
+            if fitCard(card, anchor, entry, raid, presentation.height, byAnchor[anchor]) then
                 local canExpand = drawCard(card, entry, presentation)
                 local waitingForVotes = raid and #entry.players == 0 and not entry.ambiguous
                     and not presentation.winner and not entry.allPassed
@@ -866,15 +872,21 @@ local function render(entries, raid, demo, pawnRects, promptRects)
     end
 end
 
+local function viewport()
+    local width = read(UIParent.GetWidth, UIParent)
+    local height = read(UIParent.GetHeight, UIParent)
+    local scale = read(UIParent.GetEffectiveScale, UIParent)
+    return finite(width) and width or nil, finite(height) and height or nil,
+        finite(scale) and scale > 0 and scale or nil
+end
+
 function view:Render(entries, raid, demo)
     local watch = not demo and #entries > 0
     if watch and not geometryWatch:IsShown() then geometryWatch.elapsed = 0 end
     geometryWatch.entries = watch and entries or nil
     geometryWatch.raid = watch and raid or nil
     if watch then
-        local width, height = UIParent:GetWidth(), UIParent:GetHeight()
-        geometryWatch.width = finite(width) and width or nil
-        geometryWatch.height = finite(height) and height or nil
+        geometryWatch.width, geometryWatch.height, geometryWatch.parentScale = viewport()
     end
     geometryWatch:SetShown(watch)
     local pawnRects = watch and view.VisiblePawnRects() or {}
@@ -888,7 +900,7 @@ local function sameRectangles(before, after)
     for i, a in ipairs(before) do
         local b = after[i]
         if a.left ~= b.left or a.right ~= b.right or a.bottom ~= b.bottom or a.top ~= b.top
-            or a.anchor ~= b.anchor then return false end
+            or a.anchor ~= b.anchor or a.estimated ~= b.estimated then return false end
     end
     return true
 end
@@ -898,13 +910,13 @@ geometryWatch:SetScript("OnUpdate", function(self, elapsed)
     self.elapsed = self.elapsed + elapsed
     if self.elapsed < 0.2 then return end
     self.elapsed = 0
-    local width, height = UIParent:GetWidth(), UIParent:GetHeight()
-    if not finite(width) or not finite(height) then return end
+    local width, height, scale = viewport()
+    if not width or not height or not scale then return end
     local pawnRects = view.VisiblePawnRects()
     local promptRects = view.VisiblePromptRects()
-    if self.width == width and self.height == height
+    if self.width == width and self.height == height and self.parentScale == scale
         and sameRectangles(self.pawnRects, pawnRects) and sameRectangles(self.promptRects, promptRects) then return end
-    self.width, self.height = width, height
+    self.width, self.height, self.parentScale = width, height, scale
     self.pawnRects, self.promptRects = pawnRects, promptRects
     render(self.entries, self.raid, false, pawnRects, promptRects)
     if view.OnPlacementChanged then view.OnPlacementChanged() end
