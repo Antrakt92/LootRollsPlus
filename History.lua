@@ -398,11 +398,21 @@ end
 function History.SearchTerms(query)
     query = clean(query, "string")
     if not query then return end
-    query = query:match("^%s*(.-)%s*$")
-    query = searchItemName(itemLink(query)) or query:match("^%[([^%[%]]+)%]$") or query
-    local terms = {}
+    -- Lua 5.1's %s misses Unicode spaces from pasted text and CJK input.
+    query = query:gsub("\194\160", " "):gsub("\225\154\128", " ")
+        :gsub("\226\128[\128-\138\168\169\175]", " "):gsub("\226\129\159", " "):gsub("\227\128\128", " ")
+    -- Accept complete pasted items alongside other terms. Preserve punctuation
+    -- within words and only unwrap links accepted by the shared item parser.
+    local function title(value) return searchItemName(itemLink(value)) end
+    query = (" " .. query .. " "):gsub("%f[%S]|c[^|]*|Hitem:[^|]*|h%[[^|]+%]|h|r%f[%s]", title)
+        :gsub("%f[%S]|Hitem:[^|]*|h%[[^|]+%]|h%f[%s]", title)
+        :gsub("%f[%S]%[([^%[%]]+)%]%f[%s]", "%1")
+    local terms, seen = {}, {}
     for term in foldSearchText(query):gmatch("%S+") do
-        terms[#terms + 1] = term
+        if not seen[term] then
+            seen[term] = true
+            terms[#terms + 1] = term
+        end
     end
     return #terms > 0 and terms or nil
 end

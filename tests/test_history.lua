@@ -36,6 +36,20 @@ do
     assert(not more and #results == 1 and results[1].entry == localized and results[1].day == oldDay)
     assert(search(" [Épée % (赤龍)] ")[1].entry == localized, "the displayed item label can be pasted with its brackets")
     assert(search(" " .. localized.link .. " ")[1].entry == localized, "a copied hyperlink should use its item title")
+    for _, space in ipairs({"\194\160", "\226\128\137", "\226\128\175", "\227\128\128"}) do
+        assert(not History.SearchTerms(space .. " " .. space), "Unicode spaces alone should not start a search")
+        assert(search(space .. "赤龍" .. space .. "ЁЖ" .. space)[1].entry == localized)
+    end
+    for _, pasted in ipairs({localized.link, "|cnIQ2:|Hitem:998|h[Épée % (赤龍)]|h|r",
+            "|Hitem:998|h[Épée % (赤龍)]|h", "[Épée % (赤龍)]"}) do
+        assert(search("ёж " .. pasted .. " mograine")[1].entry == localized)
+        assert(search(pasted .. " ёж")[1].entry == localized and search("ёж " .. pasted)[1].entry == localized)
+        assert(#search(pasted .. " nothere") == 0, "pasting an item must preserve other terms")
+    end
+    assert(#search("|Hitem:0|h[Épée % (赤龍)]|h ёж") == 0, "invalid item links must not match")
+    assert(#search("É[pée]") == 0, "brackets inside a word stay literal")
+    local repeated = History.SearchTerms(string.rep("Ёж ", 100) .. "ёж Mograine")
+    assert(#repeated == 2, "duplicate terms should be evaluated once per entry")
     assert(#search("[Épée") == 0, "do not strip unmatched punctuation from ordinary queries")
     assert(#search("a335ee") == 0 and #search("item:998") == 0 and #search("secret") == 0)
     assert(#search("small pouch", 1, 60, function(entry) return entry == oldest end) == 1)
