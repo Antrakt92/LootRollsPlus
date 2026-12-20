@@ -1287,6 +1287,16 @@ end}
 comparisonRow.entry.inspections.Self = nil
 comparisonRow:GetScript("OnClick")(comparisonRow)
 contains(rightCard.value, "Loading item")
+do
+    local request = assert(coldSlotReady)
+    for i = 1, 3 do
+        timerNow = timerNow + 16
+        flushTimers()
+        flushTimers()
+        contains(rightCard.value, "Item data unavailable")
+        assert(coldSlotReady == request, "a Need warning must not restart a timed-out comparison")
+    end
+end
 C_Item.GetItemInfoInstant = itemMetadata
 -- The earlier cold tooltip can own the same bounded item request.
 local finishColdSlot = assert(coldSlotReady or loadedItem)

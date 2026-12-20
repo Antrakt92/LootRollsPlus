@@ -213,6 +213,8 @@ local function RequestItemData(link, warningClass)
         if not warningClass then existing.warningClass = nil end
         return existing
     end
+    -- Redrawing a Need warning after a comparison timeout must not rearm the same request.
+    if warningClass and comparisonNeedsItem and comparisonNeedsItem(link) then return end
     if not pendingItems:HasRoom() then return nil, true end
     if Item and type(Item.CreateFromItemLink) == "function" then
         local created, item = pcall(Item.CreateFromItemLink, Item, link)
@@ -1411,7 +1413,7 @@ comparisonNeedsItem = function(link, request)
             or detailPriceRetry == "uncached"
             or (inspectionAttempt and inspectionAttempt.waitingForCapacity)
     end
-    return detailPriceRetry == request
+    return (request and detailPriceRetry == request)
         or droppedTooltip.requestedLink == link or equippedTooltip.requestedLink == link
         or (inspectionState == "itemPending" and detailEntry and detailEntry.link == link)
 end
