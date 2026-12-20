@@ -327,6 +327,8 @@ end
 
 for _, options in ipairs({
     {hook = "RollOnLoot", cancel = "before", finish = "winner"},
+    {hook = "RollOnLoot", firstFrame = true, finish = "winner"},
+    {hook = "ConfirmLootRoll", firstFrame = true, cancel = "before", finish = "allPassed"},
     {hook = "RollOnLoot", cancel = "after", finish = "allPassed"},
     {hook = "RollOnLoot", finish = "expiry", hideOwnChoice = true, losesGeometry = true},
     {hook = "ConfirmLootRoll", cancel = "before", finish = "cancel"},
@@ -355,6 +357,7 @@ for _, options in ipairs({
 }) do
     reset()
     local id = 6010
+    local liveSource = options.firstFrame and newSource()
     local prompt = popup(id, 1, link)
     function prompt:GetLeft() return 300 end
     function prompt:GetRight() return 510 end
@@ -363,7 +366,12 @@ for _, options in ipairs({
     function prompt:GetEffectiveScale() return 1 end
     local current = drop(6011, clock, link, {waiting})
     drops[77] = {current}
-    local liveSource = newSource()
+    if options.firstFrame then
+        emit("START_LOOT_ROLL", id, 60000)
+        advance(1 / 60)
+    else
+        liveSource = newSource()
+    end
     local generation = expect(liveSource, id).generation
     if options.losesGeometry then
         function prompt:GetLeft() return nil end
@@ -1031,6 +1039,10 @@ for _, event in ipairs({"LOOT_HISTORY_UPDATE_DROP", "LOOT_HISTORY_UPDATE_ENCOUNT
         {field = "rollInfos", value = {secret}, label = "masked participant"},
         {field = "rollInfos", value = {player(secret, "MAGE", 0)}, label = "masked participant name"},
         {field = "rollInfos", value = {player("Mage", "MAGE", secret)}, label = "masked participant choice"},
+        {field = "rollInfos", value = {}, label = "empty first roster"},
+        {field = "rollInfos", value = {{state = 0}}, label = "missing participant name"},
+        {field = "rollInfos", value = {player("", "MAGE", 0)}, label = "empty participant name"},
+        {field = "rollInfos", value = {player("Mage", "MAGE", nil)}, label = "missing participant choice"},
     }
     for _, mask in ipairs(masks) do
         reset()
@@ -1051,21 +1063,39 @@ for _, event in ipairs({"LOOT_HISTORY_UPDATE_DROP", "LOOT_HISTORY_UPDATE_ENCOUNT
         assert(#recovered.rolls == 1 and recovered.rolls[1].name == "Mage",
             "a partial first snapshot must retry " .. (mask.label or field) .. " after " .. event)
     end
-    reset()
-    popup(606, 1, link)
-    local winner = player("Mage", "MAGE", 0, 98)
-    local currentDrop = drop(17, clock, link, {need})
-    drops[77] = {currentDrop}
-    source = newSource()
-    advance(3)
-    currentDrop.winner = secret
-    emit(event, 77, 17)
-    advance()
-    assert(not expect(source, 606).winner, "a restricted winner must not be inferred")
-    currentDrop.winner = winner
-    advance(0.6)
-    assert(expect(source, 606).winner and expect(source, 606).winner.name == "Mage",
-        "a late winner must become visible without a second event")
+    do
+        reset()
+        popup(606, 1, link)
+        local current = drop(17, clock, link, {need, waiting})
+        drops[77] = {current}
+        source = newSource()
+        advance(3)
+        current.rollInfos = {{playerName = "Mage"}, waiting}
+        emit(event, 77, 17)
+        advance()
+        assert(#expect(source, 606).rolls == 1, "an unreadable choice must not hide a valid vote")
+        current.rollInfos = {{playerName = "Mage", state = 0}, waiting}
+        advance(0.65)
+        assert(#expect(source, 606).rolls == 2, "recover a choice without a roster size change")
+        assert(not next(source.historyRetries), "optional class, GUID and score must not keep retries alive")
+    end
+    for _, partial in ipairs({secret, {}, {playerName = ""}}) do
+        reset()
+        popup(606, 1, link)
+        local winner = player("Mage", "MAGE", 0, 98)
+        local currentDrop = drop(17, clock, link, {need})
+        drops[77] = {currentDrop}
+        source = newSource()
+        advance(3)
+        currentDrop.winner = partial
+        emit(event, 77, 17)
+        advance()
+        assert(not expect(source, 606).winner, "an unreadable winner must not be inferred")
+        currentDrop.winner = winner
+        advance(0.6)
+        assert(expect(source, 606).winner and expect(source, 606).winner.name == "Mage",
+            "a late winner must become visible without a second event")
+    end
 
     for _, field in ipairs({
         {raw = "roll", visible = "roll", value = 98},

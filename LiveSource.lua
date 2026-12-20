@@ -94,10 +94,14 @@ end
 
 local itemLink = ns.GetItemLinkIdentity
 
-local function player(raw, states)
-    if not clean(raw, "table") then return end
+local function playerName(raw)
     local name = clean(raw.playerName, "string")
-    if not name or name == "" or name:find("[|%c]") then return end
+    if name and name ~= "" and not name:find("[|%c]") then return name end
+end
+
+local function player(raw, states)
+    local name = clean(raw, "table") and playerName(raw)
+    if not name then return end
     local class = clean(raw.playerClass, "string")
     if class and not class:match("^[A-Z]+$") then class = nil end
     local guid = clean(raw.playerGUID, "string")
@@ -166,7 +170,7 @@ local function deferHistoryRead(retries, encounter, lootKey, previousDeadline, n
 end
 
 local function incompletePlayer(raw)
-    return not clean(raw, "table") or isSecret(raw.playerName) or isSecret(raw.state) or isSecret(raw.roll)
+    return not clean(raw, "table") or not playerName(raw) or isSecret(raw.state) or isSecret(raw.roll)
         or isSecret(raw.playerClass) or isSecret(raw.playerGUID) or isSecret(raw.isSelf) or isSecret(raw.isWinner)
 end
 
@@ -204,7 +208,7 @@ local function trackGUIDs(observation, row, rosterComplete, names)
     if not next(masked) then observation.maskedNames = nil end
 end
 
-local function readHistory(api, interests, bindings, updates, previous, retries, now)
+local function readHistory(api, interests, bindings, updates, previous, retries, now, states)
     local drops = previous or {}
     for identity in pairs(drops) do
         if not interests[identity] then drops[identity] = nil end
@@ -252,12 +256,12 @@ local function readHistory(api, interests, bindings, updates, previous, retries,
             finished = winner ~= nil or allPassed or marked == true,
         }
         if prior and (prior.maskedWinner or prior.maskedNames) then return false end
-        if not rollInfos or (prior and #rollInfos < (prior.rosterSize or 1) and not choices[historyKey].finished)
+        if not rollInfos or (#rollInfos < (prior and prior.rosterSize or 1) and not choices[historyKey].finished)
             or isSecret(raw.winner) or isSecret(raw.allPassed)
             or (winner and incompletePlayer(winner)) then return false end
-        -- A readable list can still contain restricted participant rows.
+        -- Even a full-length roster can omit the name or choice needed to display a vote.
         for _, roll in ipairs(rollInfos) do
-            if incompletePlayer(roll) then return false end
+            if incompletePlayer(roll) or not states[key(roll.state)] then return false end
         end
     end
 
@@ -848,6 +852,13 @@ function Source:Refresh(scanHistory)
         self.warmupUntil, self.warmupAt = now + HISTORY_RETRY_WINDOW, now + HISTORY_RETRY_INTERVAL
     end
     local warmingUp = self.warmupAt and now >= self.warmupAt and now <= self.warmupUntil
+    local enums = clean(_G.Enum, "table") or {}
+    local enum = clean(enums.EncounterLootDropRollState, "table") or {}
+    local states = {}
+    for name, state in pairs(STATE_NAMES) do
+        local value = key(enum[name])
+        if value then states[value] = state end
+    end
     if next(interests) then
         queueDueHistoryRetries(self.historyRetries, self.updates, now)
         if scanHistory or identityChanged or warmingUp or next(self.updates) then
@@ -861,7 +872,7 @@ function Source:Refresh(scanHistory)
                     end
                 end
             end
-            self.history = readHistory(api, interests, bindings, self.updates, previous, self.historyRetries, now)
+            self.history = readHistory(api, interests, bindings, self.updates, previous, self.historyRetries, now, states)
             self.updates = {}
             if warmingUp then self.warmupAt = now + HISTORY_RETRY_INTERVAL end
         end
@@ -870,13 +881,6 @@ function Source:Refresh(scanHistory)
         self.history, self.historyRetries = {}, {}
     end
 
-    local enums = clean(_G.Enum, "table") or {}
-    local enum = clean(enums.EncounterLootDropRollState, "table") or {}
-    local states = {}
-    for name, state in pairs(STATE_NAMES) do
-        local value = key(enum[name])
-        if value then states[value] = state end
-    end
     local snapshot = {}
     for _, item in ipairs(active) do
         local observation = item.observation
@@ -960,7 +964,7 @@ end
 function Source:Reset()
     self.observations, self.cancelled, self.history, self.updates = {}, {}, {}, {}
     self.forceRefresh, self.warmupUntil, self.warmupAt, self.historyRetries, self.retired = false, nil, nil, {}, {}
-    self.recheckLinks = nil
+    self.recheckLinks, self.promptPending = nil, nil
 end
 
 function Source:Wake(scanHistory)
@@ -1089,6 +1093,8 @@ function Source:OnEvent(event, first, second, replay)
     if event == "START_LOOT_ROLL" then
         local id = key(first)
         if id then
+            -- Capture the prompt on its first frame, before a quick vote can hide it.
+            self.promptPending = true
             local api = clean(_G.C_LootHistory, "table") or {}
             local link = clean(read(_G.GetLootRollItemLink, id), "string")
             local identity = itemLink(link)
@@ -1302,7 +1308,8 @@ function Source:Start(onChange, initiallyEnabled)
     frame:SetScript("OnEvent", function(_, event, first, second) self:OnEvent(event, first, second) end)
     frame:SetScript("OnUpdate", function(_, delta)
         elapsed = elapsed + delta
-        if elapsed < REFRESH_INTERVAL then return end
+        if elapsed < REFRESH_INTERVAL and not self.promptPending then return end
+        self.promptPending = nil
         elapsed = 0
         local dirty = self.dirty
         self.dirty = false
