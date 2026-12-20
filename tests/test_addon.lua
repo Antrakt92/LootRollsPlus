@@ -571,6 +571,9 @@ do
     for locale, expected in pairs(labels) do
         GetLocale = function() return locale end
         loadAddon(true)
+        if locale == "ruRU" then
+            assert(StaticPopupDialogs.LOOTROLLSPLUS_CLEAR.button1 == "Очистить")
+        end
         for _, parent in ipairs({ LootRollsPlusOptions, settingsCategory.panel }) do
             local modes = parent.displayControls.modes
             local alwaysLabel, groupLabel = modes.always.children[1], modes.group.children[1]
@@ -680,6 +683,7 @@ do
     local german = assert(pickerRow(picker, "deDE"))
     german:GetScript("OnEnter")(german)
     assert(latestNS.Locale.Current() == "deDE" and GetLocale() == "enUS" and LootRollsPlusDB.uiLocale == nil)
+    assert(StaticPopupDialogs.LOOTROLLSPLUS_CLEAR.button2 == "Abbrechen")
     assert(LootRollsPlusOptions.displayControls.modes.group.children[1]:GetText() == "In Gruppen")
     mouseDown("LeftButton", UIParent)
     assert(not picker:IsShown() and latestNS.Locale.Current() == "enUS", "outside click must cancel a language preview")
@@ -1185,6 +1189,9 @@ do
     LootRollsPlusDB.uiLocale = "ruRU"
     latestNS.Appearance.Refresh()
     assert(latestNS.Locale.Current() == "ruRU")
+    local prompt = StaticPopupDialogs.LOOTROLLSPLUS_CLEAR
+    assert(prompt.button1 == "Clear" and prompt.button2 == "Cancel" and prompt.text:find("cannot be undone"),
+        "the shared popup uses the English client's font, not the addon's Cyrillic font")
     assert(leftCard.doubleLines[1][1] == "Торговец" and leftCard.doubleLines[2][1] == "Аукцион"
         and leftCard.doubleLines[3][1] == "Распыление", "an open comparison should follow language changes")
     LootRollsPlusDB.uiLocale = saved

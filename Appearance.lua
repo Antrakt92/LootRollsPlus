@@ -72,6 +72,12 @@ local function nativeCovers(code)
     return not scripts[code] or locale.Client() == code
 end
 
+-- Shared Blizzard dialogs keep the client's font even with a custom addon face.
+function appearance.NativeLocale()
+    local code = locale.Current()
+    return nativeCovers(code) and code or locale.Client()
+end
+
 local function pathKey(path)
     return path:lower():gsub("/", "\\")
 end

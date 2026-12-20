@@ -44,12 +44,10 @@ local finite = ns.IsFiniteNumber
 ---------------------------------------------------------------------------
 local L = ns.Locale.Labels({
     history = {"History", "История"},
-    clear = {"Clear", "Очистить"},
     rolling = {"Rolling...", "Идёт розыгрыш"},
     allPassed = {"Everyone passed", "Все отказались"},
     noRolls = {"No rolls recorded", "Голосов пока нет"},
     winner = {"winner", "победитель"},
-    confirmClear = {"Clear all recorded rolls for this character? This cannot be undone.", "Удалить все записанные розыгрыши этого персонажа? Отменить удаление нельзя."},
     options = {"Options", "Настройки"},
     windowDisplay = {"Roll window display", "Показ окна роллов"},
     always = {"Always", "Всегда"},
@@ -767,7 +765,11 @@ StaticPopupDialogs["LOOTROLLSPLUS_CLEAR"] = {
 }
 ns.Appearance.Bind(function()
     local dialog = StaticPopupDialogs["LOOTROLLSPLUS_CLEAR"]
-    dialog.text, dialog.button1, dialog.button2 = L.confirmClear, L.clear, Label("Cancel", "Отмена")
+    local code = ns.Appearance.NativeLocale()
+    dialog.text = Label("Clear all recorded rolls for this character? This cannot be undone.",
+        "Удалить все записанные розыгрыши этого персонажа? Отменить удаление нельзя.", code)
+    dialog.button1 = Label("Clear", "Очистить", code)
+    dialog.button2 = Label("Cancel", "Отмена", code)
 end)
 
 -- Izquierda: lista de dias. Derecha: loot del dia seleccionado.
