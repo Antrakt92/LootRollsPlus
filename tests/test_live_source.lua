@@ -211,6 +211,64 @@ for _, timing in ipairs({"disabled", "just enabled", "replacement"}) do
     end
 end
 
+for _, event in ipairs({"LOOT_HISTORY_UPDATE_ENCOUNTER", "LOOT_HISTORY_UPDATE_DROP", "warmup", "missing encounter"}) do
+    reset()
+    popup(601, 1, link)
+    local current = drop(17, clock, link, {need, offspec, waiting})
+    drops[77] = {current}
+    local live = newSource()
+    local warmup = event == "warmup" or event == "missing encounter"
+    if warmup then
+        for i = 1, 3 do advance(0.5) end
+        if event == "warmup" then
+            historyFailure = true
+        else
+            encounters, drops[77] = {}, {}
+            emit("LOOT_HISTORY_UPDATE_DROP", 77, 99)
+        end
+    else
+        advance(3)
+        current.rollInfos = {need}
+        emit(event, 77, 17)
+    end
+    advance(0.5)
+    assert(#expect(live, 601).rolls == (warmup and 0 or 1), "do not replay stale votes")
+    advance(0.55)
+    historyFailure, encounters, drops[77] = false, {{encounterID = 77}}, {current}
+    current.rollInfos = {offspec, waiting, need}
+    advance(0.55)
+    local votes = expect(live, 601).rolls
+    assert(#votes == 3 and votes[1].name == "Paladin", "recover missing votes after " .. event)
+    current.rollInfos = {need}
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, 17)
+    for i = 1, 6 do advance(0.55) end
+    current.rollInfos = {offspec, waiting, need}
+    advance(0.55)
+    assert(#expect(live, 601).rolls == 1, "a permanently smaller roster must stop polling")
+end
+
+for _, scenario in ipairs({"masked", "toggle", "visible namesakes"}) do
+    reset()
+    popup(601, 1, link)
+    local first, second = player("Mage", "MAGE", 0, 91), player("Mage", "MAGE", 0, 88)
+    local toggle = scenario == "toggle"
+    first.playerGUID, second.playerGUID = scenario == "visible namesakes" and "A" or secret, "B"
+    local current = drop(17, clock, link, {first, second})
+    drops[77] = {current}
+    local live = newSource()
+    advance(3)
+    if toggle then live:SetEnabled(false) end
+    current.rollInfos = {second}
+    if toggle then live:SetEnabled(true) end
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, 17)
+    advance()
+    assert(expect(live, 601).rolls[1].guid == "B")
+    first.playerGUID, current.rollInfos = nil, {first}
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, 17)
+    advance()
+    assert(expect(live, 601).rolls[1].guid == false, "a partial roster cannot clear a namesake's hidden identity")
+end
+
 for _, missing in ipairs({"drop", "votes"}) do
     reset()
     popup(601, 1, link)

@@ -252,7 +252,7 @@ local function readHistory(api, interests, bindings, updates, previous, retries,
             finished = winner ~= nil or allPassed or marked == true,
         }
         if prior and (prior.maskedWinner or prior.maskedNames) then return false end
-        if not rollInfos or (prior and #rollInfos == 0 and not choices[historyKey].finished)
+        if not rollInfos or (prior and #rollInfos < (prior.rosterSize or 1) and not choices[historyKey].finished)
             or isSecret(raw.winner) or isSecret(raw.allPassed)
             or (winner and incompletePlayer(winner)) then return false end
         -- A readable list can still contain restricted participant rows.
@@ -268,17 +268,30 @@ local function readHistory(api, interests, bindings, updates, previous, retries,
         for _, row in ipairs(rows) do
             if collect(encounter, row) == false then complete = false end
         end
+        -- Even a successful encounter read can omit a previously bound drop.
+        for historyKey, binding in pairs(bindings) do
+            local candidates = drops[binding.identity]
+            if binding.historyEncounter == encounter and interests[binding.identity]
+                and not (candidates and candidates[historyKey]) then return false end
+        end
         return complete
     end
     if not previous then
-        local visited = { [0] = true }
-        scan(0)
+        local visited = { [0] = scan(0) }
         local encounters = clean(read(api.GetAllEncounterInfos), "table") or {}
         for _, info in ipairs(encounters) do
             local encounter = clean(info, "table") and key(info.encounterID)
-            if encounter and not visited[encounter] then
-                visited[encounter] = true
-                scan(encounter)
+            if encounter and visited[encounter] == nil then
+                visited[encounter] = scan(encounter)
+            end
+        end
+        -- The last warmup scan may also miss the encounter itself. Only retry
+        -- previously matched drops, leaving any pending retry deadline intact.
+        for _, binding in pairs(bindings) do
+            local encounter = binding.historyEncounter
+            if encounter and interests[binding.identity] and not visited[encounter]
+                and not (updates[encounter] and updates[encounter].all) and not retries[encounter .. ":"] then
+                deferHistoryRead(retries, encounter, nil, true, now)
             end
         end
     end
@@ -290,19 +303,8 @@ local function readHistory(api, interests, bindings, updates, previous, retries,
                 end
             end
         end
-        if update.all then
-            local complete = scan(encounter)
-            -- A successful encounter read can briefly omit a previously bound drop.
-            local prefix = encounter .. ":"
-            for historyKey, binding in pairs(bindings) do
-                local candidates = drops[binding.identity]
-                if historyKey:sub(1, #prefix) == prefix and interests[binding.identity]
-                    and not (candidates and candidates[historyKey]) then
-                    complete = false
-                    break
-                end
-            end
-            if not complete then deferHistoryRead(retries, encounter, nil, update.all, now) end
+        if update.all and not scan(encounter) then
+            deferHistoryRead(retries, encounter, nil, update.all, now)
         end
         for lootKey, deadline in pairs(update.keys) do
             local raw = clean(read(api.GetSortedInfoForDrop, encounter, lootKey), "table")
@@ -355,6 +357,8 @@ local function matchHistory(observation, choices, now)
         -- Completed records are only usable after a live binding was established.
         if match.finished and not observation.historyKey then return end
         observation.historyKey, observation.historyStart = match.key, match.start
+        observation.historyEncounter = match.encounter
+        observation.rosterSize = math.max(observation.rosterSize or 1, match.rollInfos and #match.rollInfos or 0)
         return match
     end
 end
@@ -408,8 +412,15 @@ local function confirmsAnchorStart(observation, start, now)
             or observation.anchorCheckUntil and now and now >= observation.anchorCheckUntil)
 end
 
+local function restoreHistoryBinding(observation, hint)
+    observation.historyKey, observation.historyStart = hint.historyKey, hint.historyStart
+    observation.historyEncounter, observation.rosterSize = hint.historyEncounter, hint.rosterSize
+    observation.maskedNames, observation.maskedWinner = hint.maskedNames, hint.maskedWinner
+end
+
 local function clearHistoryBinding(observation)
     observation.historyKey, observation.historyStart, observation.finished = nil, nil, nil
+    observation.historyEncounter, observation.rosterSize = nil, nil
     observation.maskedNames, observation.maskedWinner = nil, nil
     observation.retiredHistory, observation.maskedRetirements, observation.resumeFinished = nil, nil, nil
     observation.maskedStartAt, observation.unboundRetirements, observation.verifyFirstLink = nil, nil, nil
@@ -635,8 +646,7 @@ function Source:Refresh(scanHistory)
             local hint = self.disabledRollHints and self.disabledRollHints[id]
             if hint and hint.recheckStart and observation.identity == hint.identity and not observation.start then
                 observation.start = hint.start
-                observation.historyKey, observation.historyStart = hint.historyKey, hint.historyStart
-                observation.maskedNames, observation.maskedWinner = hint.maskedNames, hint.maskedWinner
+                restoreHistoryBinding(observation, hint)
                 observation.recheckStart, observation.recheckDuration = hint.recheckStart, hint.recheckDuration
                 observation.anchorCheckUntil = hint.anchorCheckUntil
                 observation.recheckLinkUntil = now + LINK_RECHECK_WINDOW
@@ -700,8 +710,7 @@ function Source:Refresh(scanHistory)
                 if observation.identity == hint.identity and sameStart(start, hint.start)
                     and not observation.historyKey then
                     observation.finished = hint.finished
-                    observation.historyKey, observation.historyStart = hint.historyKey, hint.historyStart
-                    observation.maskedNames, observation.maskedWinner = hint.maskedNames, hint.maskedWinner
+                    restoreHistoryBinding(observation, hint)
                 end
                 hint.finished, hint.maskedNames, hint.maskedWinner = nil, nil, nil
             end
@@ -908,7 +917,8 @@ function Source:Refresh(scanHistory)
                 for _, data in ipairs(rolls or {}) do
                     local roll = player(data, states)
                     if roll then names[roll.name] = names[roll.name] == nil end
-                    if roll and roll.guid == false then
+                    -- A later partial update can omit one of two known namesakes.
+                    if roll and (roll.guid == false or names[roll.name] == false) then
                         observation.maskedNames = observation.maskedNames or {}
                         observation.maskedNames[roll.name] = true
                     end
@@ -917,7 +927,7 @@ function Source:Refresh(scanHistory)
                         if roll.isSelf and roll.state ~= "waiting" then observation.confirmedChoice = true end
                     end
                 end
-                trackGUIDs(observation, row, rolls and #rolls == #row.rolls, names)
+                trackGUIDs(observation, row, #row.rolls == observation.rosterSize, names)
                 row.hasHistory = rolls ~= nil and (#rolls == 0 or #row.rolls > 0)
                 row.allPassed = not row.winner and candidate.allPassed
             end
@@ -1009,7 +1019,7 @@ function Source:OnEvent(event, first, second, replay)
             -- A repeated START invalidates a prior result, but cannot lift a GUID
             -- restriction if the item and exact countdown still match.
             hint.finished = nil
-            if not hint.recheckStart then hint.historyKey, hint.historyStart = nil, nil end
+            if not hint.recheckStart then hint.historyKey, hint.historyStart, hint.historyEncounter = nil, nil, nil end
         end
     end
     if event == "LOOT_HISTORY_CLEAR_HISTORY" then
@@ -1340,6 +1350,7 @@ function Source:SetEnabled(enabled)
                     anchorCheckUntil = observation.anchorCheckUntil,
                     historyKey = observation.historyKey,
                     historyStart = observation.historyStart,
+                    historyEncounter = observation.historyEncounter, rosterSize = observation.rosterSize,
                     maskedNames = observation.maskedNames, maskedWinner = observation.maskedWinner,
                     retiredHistory = observation.retiredHistory, unboundRetirements = observation.unboundRetirements,
                     maskedRetirements = observation.maskedRetirements,
