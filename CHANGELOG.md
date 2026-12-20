@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.6.8 — 20-Dec-2026 — Live rolls, equipment and History
+
+- The live panel stays visible when you vote as soon as the loot prompt appears.
+- Missing votes and winner names can now reappear even if the game sends no further update. Players with the same name stay separate when their identities are temporarily hidden.
+- The panel follows the loot prompt more reliably after a UI scale change or a brief interruption in position updates.
+- In raids, the winner gets priority for equipment checks. If the winner is out of reach, checks continue for other players who chose Need. Corrected player details replace outdated requests.
+- A Need warning no longer restarts a timed-out equipment comparison. The item still appears if its details arrive late.
+- History search now handles pasted item links alongside player names, recognizes more kinds of spaces and skips repeated words.
+- If the game's dialog font can't display the selected language, the Clear History confirmation uses the client's language.
+
 ## 1.6.7 — 16-Dec-2026 — Live rolls and player names
 
 - The live panel checks again if the game temporarily stops reporting a drop or its votes.
