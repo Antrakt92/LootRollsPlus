@@ -3271,6 +3271,76 @@ do
     assert(nextVisibleRow(LootRollsPlusFrame).entry.inspections["Other Mage"].links[1] == memberItem)
 end
 do
+    LootRollsPlusCharDB.days = {}
+    C_LootHistory.GetSortedDropsForEncounter = function() return {} end
+    loadAddon(true)
+    wallTime, historyTime = wallTime + 1, historyTime + 1
+    local winner = {playerName = "Other Mage", playerClass = "MAGE", playerGUID = "Player-Mage", state = 0, roll = 98}
+    local needs = {{playerName = "Self", playerClass = "PALADIN", playerGUID = "Player-Test", state = 0}}
+    for i = 2, 39 do
+        needs[i] = {playerName = "Raider " .. i, playerClass = "MAGE", playerGUID = "Raid-" .. i, state = 0}
+    end
+    drops[9910] = {lootListKey = 9910, itemHyperlink = cloth, startTime = historyTime, rollInfos = {winner}, winner = winner}
+    drops[9911] = {lootListKey = 9911, itemHyperlink = cloth, startTime = historyTime, rollInfos = needs}
+    local previousCanInspect = CanInspect
+    function CanInspect() return false end
+    inspectedUnit = nil
+    fire("LOOT_HISTORY_UPDATE_DROP", 20, 9910)
+    fire("LOOT_HISTORY_UPDATE_DROP", 20, 9911)
+    for _ = 1, 2 do timerNow = timerNow + 0.5; flushTimers() end
+    assert(not inspectedUnit)
+    CanInspect = previousCanInspect
+    timerNow = timerNow + 0.5
+    flushTimers()
+    assert(inspectedUnit == "party1", "a winner retry must not expire behind a raid of Need requests")
+    fire("INSPECT_READY", "Player-Mage")
+    local entries = LootRollsPlusCharDB.days[date("%Y-%m-%d", wallTime)]
+    assert(entries[1].inspections["Other Mage"] and entries[2].inspections.Self,
+        "blocked winners should still let the next Need inspection run")
+
+    -- An inspection may already be in flight when the queue fills up.
+    LootRollsPlusCharDB.days = {}
+    loadAddon(true)
+    inspectedUnit = nil
+    fire("LOOT_HISTORY_UPDATE_DROP", 20, 9910)
+    timerNow = timerNow + 0.5
+    flushTimers()
+    assert(inspectedUnit == "party1")
+    inspectedUnit = nil
+    needs[40] = {playerName = "Raider 40", playerClass = "MAGE", playerGUID = "Raid-40", state = 0}
+    fire("LOOT_HISTORY_UPDATE_DROP", 20, 9911)
+    InspectFrame = {IsShown = function() return true end}
+    fire("INSPECT_READY", "Player-Mage")
+    InspectFrame = nil
+    for _ = 1, 4 do timerNow = timerNow + 0.5; flushTimers() end
+    assert(inspectedUnit == "party1", "a full queue should reserve the retry after an interrupted inspection")
+    fire("INSPECT_READY", "Player-Mage")
+
+    for _, phase in ipairs({"need", "winner", "corrected GUID"}) do
+        LootRollsPlusCharDB.days = {}
+        loadAddon(true)
+        inspectedUnit = nil
+        local notify, calls = NotifyInspect, 0
+        function NotifyInspect(unit) calls = calls + 1; notify(unit) end
+        drops[9910].winner = phase == "winner" and winner or nil
+        for _, class in ipairs({"WARRIOR", "MAGE", "WARRIOR", "MAGE"}) do
+            if phase == "corrected GUID" then
+                winner.playerGUID = class == "MAGE" and "Player-Mage" or "Player-Other"
+            else
+                winner.playerClass = class
+            end
+            fire("LOOT_HISTORY_UPDATE_DROP", 20, 9910)
+        end
+        timerNow = timerNow + 0.5
+        flushTimers()
+        assert(inspectedUnit == "party1", "corrected identity must replace queued work: " .. phase)
+        fire("INSPECT_READY", "Player-Mage")
+        for _ = 1, 6 do timerNow = timerNow + 0.5; flushTimers() end
+        NotifyInspect = notify
+        assert(calls == 1, "repeated identity corrections must not duplicate inspection")
+    end
+end
+do
     local notify, inventoryLink = NotifyInspect, GetInventoryItemLink
     local function tick(count)
         for _ = 1, count do timerNow = timerNow + 0.5; flushTimers() end

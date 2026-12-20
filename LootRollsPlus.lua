@@ -2574,6 +2574,30 @@ do
         local current = seen[job.entry] and seen[job.entry][job.name]
         if current and current[job.phase] == job.token then current[job.phase] = nil end
     end
+    local function Requeue(job)
+        if job.phase == "need" then
+            jobs[#jobs + 1] = job
+            return
+        end
+        -- Allow one Need between winner attempts without spending the whole
+        -- inspection window waiting behind a raid. Keep other winners in order.
+        local position, lastNeed = 1, nil
+        for index, queued in ipairs(jobs) do
+            if queued.phase == "need" then
+                if not lastNeed then position = index + 1 end
+                lastNeed = index
+            else
+                position = index + 1
+            end
+        end
+        -- An asynchronous response can arrive after new requests filled the queue.
+        if #jobs >= 40 then
+            if not lastNeed then return end
+            ForgetJob(table.remove(jobs, lastNeed))
+            if lastNeed < position then position = position - 1 end
+        end
+        table.insert(jobs, position, job)
+    end
     local function Schedule()
         if timer or #jobs == 0 then return end
         local token = {}
@@ -2593,16 +2617,16 @@ do
                 local hasSlot, pending = ns.HasInspectSlot(entry.link)
                 if pending then
                     RequestItemData(entry.link)
-                    jobs[#jobs + 1] = job
+                    Requeue(job)
                 elseif hasSlot then
                     local function RetryWinner(incomplete)
                         local current = seen[entry] and seen[entry][name]
                         if worldReady and entry.done and entry.winner == name
                             and current and current.winner == job.token
                             and (not incomplete or not job.retriedIncomplete)
-                            and GetTime() < job.expires and #jobs < 40 then
+                            and GetTime() < job.expires then
                             if incomplete then job.retriedIncomplete = true end
-                            jobs[#jobs + 1] = job
+                            Requeue(job)
                             Schedule()
                         end
                     end
@@ -2622,7 +2646,7 @@ do
                     end, job.guid)
                     if status == "busy" or status == "combat" or status == "inspectOpen" then
                         -- Local equipment reads can still run while remote inspection is blocked.
-                        jobs[#jobs + 1] = job
+                        Requeue(job)
                     elseif status == "unavailable" or (status == "absent" and job.guid) then
                         RetryWinner()
                     end
@@ -2644,9 +2668,16 @@ do
             if not unique or currentClass ~= class or guid == false
                 or (saved and saved.atDrop and (phase ~= "winner" or CompleteDropInspection(saved))) then return end
             local previous = tried[name]
-            local identity = guid or class
-            if not previous or previous.identity ~= identity then
-                previous = {identity = identity}
+            if previous and (previous.class ~= class or (previous.guid and guid and previous.guid ~= guid)) then
+                -- Remove contradicted requests. A missing GUID alone is not a correction.
+                for index = #jobs, 1, -1 do
+                    local job = jobs[index]
+                    if job.entry == entry and job.name == name then table.remove(jobs, index) end
+                end
+                previous = nil
+            end
+            if not previous or previous.guid ~= guid then
+                previous = {guid = guid, class = class}
                 tried[name] = previous
             end
             if previous[phase] then return end
