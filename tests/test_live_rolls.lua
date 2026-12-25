@@ -30,6 +30,27 @@ assert(view.leaders[1].name == "First" and view.leaders[2].name == "Second" and 
 local offspec = ns.BuildLiveRolls({{id = 900, rolls = {{name = "Offspec", state = "offspec", roll = 99}}}})[1]
 assert(#offspec.leaders == 0 and offspec.more == 0 and offspec.counts.offspec == 1)
 assert(raw.rolls[1].order == nil and raw.rolls[1].name == "Greed", "the display must not mutate source records")
+do
+    local me = {name = "Self", isSelf = true, state = "waiting"}
+    local other = {name = "Other", state = "greed"}
+    local roll = {id = 10, anchor = {}, rolls = {me, other}}
+    local function alert() return ns.BuildLiveRolls({roll})[1].pendingNeed end
+    assert(not alert())
+    other.state = "need"
+    assert(alert(), "the first Need matters before your choice, even without a roll number")
+    for _, choice in ipairs({"pass", "need", "greed"}) do
+        me.state = choice
+        assert(not alert())
+    end
+    me.state = "waiting"
+    for _, flag in ipairs({"ambiguous", "finished", "allPassed", "detached", "confirmedChoice"}) do
+        roll[flag] = true
+        assert(not alert(), flag)
+        roll[flag] = nil
+    end
+    me.isSelf = nil
+    assert(not alert(), "do not infer the local player from another waiting player")
+end
 
 raw.winner = {name = "Offspec", state = "offspec", roll = 99}
 view = ns.BuildLiveRolls({raw})[1]

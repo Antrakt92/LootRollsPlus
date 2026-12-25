@@ -49,8 +49,10 @@ function ns.BuildLiveRolls(rolls, warning, hasSlot)
     end
     for i, raw in ipairs(rolls) do
         local players, counts, leaders = {}, {}, {}
+        local selfChoice
         for j, player in ipairs(raw.rolls) do
             local row = copyPlayer(player)
+            if row.isSelf then selfChoice = selfChoice and "unknown" or row.choice end
             if warning then applyWarning(raw.link, row, raw.demo) end
             row.order = j
             players[j] = row
@@ -81,6 +83,8 @@ function ns.BuildLiveRolls(rolls, warning, hasSlot)
             id = raw.id, generation = raw.generation, anchor = raw.anchor, detached = raw.detached,
             link = raw.link, name = raw.name, icon = raw.icon,
             players = players, counts = counts, leaders = leaders, more = needs - #leaders,
+            pendingNeed = needs > 0 and selfChoice == "waiting" and not raw.confirmedChoice
+                and not (raw.detached or raw.ambiguous or raw.finished or raw.allPassed or winner),
             winner = winner, allPassed = raw.allPassed, ambiguous = raw.ambiguous,
             hasHistory = raw.hasHistory, demo = raw.demo, canInspect = canInspect,
         }

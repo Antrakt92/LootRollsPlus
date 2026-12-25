@@ -88,6 +88,14 @@ No wins on this date|Keine Gewinne an diesem Tag|Sin ganancias en esta fecha|Auc
 Previous|Zurück|Anterior|Précédent|Indietro|Anterior|이전|上一页|上一頁|前へ
 Next|Weiter|Siguiente|Suivant|Avanti|Próximo|다음|下一页|下一頁|次へ
 Search|Suchen|Buscar|Rechercher|Cerca|Buscar|검색|搜索|搜尋|検索
+Need only|Nur Bedarf|Solo necesidad|Besoin seul|Solo necessità|Só necessidade|입찰만|仅需求|僅需求|ニードのみ
+This run|Dieser Lauf|Esta ronda|Cette sortie|Questa run|Esta sessão|이번 공략|本次副本|本次副本|今回の記録
+Minimap|Minikarte|Minimapa|Minicarte|Minimappa|Minimapa|미니맵|小地图|小地圖|ミニマップ
+Won|Siege|Ganó|Gagné|Vinti|Ganhou|획득|获胜|獲勝|獲得
+Gear not recorded for this roll|Ausrüstung für diesen Wurf nicht erfasst|No se guardó el equipo de esta tirada|Équipement non enregistré pour ce jet|Equipaggiamento non registrato per questo tiro|Equipamento não registrado para esta rolagem|이 주사위의 장비 기록이 없습니다|未记录此次掷骰时的装备|未記錄此次擲骰時的裝備|このロール時の装備記録はありません
+Lost|Verloren|Perdió|Perdu|Perso|Perdeu|실패|未获胜|未獲勝|落選
+First Need|Erster Bedarf|Primera necesidad|Premier besoin|Prima necessità|1ª necessidade|첫 입찰|首次需求|首次需求|最初のニード
+Highlight the first Need until you vote.|Hebt den ersten Bedarf hervor, bis du würfelst.|Resalta la primera tirada de necesidad hasta que elijas.|Signale le premier besoin jusqu’à ton choix.|Evidenzia la prima necessità finché non scegli.|Destaca a primeira necessidade até você escolher.|선택할 때까지 첫 입찰을 강조합니다.|在你做出选择前高亮显示首次需求。|在你做出選擇前醒目顯示首次需求。|自分が選択するまで最初のニードを強調します。
 Page %d|Seite %d|Página %d|Page %d|Pagina %d|Página %d|%d쪽|第 %d 页|第 %d 頁|%dページ
 Drag to change height|Ziehen, um die Höhe zu ändern|Arrastra para cambiar la altura|Faites glisser pour régler la hauteur|Trascina per regolare l’altezza|Arraste para mudar a altura|드래그하여 높이 조절|拖动调整高度|拖曳調整高度|ドラッグで高さを調整
 Drag to adjust History height|Ziehen, um die Verlaufshöhe zu ändern|Arrastra para ajustar la altura del historial|Faites glisser pour régler la hauteur de l’historique|Trascina per regolare l’altezza della cronologia|Arraste para ajustar a altura do histórico|드래그하여 기록 창 높이 조절|拖动调整历史窗口高度|拖曳調整歷史視窗高度|ドラッグで履歴の高さを調整

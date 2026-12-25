@@ -9,6 +9,59 @@ assert(loadfile(source))("LootRollsPlus", addon)
 local History = addon.History
 local day = "2026-11-14"
 local link = "|cnIQ2:|Hitem:828::::::::|h[Small Blue Pouch]|h|r"
+do
+    local old = "2026-11-13"
+    local run = {id = 3, startedAt = 3, name = "Library"}
+    local function drop(id, player, action, won, class)
+        local name = won and player or "Tank"
+        local roll = {name = player, class = class or "MAGE", type = action, value = 44}
+        return {t = 6, visit = {id = id, startedAt = 3, name = "Library"}, link = link,
+            done = true, rolls = {roll}, winner = name, winnerType = "need"}
+    end
+    local first = drop(3, "Ёж", "need", false)
+    local second = drop(3, "Ёж", "need", true)
+    local pass = drop(3, "Ёж", "pass", false)
+    pass.winner, pass.winnerType, pass.allpassed = nil, nil, true
+    local pending = drop(3, "Ёж", "need", false)
+    pending.done, pending.winner, pending.winnerType = false, nil, nil
+    local overlap = drop(3, "Ёж", "need", true)
+    overlap.ambiguous = true
+    local duplicate = drop(3, "Twin", "need", false)
+    duplicate.rolls[2] = {name = "Twin", type = "greed"}
+    local keys = {old, day}
+    local days = {[old] = {drop(2, "Ёж", "greed"), first},
+        [day] = {second, pass, pending, overlap, duplicate, drop(3, "Bear", "greed")}}
+    local rows, byName = History.VisitStats(days, keys, run, old)
+    assert(#rows == 3 and not byName.Twin and byName.Tank.won == 3)
+    local mage = byName["Ёж"]
+    assert(mage.need == 2 and mage.won == 1 and mage.needWon == 1 and mage.pass == 1 and mage.greed == 0)
+    assert(byName.Bear.greed == 1 and byName.Bear.won == 0)
+    local _, identities = History.VisitStats(days, keys, run, old, function(entry, name)
+        if name == "Ёж" then return entry == first and "a" or "b" end
+    end)
+    assert(not identities["Ёж"], "different GUIDs must not be combined")
+    local memo = {}
+    local function search(query, needOnly)
+        return History.SearchPage(days, keys, History.SearchTerms(query) or {}, 1, 60, nil, memo, needOnly)
+    end
+    local results = search("ёж pouch", true)
+    assert(#results == 2 and results[1].entry == second and results[2].participant == first.rolls[1])
+    assert(#search("ёж", false) >= 3 and #search("bear", true) == 0)
+    assert(#search("twin", true) == 0, "avoid attributing a duplicate name to one player")
+    assert(#search("tank", true) == 4, "search spans both visits and includes winners missing from the roster")
+    assert(#search("Bear ёж") == 0)
+    first.rolls[1].type = "greed"
+    assert(#search("ёж", true) == 1, "late corrections must not use a stale vote cache")
+    first.rolls[1].name = "Changed"
+    assert(search("changed")[1].entry == first)
+    local win = drop(3, "Bear", "greed", true)
+    win.winnerType = "greed"
+    table.insert(days[day], win)
+    _, byName = History.VisitStats(days, keys, run, old)
+    assert(byName.Bear.greed == 2 and byName.Bear.greedWon == 1 and byName.Bear.needWon == 0)
+    assert(not search("Bear", true)[1])
+end
+
 local function dateKey(timestamp)
     assert(timestamp < 1000)
     return day

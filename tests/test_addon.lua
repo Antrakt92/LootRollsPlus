@@ -19,6 +19,8 @@ for _, name in ipairs(methods) do widget[name] = noop end
 function widget:SetUserPlaced(placed) self.userPlaced = placed end
 function widget:SetWidth(w) self.width = w end
 function widget:EnableMouse(enabled) self.mouseEnabled = enabled end
+function widget:SetMouseMotionEnabled(enabled) self.motionEnabled = enabled end
+function widget:SetBackdropBorderColor(...) self.border = {...} end
 function widget:SetAlpha(alpha) self.alpha = alpha end
 function widget:SetHeight(h) self.height = h end
 function widget:SetSize(w, h) self.width, self.height = w, h end
@@ -522,6 +524,14 @@ do
     check:GetScript("OnClick")(check)
     assert(LootRollsPlusDB.showMinimapButton == true and button:IsVisible())
     assert(settingsCategory.panel.displayControls.minimap:GetChecked())
+    local alert, pageAlert = LootRollsPlusOptions.displayControls.alert, settingsCategory.panel.displayControls.alert
+    assert(not alert:GetChecked() and not pageAlert:GetChecked())
+    alert:SetChecked(true)
+    alert:GetScript("OnClick")(alert)
+    assert(LootRollsPlusDB.highlightNeed and pageAlert:GetChecked())
+    pageAlert:SetChecked(false)
+    pageAlert:GetScript("OnClick")(pageAlert)
+    assert(not LootRollsPlusDB.highlightNeed and not alert:GetChecked())
     SlashCmdList.LOOTROLLSPLUS("")
     assert(not LootRollsPlusFrame:IsShown() and button:IsVisible())
 
@@ -949,6 +959,36 @@ loadAddon(true)
 assert(#LootRollsPlusCharDB.days[dayKey] == 3, "reload duplicated saved rows")
 assert(LootRollsPlusCharDB.currentVisit == visit)
 assert(not active.done and not active.closed and not active.stale)
+do
+    local done = {link = cloth, t = wallTime, visit = visit, done = true, winner = "Other",
+        rolls = {{name = "Mage", type = "need", class = "MAGE"}}}
+    local list = LootRollsPlusCharDB.days[dayKey]
+    list[#list + 1] = done
+    local anchor = newWidget("Frame", UIParent)
+    anchor.mockLeft, anchor.mockRight = 360, 610
+    local player = {name = "Mage", class = "MAGE", choice = "need"}
+    local testRoll = {id = 111, link = cloth, anchor = anchor, players = {player}, leaders = {},
+        counts = {need = 1}, more = 0, pendingNeed = true}
+    local view = latestNS.LiveView
+    view.highlightNeed = true
+    view:Render({testRoll}, false, false)
+    local card = LootRollsPlusLiveRoll1
+    local voter = card.rows[1]
+    assert(card.border[1] == 1 and not card.icon:IsVisible())
+    assert(voter.motionEnabled and not voter.mouseEnabled, "hovering a material should not inspect the player")
+    voter:GetScript("OnEnter")(voter)
+    assert(tooltipOwner == voter)
+    contains(table.concat(tooltip, " "), "Scarlet Monastery")
+    contains(table.concat(tooltip, " "), "Won 0")
+    player.guid = false
+    view:RefreshStats()
+    assert(not tooltipOwner, "a masked player must not retain another player's statistics")
+    view.highlightNeed = false
+    view:Render({testRoll}, false, false)
+    assert(card.border[1] == 0)
+    view:Hide()
+    table.remove(list)
+end
 instanceID = nil
 fire("ZONE_CHANGED_NEW_AREA")
 paladin.roll, paladin.isWinner = 85, true
@@ -966,9 +1006,22 @@ local content = LootRollsPlusHistoryScroll.scrollChild
 local headings = {}
 for _, child in ipairs(content.children) do
     if child.kind == "FontString" and child:IsShown() then headings[#headings + 1] = child.value end
+    if child.text and child:IsShown() then headings[#headings + 1] = child.text.value end
 end
 contains(table.concat(headings, "\n"), "Scarlet Monastery")
 assert(not table.concat(headings, "\n"):find("Imported history", 1, true))
+do
+    local header = assert(LootRollsPlusVisit1)
+    local summary = LootRollsPlusVisitSummary
+    local height = content:GetHeight()
+    assert(header.visitKey and not summary:IsShown())
+    header:GetScript("OnClick")(header)
+    assert(summary:IsVisible() and content:GetHeight() > height)
+    contains(visibleText(summary), paladin.playerName)
+    contains(summary.lines[2].won:GetText(), "1")
+    header:GetScript("OnClick")(header)
+    assert(not summary:IsShown() and height == content:GetHeight())
+end
 assert(LootRollsPlusHistory:GetParent() == LootRollsPlusFrame and not resultRow:IsVisible())
 mouseDown("LeftButton", LootRollsPlusHistoryScroll)
 assert(LootRollsPlusHistory:IsVisible())
@@ -1692,6 +1745,22 @@ main.mockRight, main.mockTop = 580, 500
 local mainListHeight = main:GetHeight()
 local history, dateScroll, itemScroll = openHistory()
 local shortHeight, shortWidth = history:GetHeight(), itemScroll:GetWidth()
+do
+    local raid = historyEntry(shortTimestamp, {id = 92, name = "Raid", startedAt = shortTimestamp})
+    for i = 1, 40 do raid.rolls[i] = {name = "Player" .. i, type = "pass", class = "MAGE"} end
+    local list = LootRollsPlusCharDB.days[shortDate]
+    list[#list + 1] = raid
+    selectDate(dateScroll, shortDate)
+    local header, summary = LootRollsPlusVisit1, LootRollsPlusVisitSummary
+    header:GetScript("OnClick")(header)
+    assert(summary.lines[41]:IsVisible() and itemScroll.ScrollBar:IsShown() and history:GetHeight() == shortHeight)
+    itemScroll:SetVerticalScroll(200)
+    header:GetScript("OnClick")(header)
+    assert(not summary:IsShown() and not itemScroll.ScrollBar:IsShown() and itemScroll:GetVerticalScroll() == 0)
+    table.remove(list)
+    selectDate(dateScroll, shortDate)
+    assert(not header.visitKey and not header.mouseEnabled, "a reused header outside a dungeon has no summary")
+end
 contains(visibleText(dateScroll.scrollChild), "14-NOV-2026")
 local historyRow = nextVisibleRow(itemScroll.scrollChild)
 assert(history:GetWidth() < 465 and main:GetWidth() == history:GetWidth())
@@ -1813,6 +1882,39 @@ do
     rows, count = results()
     assert(rows[own] and count == 1, "search must compose with My wins across dates")
     click(filter)
+    do
+        local needOnly = LootRollsPlusHistoryNeedOnly
+        local lost = savedResult(cloth, -2, "Winner", "MAGE", "need")
+        lost.rolls[2] = {name = "Ёж", class = "PALADIN", type = "need", value = 33}
+        lost.inspections = {["Ёж"] = {class = "PALADIN", atDrop = true, links = {shield}}}
+        local other = savedResult(cloth, -1, "Winner", "MAGE", "need")
+        other.rolls[2] = {name = "Ёж", class = "PALADIN", type = "greed"}
+        recent[#recent + 1], recent[#recent + 2] = lost, other
+        query("ёж")
+        rows, count = results()
+        assert(rows[lost] and rows[other] and count == 2)
+        click(needOnly)
+        rows, count = results()
+        assert(needOnly.active and rows[lost] and count == 1)
+        local match = nextVisibleRow(itemScroll.scrollChild)
+        contains(match.player.value, "Ёж")
+        contains(match.right.value, "Need 33")
+        contains(match.left.value, "Lost")
+        click(match)
+        assert(LootRollsPlusDroppedTooltip.tooltipLink == cloth and LootRollsPlusEquippedTooltip.tooltipLink == shield)
+        click(match)
+        lost.inspections["Ёж"].atDrop = nil
+        click(match)
+        contains(visibleText(LootRollsPlusEquippedTooltip), "Gear not recorded")
+        click(filter)
+        assert(not LootRollsPlusDetails:IsShown() and not results()[lost])
+        click(filter)
+        query("")
+        assert(not dateScroll:IsShown() and results()[lost] and results()[other])
+        click(needOnly)
+        table.remove(recent)
+        table.remove(recent)
+    end
     query("")
     assert(dateScroll:IsShown() and not results()[current])
     itemScroll:SetVerticalScroll(32)
@@ -1821,6 +1923,7 @@ do
     assert(itemScroll:GetVerticalScroll() == 32, "clearing search must restore the selected day's scroll")
     itemScroll:SetVerticalScroll(35)
     box:GetScript("OnEscapePressed")(box)
+    assert(not LootRollsPlusHistoryNeedOnly:IsShown() and not LootRollsPlusHistoryNeedOnly.active)
     assert(not box:IsShown() and not box.focused and itemScroll:GetVerticalScroll() == 35)
     click(searchButton)
     query("needlecase")
@@ -2540,6 +2643,12 @@ do
     auditView:Render({entry}, false, false)
     local card = LootRollsPlusLiveRoll1
     assert(card:IsVisible(), "the live card renders even after the native prompt disappears")
+    assert(card.icon:IsVisible() and card.icon.texture == 84 and card.inset > 0)
+    card.item:GetScript("OnEnter")(card.item)
+    assert(GameTooltip:IsOwned(card.item) and GameTooltip.displayedLink == cloth)
+    auditView:Render({auditEntry(shield)}, false, false)
+    assert(not GameTooltip:IsOwned(card.item) and not card.icon:IsVisible() and card.inset == 0)
+    auditView:Render({entry}, false, false)
     local container = GroupLootContainer
     GroupLootContainer = {}
     for _, method in ipairs({"GetEffectiveScale", "GetWidth", "GetHeight"}) do

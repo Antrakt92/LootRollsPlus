@@ -494,14 +494,25 @@ local function ItemIcon(link)
         if ok and not isSecret(icon) and type(icon) == "number" and icon > 0 then return icon end
     end
 end
+ns.LiveView.ItemIcon = ItemIcon
 
-local function FillRow(row, e, caption)
+local function ResultFor(entry, participant)
+    if not participant then return StatusText(entry) end
+    for _, roll in ipairs(entry.rolls) do
+        if roll == participant and entry.done and not entry.ambiguous then
+            return RollText(roll.type, roll.value), CheckGear(entry, roll), roll.name, roll.class
+        end
+    end
+end
+
+local function FillRow(row, e, caption, participant)
     row.entry = e
+    row.participant = participant
     local icon = ItemIcon(e.link)
     row.icon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
     row.icon:Show()
     ns.Appearance.SetText(row.left, caption or e.link)
-    local status, warning, name, class = StatusText(e)
+    local status, warning, name, class = ResultFor(e, participant)
     row.displayedPlayer, row.displayedClass = name, class
     row.displayedGUID = name and capture:GetParticipantGUID(e, name)
     local alertColor = ALERT_COLORS[warning]
@@ -921,8 +932,100 @@ local function PlayerClass()
     if ok then return ns.CleanValue(class, "string") end
 end
 
+function hist:VisitStats(visit)
+    return ns.History.VisitStats(days, dayKeys, visit, DayKey(visit.startedAt), function(entry, name)
+        return capture:GetParticipantGUID(entry, name)
+    end)
+end
+
+ns.LiveView.PlayerStats = function(player)
+    local visit = visits and visits:Get()
+    if not visit or player.guid == false then return end
+    local _, players = hist:VisitStats(visit)
+    local row = players[player.name]
+    if row and not (row.class and player.class and row.class ~= player.class)
+        and not (row.guid and player.guid and row.guid ~= player.guid) then
+        return row, visit
+    end
+end
+
+do
+    local summary = CreateFrame("Frame", "LootRollsPlusVisitSummary", content)
+    hist.summary = summary
+    summary:Hide()
+    summary.lines = {}
+    local columns = {"need", "greed", "pass", "won"}
+    local function lineAt(index)
+        local line = summary.lines[index]
+        if line then return line end
+        line = CreateFrame("Frame", nil, summary)
+        summary.lines[index] = line
+        line:SetPoint("TOPLEFT", 0, -(index - 1) * ROW_H)
+        line:SetPoint("TOPRIGHT", 0, -(index - 1) * ROW_H)
+        line:SetHeight(ROW_H)
+        local bg = line:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints()
+        bg:SetColorTexture(0.16, 0.29, 0.42, index == 1 and 0.55 or index % 2 == 0 and 0.21 or 0.09)
+        local right
+        for i = #columns, 1, -1 do
+            local key = columns[i]
+            local label = ns.Appearance.Text(line, nil, "OVERLAY", "GameFontHighlightSmall")
+            label:SetWidth(43)
+            label:SetJustifyH("CENTER")
+            label:SetWordWrap(false)
+            if right then label:SetPoint("RIGHT", right, "LEFT", 0, 0) else label:SetPoint("RIGHT", -2, 0) end
+            line[key], right = label, label
+        end
+        line.player = ns.Appearance.Text(line, nil, "OVERLAY", "GameFontHighlightSmall")
+        if index == 1 then
+            line.player:SetPoint("LEFT", 4, 0)
+        else
+            line.icon = line:CreateTexture(nil, "ARTWORK")
+            line.icon:SetSize(13, 13)
+            line.icon:SetPoint("LEFT", 3, 0)
+            line.unknown = ns.Appearance.Text(line, nil, "OVERLAY", "GameFontDisableSmall")
+            line.unknown:SetPoint("CENTER", line.icon, "CENTER")
+            line.unknown:SetText("?")
+            line.player:SetPoint("LEFT", line.icon, "RIGHT", 4, 0)
+        end
+        line.player:SetPoint("RIGHT", right, "LEFT", -3, 0)
+        line.player:SetJustifyH("LEFT")
+        line.player:SetWordWrap(false)
+        return line
+    end
+    function summary:Draw(visit, offset)
+        local rows = hist:VisitStats(visit)
+        self:ClearAllPoints()
+        self:SetPoint("TOPLEFT", 1, -offset)
+        self:SetPoint("TOPRIGHT", -1, -offset)
+        local title = lineAt(1)
+        title.player:SetText(#rows == 0 and L.noRolls or Label("This run", "Заход"))
+        for _, key in ipairs(columns) do
+            local icon = display.ChoiceIcon(key)
+            local label = key == "won" and Label("Won", "Побед") or icon ~= "" and icon or display.ChoiceText(key)
+            title[key]:SetText(label)
+        end
+        for i, player in ipairs(rows) do
+            local line = lineAt(i + 1)
+            display.SetClassIcon(line.icon, line.unknown, player.name, player.class)
+            ns.Appearance.SetText(line.player, display.ColoredName(player.name, player.class))
+            for _, key in ipairs(columns) do
+                local color = key == "won" and "ffffd100" or TYPE_INFO[key].color
+                line[key]:SetText(display.Tint(tostring(player[key]), player[key] == 0 and "ff888888" or color))
+            end
+            line:Show()
+        end
+        for i = #rows + 2, #self.lines do self.lines[i]:Hide() end
+        local height = (#rows + 1) * ROW_H
+        self:SetHeight(height)
+        self:Show()
+        return height + 4
+    end
+end
+
 local function BuildEntries(presentationOnly)
     local groups, byVisit = {}, {}
+    local participants = {}
     local include
     if hist.myWins.active then
         local fullName, firstName = ns.GetLootPlayerNames("player")
@@ -934,7 +1037,7 @@ local function BuildEntries(presentationOnly)
         if day then key = day .. ":" .. key end
         local group = byVisit[key]
         if not group then
-            group = { visit = entry.visit, imported = entry.legacy, entries = {}, day = day }
+            group = { key = key, visit = entry.visit, imported = entry.legacy, entries = {}, day = day }
             byVisit[key] = group
             groups[#groups + 1] = group
         end
@@ -948,15 +1051,22 @@ local function BuildEntries(presentationOnly)
         if results then
             more = hist.searchMore
         else
-            results, more = ns.History.SearchPage(days, dayKeys, hist.searchTerms, first, SEARCH_PAGE_SIZE, include, hist.searchMemo)
+            local function search(start)
+                return ns.History.SearchPage(days, dayKeys, hist.searchTerms, start, SEARCH_PAGE_SIZE,
+                    include, hist.searchMemo, hist.needOnly.active)
+            end
+            results, more = search(first)
             if #results == 0 and page > 1 then
                 hist.searchPage, page = 1, 1
                 scroll:SetVerticalScroll(0)
-                results, more = ns.History.SearchPage(days, dayKeys, hist.searchTerms, 1, SEARCH_PAGE_SIZE, include, hist.searchMemo)
+                results, more = search(1)
             end
             hist.searchResults, hist.searchMore = results, more
         end
-        for _, result in ipairs(results) do addEntry(result.entry, result.day) end
+        for _, result in ipairs(results) do
+            addEntry(result.entry, result.day)
+            participants[result.entry] = result.participant
+        end
     else
         local entries = selectedDay and days[selectedDay]
         for i = entries and #entries or 0, 1, -1 do
@@ -970,6 +1080,7 @@ local function BuildEntries(presentationOnly)
     hist.searchPageText:SetText(Label("Page %d", "Страница %d"):format(page))
 
     pendingItems:KeepLiveWarnings()
+    hist.summary:Hide()
     local rowIndex, headerIndex, offset = 0, 0, 0
     for groupIndex, group in ipairs(groups) do
         if groupIndex > 1 then offset = offset + 4 end
@@ -977,10 +1088,30 @@ local function BuildEntries(presentationOnly)
             headerIndex = headerIndex + 1
             local header = visitHeaders[headerIndex]
             if not header then
-                header = ns.Appearance.Text(content, nil, "OVERLAY", "GameFontNormal")
-                header:SetJustifyH("LEFT")
-                header:SetWidth(content:GetWidth() - 4)
-                header:SetWordWrap(false)
+                header = CreateFrame("Button", "LootRollsPlusVisit" .. headerIndex, content)
+                header:SetSize(content:GetWidth() - 4, ROW_H)
+                header.text = ns.Appearance.Text(header, nil, "OVERLAY", "GameFontNormal")
+                header.text:SetAllPoints()
+                header.text:SetJustifyH("LEFT")
+                header.text:SetWordWrap(false)
+                header:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
+                header:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.08)
+                display.TrackLeftPress(header, function(self) return self.visitKey end)
+                header:SetScript("OnClick", function(self, button)
+                    local press = display.TakeLeftPress(self, button)
+                    if not self.visitKey or (press and (press.cancelled or press.target ~= self.visitKey)) then return end
+                    HideAttachedDetails(hist)
+                    if hist.expandedVisit == self.visitKey then hist.expandedVisit = nil
+                    else hist.expandedVisit = self.visitKey end
+                    BuildEntries(true)
+                    FitHistory()
+                    local top = scroll:GetVerticalScroll()
+                    if hist.expandedVisit and (self.offset < top
+                        or self.offset + ROW_H + 4 + hist.summary:GetHeight() > top + scroll:GetHeight()) then
+                        top = self.offset
+                    end
+                    scroll:SetVerticalScroll(math.min(top, scroll:GetVerticalScrollRange()))
+                end)
                 visitHeaders[headerIndex] = header
             end
             header:ClearAllPoints()
@@ -989,9 +1120,16 @@ local function BuildEntries(presentationOnly)
             local separator = ns.Locale.Separator()
             local context = group.visit and (MarkupText(group.visit.name) .. separator .. date("%H:%M", group.visit.startedAt))
                 or not group.imported and Label("No dungeon recorded", "Подземелье не записано") or nil
-            ns.Appearance.SetText(header, prefix and context and (prefix .. separator .. context) or prefix or context)
+            header.visitKey = group.visit and group.key
+            header.offset = offset
+            header:EnableMouse(header.visitKey ~= nil)
+            local expanded = header.visitKey and header.visitKey == hist.expandedVisit
+            local caption = prefix and context and (prefix .. separator .. context) or prefix or context
+            local marker = header.visitKey and (expanded and "[-] " or "[+] ") or ""
+            ns.Appearance.SetText(header.text, marker .. caption)
             header:Show()
             offset = offset + ROW_H + 4
+            if expanded then offset = offset + hist.summary:Draw(group.visit, offset) end
         end
         for _, e in ipairs(group.entries) do
             rowIndex = rowIndex + 1
@@ -1002,21 +1140,27 @@ local function BuildEntries(presentationOnly)
             end
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", 0, -offset)
-            if row == hoverRow and row.entry ~= e then
+            local participant = participants[e]
+            if row == hoverRow and (row.entry ~= e or row.participant ~= participant) then
                 ReleaseTooltip(row)
                 hoverRow = nil
             end
-            local item = "|cff9a9a9a" .. date("%H:%M", e.t) .. "|r " .. e.link
+            local prefix = date("%H:%M", e.t)
+            if participant and e.winner and participant.type ~= "pass" then
+                prefix = prefix .. ns.Locale.Separator() .. Label("Lost", "Проигрыш")
+            end
+            local item = "|cff9a9a9a" .. prefix .. "|r " .. e.link
             local source = ItemLine(e)
             if source then item = item .. "|cff9a9a9a" .. ns.Locale.Separator() .. MarkupText(source) .. "|r" end
-            FillRow(row, e, item)
+            FillRow(row, e, item, participant)
             offset = offset + ROW_H
         end
     end
     for index = rowIndex + 1, #histRows do
-        histRows[index].entry = nil
+        histRows[index].entry, histRows[index].participant = nil, nil
         histRows[index]:Hide()
     end
+    if not hist.summary:IsShown() then hist.expandedVisit = nil end
     for index = headerIndex + 1, #visitHeaders do visitHeaders[index]:Hide() end
     local empty = hist.searchTerms and Label("No matching rolls", "Ничего не найдено")
         or hist.myWins.active and Label("No wins on this date", "В этот день выигрышей нет") or L.noRolls
@@ -1059,8 +1203,12 @@ do
         ns.Appearance.Bind(function() box.Instructions:SetText(Label("Search", "Поиск")) end)
     end
     hist.searchBox = box
+    local needOnly = TextButton(function() return Label("Need only", "Только Need") end, hist, "LootRollsPlusHistoryNeedOnly")
+    hist.needOnly = needOnly
+    needOnly:SetPoint("TOPRIGHT", -10, -HISTORY_TOP - 1)
+    needOnly:Hide()
     box:SetPoint("TOPLEFT", 12, -HISTORY_TOP)
-    box:SetPoint("TOPRIGHT", -10, -HISTORY_TOP)
+    box:SetPoint("TOPRIGHT", needOnly, "TOPLEFT", -6, 1)
     box:SetHeight(20)
     box:SetAutoFocus(false)
     box:SetMaxLetters(512)
@@ -1079,6 +1227,7 @@ do
 
     local function applySearch()
         local terms = box:IsShown() and ns.History.SearchTerms(box:GetText())
+        if needOnly.active and not terms then terms = {} end
         if not terms and not hist.searchTerms then
             FitHistory()
             return
@@ -1098,10 +1247,20 @@ do
         end
     end
 
+    needOnly:SetScript("OnClick", function(self)
+        self.active = not self.active
+        PaintButton(self)
+        revision = revision + 1
+        applySearch()
+    end)
+
     local function closeSearch()
         revision = revision + 1
         button.active = nil
         PaintButton(button)
+        needOnly.active = nil
+        needOnly:Hide()
+        PaintButton(needOnly)
         box:ClearFocus()
         box:Hide()
         box:SetText("")
@@ -1123,6 +1282,7 @@ do
             button.active = true
             PaintButton(button)
             hist.searchMemo = setmetatable({}, { __mode = "k" })
+            needOnly:Show()
             box:Show()
             FitHistory()
             box:SetFocus()
@@ -1150,7 +1310,10 @@ do
 end
 
 local function SelectDay(key)
-    if key ~= selectedDay then HideAttachedDetails(hist) end
+    if key ~= selectedDay then
+        hist.expandedVisit = nil
+        HideAttachedDetails(hist)
+    end
     selectedDay = key
     BuildDayList()
     BuildEntries()
@@ -1428,6 +1591,7 @@ details:SetScript("OnHide", function(self)
     self:UnregisterEvent("GLOBAL_MOUSE_DOWN")
     detailEntry, selectedPlayer, selectedClass, inspectionState = nil, nil, nil, nil
     inspectionAttempt = nil
+    self.participant = nil
     detailDisenchant, detailPriceRetry = nil, nil
     liveComparison = nil
     droppedTooltip:Hide()
@@ -1448,6 +1612,7 @@ local inspectionMessages = ns.Locale.Labels({
     busy = {"Inspection in progress. Try again shortly.", "Идёт осмотр. Повтори через несколько секунд."},
     inspectOpen = {"Close the WoW Inspect window first", "Сначала закрой стандартное окно осмотра"},
     noData = {"No item data for these slots", "Нет данных о предметах в этих слотах"},
+    notRecorded = {"Gear not recorded for this roll", "Экипировка при розыгрыше не записана"},
     ambiguous = {"Several participants have this name", "У нескольких участников одинаковое имя"},
 })
 local function PlayerListPosition()
@@ -1798,7 +1963,7 @@ local function DrawComparison()
         details:Hide()
         return
     end
-    local _, _, displayedPlayer, displayedClass = StatusText(detailEntry)
+    local _, _, displayedPlayer, displayedClass = ResultFor(detailEntry, details.participant)
     if displayedPlayer ~= selectedPlayer or displayedClass ~= selectedClass then
         details:Hide()
         return
@@ -1812,6 +1977,7 @@ local function DrawComparison()
         if not identityChanged and unique and class == selectedClass then
             local inspectedGUID
             snapshot, inspectedGUID = SavedInspection(detailEntry, selectedPlayer, class, expectedGUID)
+            if details.participant and snapshot and not snapshot.atDrop then snapshot = nil end
             if snapshot and not BindInspectionIdentity(inspectionAttempt, inspectedGUID, true) then
                 snapshot, identityChanged = nil, true
             end
@@ -1874,6 +2040,10 @@ local function ComparePlayer(name, class, attempt)
         inspectionState = currentClass == "ambiguous" and "ambiguous" or "unavailable"
     elseif saved and saved.atDrop then
         inspectionState = "ready"
+    elseif details.participant then
+        -- A search result for a past vote should never start a fresh group inspection.
+        local slot, pending = ns.HasInspectSlot(entry.link)
+        inspectionState = (slot or pending) and "notRecorded" or "unsupported"
     else
         local _, pending = ns.HasInspectSlot(entry.link)
         if pending then
@@ -1914,14 +2084,16 @@ local function ComparePlayer(name, class, attempt)
 end
 
 toggleDetails = function(entry, fromMain, owner, target)
-    local _, _, name, class = StatusText(entry)
+    local _, _, name, class = ResultFor(entry, owner.participant)
+    if owner.participant and not name then return end
     if target and (name ~= target.player or class ~= target.class
         or (name and capture:GetParticipantGUID(entry, name)) ~= target.guid) then return end
     local anchor = fromMain and main or hist
-    if details:IsShown() and detailEntry == entry and detailAnchor == anchor then
+    if details:IsShown() and detailEntry == entry and detailAnchor == anchor and selectedPlayer == name then
         details:Hide()
     else
         if liveComparison then details:Hide() end
+        details.participant = owner.participant
         detailAnchor = anchor
         detailEntry, selectedPlayer, selectedClass, inspectionState = entry, nil, nil, nil
         inspectionAttempt = nil
@@ -2061,6 +2233,7 @@ hist:SetScript("OnHide", function(self)
     StopHistorySizing()
     HideAttachedDetails(self)
     self.closeSearch()
+    self.expandedVisit = nil
     histBtn.active = nil
     PaintButton(histBtn)
     main:SetResizeBounds(MAIN_WIDTH, MIN_WINDOW_HEIGHT, MAIN_WIDTH, WindowHeightLimit())
@@ -2089,6 +2262,7 @@ refresh = function(key, presentationOnly)
         if equippedTooltip.waitingForCapacity then RequestItemData(equippedTooltip.requestedLink) end
     end
     if liveItemRequestStarved then RenderLiveRolls() end
+    ns.LiveView:RefreshStats()
     pendingItems:RetryWarnings()
     DrawMain()
     if hist:IsShown() then
@@ -2181,6 +2355,7 @@ end
 
 RenderLiveRolls = function()
     liveItemRequestStarved = nil
+    ns.LiveView.highlightNeed = db.highlightNeed == true
     local rolls = ns.LiveSource:GetRolls()
     if #rolls > 0 then liveDemo = nil end
     if db.windowMode == "active" then
@@ -2249,6 +2424,8 @@ function main:RefreshDisplayControls()
     for _, controls in ipairs(self.displayControls) do
         for mode, button in pairs(controls.modes) do button:SetChecked(mode == db.windowMode) end
         controls.minimap:SetChecked(db.showMinimapButton == true)
+        controls.alert:SetChecked(db.highlightNeed == true)
+        if self:ShowsLiveRolls() then controls.alert:Enable() else controls.alert:Disable() end
         if controls.live then
             controls.live:SetChecked(self:ShowsLiveRolls())
             if db.windowMode == "active" then controls.live:Disable() else controls.live:Enable() end
@@ -2307,10 +2484,6 @@ function main:CreateDisplayControls(parent, anchor, point, x, y)
     minimap:SetPoint("TOPLEFT", controls.modes.always, "BOTTOMLEFT", -2, -2)
     local label = ns.Appearance.Text(minimap, nil, "OVERLAY", "GameFontHighlightSmall")
     label:SetPoint("LEFT", minimap, "RIGHT", 2, 0)
-    ns.Appearance.Bind(function()
-        label:SetText(L.showMinimap)
-        minimap:SetHitRectInsets(0, -display.LabelWidth(label) - 2, 0, 0)
-    end)
     minimap:SetScript("OnClick", function(button)
         if not db then return end
         db.showMinimapButton = not not button:GetChecked()
@@ -2318,6 +2491,43 @@ function main:CreateDisplayControls(parent, anchor, point, x, y)
         self:RefreshDisplayControls()
     end)
     controls.minimap = minimap
+
+    local alert = CreateFrame("CheckButton", parent:GetName() .. "FirstNeed", parent, "UICheckButtonTemplate")
+    controls.alert = alert
+    alert:SetSize(20, 20)
+    alert:SetPoint("LEFT", minimap, "LEFT", 169, 0)
+    local alertLabel = ns.Appearance.Text(alert, nil, "OVERLAY", "GameFontHighlightSmall")
+    alertLabel:SetPoint("LEFT", alert, "RIGHT", 2, 0)
+    alertLabel:SetWordWrap(false)
+    label:SetWordWrap(false)
+    ns.Appearance.Bind(function()
+        local function fit(button, text, caption, limit, fallback)
+            local width = display.MeasureText(text, caption)
+            if width and width > limit then caption = fallback end
+            text:SetText(caption)
+            width = display.MeasureText(text, caption)
+            width = math.min(limit, (width and width > 0 and width or display.LabelWidth(text)) + 2)
+            text:SetWidth(width)
+            button:SetHitRectInsets(0, -width - 2, 0, 0)
+        end
+        fit(alert, alertLabel, Label("First Need", "Первый Need"), 100, "1 " .. Label("Need", "Нужда"))
+        fit(minimap, label, L.showMinimap, 141, Label("Minimap", "Миникарта"))
+    end)
+    alert:SetScript("OnEnter", function(button)
+        GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(Label("Highlight the first Need until you vote.",
+            "Подсветить первый Need до твоего выбора."), 1, 1, 1, true)
+        ns.Appearance.StyleTooltip(GameTooltip, 1)
+        GameTooltip:Show()
+    end)
+    alert:SetScript("OnLeave", ReleaseTooltip)
+    alert:SetScript("OnHide", ReleaseTooltip)
+    alert:SetScript("OnClick", function(button)
+        if not db or not self:ShowsLiveRolls() then return end
+        db.highlightNeed = button:GetChecked() == true
+        self:RefreshDisplayControls()
+        if worldReady then RenderLiveRolls() end
+    end)
     parent.displayControls = controls
     tinsert(self.displayControls, controls)
     return controls
@@ -2373,6 +2583,7 @@ do
         db.liveRolls = self:GetChecked() and true or false
         liveDemo = nil
         ns.LiveSource:SetEnabled(main:ShowsLiveRolls())
+        main:RefreshDisplayControls()
         RenderLiveRolls()
     end)
 

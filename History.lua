@@ -351,6 +351,86 @@ function History.IsPlayerWin(entry, fullName, shortName, playerClass)
     return true
 end
 
+-- Count only attributable votes. The winner can arrive separately from the roster.
+local function votes(entry)
+    if not entry.done or entry.ambiguous or entry.stale then return end
+    local players = {}
+    for _, roll in ipairs(entry.rolls or {}) do
+        local name = playerName(roll.name)
+        if name then
+            if players[name] == nil then players[name] = roll else players[name] = false end
+        end
+    end
+    local winner = not entry.allpassed and playerName(entry.winner)
+    if winner then
+        local roll = players[winner]
+        if roll == nil then
+            players[winner] = {name = winner, type = entry.winnerType, class = entry.winnerClass}
+        elseif roll and entry.winnerClass and roll.class and roll.class ~= entry.winnerClass then
+            players[winner] = false
+        end
+    end
+    return players, winner
+end
+
+local function voteType(entry, roll, won)
+    if won and entry.winnerType then return entry.winnerType end
+    if not entry.allpassed or roll.type == "pass" then return roll.type end
+end
+
+function History.VisitStats(days, keys, visit, firstDay, participantGUID)
+    local rows, players = {}, {}
+    if not visit then return rows, players end
+    local function record(entry, name, roll, won)
+        local choice = voteType(entry, roll, won)
+        if not won and not rollTypes[choice] and choice ~= "transmog" then return end
+        local class = roll.class or (won and entry.winnerClass or nil)
+        local guid
+        if participantGUID then guid = participantGUID(entry, name) end
+        local saved = entry.inspections and entry.inspections[name]
+        if guid == nil and saved and saved.atDrop then guid = saved.guid end
+        local row = players[name]
+        if row == false then return end
+        if not row then
+            row = {name = name, need = 0, greed = 0, pass = 0, won = 0, needWon = 0, greedWon = 0}
+            players[name] = row
+        end
+        if guid == false or (row.guid and guid and row.guid ~= guid)
+            or (row.class and class and row.class ~= class) then
+            players[name] = false
+            return
+        end
+        row.guid, row.class = guid or row.guid, class or row.class
+        if choice == "need" or choice == "greed" or choice == "pass" then row[choice] = row[choice] + 1 end
+        if won then
+            row.won = row.won + 1
+            if choice == "need" then row.needWon = row.needWon + 1
+            elseif choice == "greed" then row.greedWon = row.greedWon + 1 end
+        end
+    end
+    for i = #keys, 1, -1 do
+        if keys[i] < firstDay then break end
+        for _, entry in ipairs(days[keys[i]]) do
+            local run = entry.visit
+            if run and run.id == visit.id and run.startedAt == visit.startedAt then
+                local roster, winner = votes(entry)
+                for name, roll in pairs(roster or {}) do
+                    if roll then record(entry, name, roll, name == winner) end
+                end
+            end
+        end
+    end
+    for _, row in pairs(players) do
+        if row then rows[#rows + 1] = row end
+    end
+    table.sort(rows, function(a, b)
+        if a.need ~= b.need then return a.need > b.need end
+        if a.won ~= b.won then return a.won > b.won end
+        return a.name < b.name
+    end)
+    return rows, players
+end
+
 local searchLower = {}
 do
     local letters = "[\194-\223][\128-\191]"
@@ -425,37 +505,78 @@ local function searchFields(entry, memo)
     local source = clean(entry.sourceName, "string")
     local saved = memo and memo[entry]
     if saved and saved.link == link and saved.winner == winner and saved.visit == visitName and saved.source == source then
-        return saved.fields
+        return saved.fields, saved.context
     end
     local item = searchItemName(link)
-    local fields = foldSearchText(table.concat({
-        item or "", playerName(winner) or "", plainText(visitName) or "", plainText(source) or "",
+    local context = foldSearchText(table.concat({
+        item or "", plainText(visitName) or "", plainText(source) or "",
     }, " "))
+    local fields = context .. " " .. foldSearchText(playerName(winner) or "")
     if memo then
-        memo[entry] = { link = link, winner = winner, visit = visitName, source = source, fields = fields }
+        memo[entry] = { link = link, winner = winner, visit = visitName, source = source, fields = fields, context = context }
     end
-    return fields
+    return fields, context
 end
 
 local function matchesSearch(fields, terms)
     for _, term in ipairs(terms) do
-        if not fields:find(term, 1, true) then return false end
+        if not fields:find(term, 1, true) then return false, term end
     end
     return true
 end
 
-function History.SearchPage(days, dayKeys, terms, first, limit, include, memo)
-    local matches, seen = {}, 0
+-- Players recur across many drops. Test each spelling once per query before
+-- allocating a roster, without caching mutable votes or identities.
+local function hasCandidate(entry, term, cache)
+    local names = cache[term]
+    if not names then names = {}; cache[term] = names end
+    for _, roll in ipairs(entry.rolls or {}) do
+        local name = clean(roll.name, "string")
+        if name and names[name] == nil then
+            names[name] = foldSearchText(playerName(name) or ""):find(term, 1, true) ~= nil
+        end
+        if names[name] then return true end
+    end
+    return false
+end
+
+local function matchEntry(entry, terms, memo, needOnly, cache)
+    local fields, context = searchFields(entry, memo)
+    local matches, missing = matchesSearch(fields, terms)
+    if not needOnly and matches then return true end
+    if missing and not hasCandidate(entry, missing, cache) then return false end
+    local roster, winner = votes(entry)
+    if not roster then return false end
+    local found
+    for name, roll in pairs(roster) do
+        if roll and (not needOnly or voteType(entry, roll, name == winner) == "need")
+            and matchesSearch(context .. " " .. foldSearchText(name), terms) then
+            -- A partial name or an item search can match several players. Keep the
+            -- normal winner on that row instead of arbitrarily picking a participant.
+            if found then return true end
+            found = roll
+        end
+    end
+    if found then
+        if found.name ~= winner then return true, found end
+        return true
+    end
+    return false
+end
+
+function History.SearchPage(days, dayKeys, terms, first, limit, include, memo, needOnly)
+    local matches, seen, cache = {}, 0, {}
     for dayIndex = #dayKeys, 1, -1 do
         local day = dayKeys[dayIndex]
         local entries = days[day]
         for index = #entries, 1, -1 do
             local entry = entries[index]
-            if matchesSearch(searchFields(entry, memo), terms) and (not include or include(entry)) then
+            local matched, participant = matchEntry(entry, terms, memo, needOnly, cache)
+            if matched and (not include or include(entry)) then
                 seen = seen + 1
                 if seen >= first then
                     if #matches == limit then return matches, true end
-                    matches[#matches + 1] = { entry = entry, day = day }
+                    matches[#matches + 1] = { entry = entry, day = day, participant = participant }
                 end
             end
         end

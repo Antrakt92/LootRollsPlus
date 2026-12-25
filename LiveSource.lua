@@ -935,6 +935,7 @@ function Source:Refresh(scanHistory)
                 row.hasHistory = rolls ~= nil and (#rolls == 0 or #row.rolls > 0)
                 row.allPassed = not row.winner and candidate.allPassed
             end
+            row.confirmedChoice = observation.confirmedChoice
             observation.rendered, observation.renderedFrom = row, candidate
         end
         local choices = self.history[observation.identity]

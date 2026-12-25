@@ -7,6 +7,7 @@ local display = ns.RollDisplay
 local ROW_HEIGHT, MAX_ROWS, PARTY_ROWS = 15, 8, 5
 local PADDING, GAP, WIDTH, MIN_WIDTH = 5, 5, 205, 174
 local DETAIL_HEADER = 24
+local ITEM_INSET = 21
 local isSecret = issecretvalue or function() return false end
 local cards, demoAnchors = {}, {}
 local layoutObstacles = {}
@@ -116,10 +117,52 @@ local function sameRoll(left, right)
         and left.link == right.link and left.demo == right.demo
 end
 
+local function releaseTooltip(self)
+    if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+end
+
+local function leavePlayer(self)
+    if view.hoveredRow == self then view.hoveredRow = nil end
+    releaseTooltip(self)
+end
+
+local function showPlayer(self)
+    local card, player = self.liveCard, self.livePlayer
+    local entry = card and card.entry
+    if not player or not entry or entry.demo or entry.ambiguous or not view.PlayerStats then return end
+    local stats, visit = view.PlayerStats(player)
+    if not stats then return end
+    view.hoveredRow = self
+    GameTooltip:SetOwner(self, card.onRight and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
+    GameTooltip:AddLine(display.PlayerText(player.name, player.class or stats.class))
+    GameTooltip:AddLine(display.Escape(visit.name), 1, 0.84, 0.32)
+    for _, key in ipairs({"need", "greed", "pass"}) do
+        local count = tostring(stats[key])
+        if key ~= "pass" and stats[key] > 0 then
+            count = count .. ns.Locale.Separator() .. display.Label("Won", "Побед") .. " " .. stats[key .. "Won"]
+        end
+        GameTooltip:AddDoubleLine(display.ChoiceText(key), count, 1, 1, 1, 1, 1, 1)
+    end
+    ns.Appearance.StyleTooltip(GameTooltip, 1)
+    GameTooltip:Show()
+end
+
+function view:RefreshStats()
+    local row = self.hoveredRow
+    if not row then return end
+    self.hoveredRow = nil
+    if not GameTooltip:IsOwned(row) then return end
+    if row:IsVisible() then showPlayer(row) end
+    if not self.hoveredRow then releaseTooltip(row) end
+end
+
 local function playerButton(row)
     row:RegisterForClicks("LeftButtonUp")
     row:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
     row:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.08)
+    row:SetScript("OnEnter", showPlayer)
+    row:SetScript("OnLeave", leavePlayer)
+    row:SetScript("OnHide", leavePlayer)
     display.TrackLeftPress(row, function(self)
         local entry = self.liveCard and self.liveCard.entry
         local player = self.livePlayer
@@ -134,9 +177,21 @@ local function playerButton(row)
             local entry, target = card.entry, press and press.target
             if press and (press.cancelled or not sameRoll(target, entry) or target.name ~= player.name
                 or target.class ~= player.class or target.guid ~= player.guid) then return end
+            leavePlayer(self)
             view.OnPlayerClick(card, entry, player, self)
         end
     end)
+end
+
+local function bindPlayer(row, card, player, panel)
+    local previous = row.livePlayer
+    row.liveCard, row.livePlayer, row.livePanel = card, player, panel or card
+    local clickable = player ~= nil and card.entry.canInspect == true
+    row:EnableMouse(clickable)
+    if player and not clickable and not card.entry.demo then row:SetMouseMotionEnabled(true) end
+    row:SetShown(player ~= nil)
+    if view.hoveredRow == row and (not previous or not player or previous.name ~= player.name
+        or previous.class ~= player.class or previous.guid ~= player.guid) then view:RefreshStats() end
 end
 
 local function newRows(parent, count, top)
@@ -160,10 +215,7 @@ local function drawRows(rows, players, offset, inset, width, card, short, panel,
     local resultWidth = math.floor((width - 2 * PADDING - inset) * 0.49)
     for i, row in ipairs(rows) do
         local player = (not visibleRows or i <= visibleRows) and players[i + offset] or nil
-        row.liveCard, row.livePlayer = card, player
-        row.livePanel = panel or card
-        row:EnableMouse(player ~= nil and card.entry.canInspect == true)
-        row:SetShown(player ~= nil)
+        bindPlayer(row, card, player, panel)
         if player then
             row.result:SetPoint("RIGHT", -1 - inset, 0)
             local result = rowResult(row.result, player, resultWidth)
@@ -317,6 +369,7 @@ local function fitCard(card, anchor, entry, raid, height, rect)
         end
         preferred = math.min(182, math.max(minimum, math.ceil(names + choices + 36)))
     end
+    if entry.detached then preferred, minimum = preferred + ITEM_INSET, minimum + ITEM_INSET end
     local anchorRect = not rect.estimated and rect
     local bottom = anchorRect and (anchorRect.top + anchorRect.bottom - height) / 2
     local rightWidth = math.floor(math.min(preferred, screenWidth - right - 2 * GAP))
@@ -646,15 +699,38 @@ showDetails = function(card, reset)
     details:Show()
 end
 
+local function itemHover(parent, icon)
+    local item = CreateFrame("Frame", nil, parent)
+    item:SetAllPoints(icon)
+    item:EnableMouse(true)
+    item:SetScript("OnEnter", function(self)
+        if not self.link then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
+        GameTooltip:SetHyperlink(self.link)
+        GameTooltip:Show()
+    end)
+    item:SetScript("OnLeave", releaseTooltip)
+    item:SetScript("OnHide", releaseTooltip)
+    return item
+end
+
 local function newCard(index)
     local card = newPanel("LootRollsPlusLiveRoll" .. index)
     card:SetClampedToScreen(true)
-    card.rows = newRows(card, PARTY_ROWS, PADDING)
-    card.winnerRows = newRows(card, 1, PADDING + ROW_HEIGHT)
-    card.summary = font(card)
+    card.icon = card:CreateTexture(nil, "ARTWORK")
+    card.icon:SetSize(17, 17)
+    card.icon:SetPoint("LEFT", PADDING, 0)
+    card.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    card.item = itemHover(card, card.icon)
+    local body = CreateFrame("Frame", nil, card)
+    card.body = body
+    body:SetPoint("BOTTOMRIGHT")
+    card.rows = newRows(body, PARTY_ROWS, PADDING)
+    card.winnerRows = newRows(body, 1, PADDING + ROW_HEIGHT)
+    card.summary = font(body)
     card.summary:SetPoint("TOPLEFT", PADDING, -PADDING)
     card.summary:SetPoint("TOPRIGHT", -PADDING, -PADDING)
-    card.toggle = CreateFrame("Button", nil, card)
+    card.toggle = CreateFrame("Button", nil, body)
     card.toggle:SetAllPoints()
     card.toggle:RegisterForClicks("LeftButtonUp")
     local hover = card.toggle:CreateTexture(nil, "HIGHLIGHT")
@@ -700,7 +776,7 @@ end
 
 local function fitCounts(card, entry)
     local text = buildCounts(entry, 1, 3)
-    local available = card:GetWidth() - 2 * PADDING
+    local available = card:GetWidth() - card.inset - 2 * PADDING
     if not fits(card.summary, text, available) then
         return buildCounts(entry, 1, 3, true)
     end
@@ -736,6 +812,24 @@ end
 
 local function drawCard(card, entry, presentation)
     card.entry = entry
+    local detached = entry.detached ~= nil
+    card.inset = detached and ITEM_INSET or 0
+    card.body:SetPoint("TOPLEFT", card.inset, 0)
+    if card.item.link ~= entry.link then releaseTooltip(card.item) end
+    card.item.link = entry.link
+    card.item:SetShown(detached)
+    card.icon:SetShown(detached)
+    if detached then
+        local icon = entry.icon or (view.ItemIcon and view.ItemIcon(entry.link))
+        card.icon:SetTexture(icon or 134400)
+    end
+    if view.highlightNeed and entry.pendingNeed then
+        card:SetBackdropBorderColor(1, 0.28, 0.18, 1)
+        card:SetBackdropColor(0.21, 0.04, 0.03, 0.92)
+    else
+        card:SetBackdropBorderColor(0, 0, 0, 1)
+        card:SetBackdropColor(0, 0, 0, 0.86)
+    end
     local winner, status, party, canExpand = presentation.winner, presentation.status, presentation.party, presentation.canExpand
     card.summary:SetShown(not party)
     card.summary:SetText(status or (canExpand and fitCounts(card, entry)) or "")
@@ -743,10 +837,7 @@ local function drawCard(card, entry, presentation)
     if canExpand then
         for i, leader in ipairs(card.leaders) do
             local player = entry.leaders[i]
-            leader.liveCard, leader.livePlayer = card, player
-            leader.livePanel = card
-            leader:EnableMouse(player ~= nil and entry.canInspect == true)
-            leader:SetShown(player ~= nil)
+            bindPlayer(leader, card, player)
             drawPlayer(leader, player, true)
             if player then
                 local dot = display.WarningDot(player.warning)
@@ -757,8 +848,9 @@ local function drawCard(card, entry, presentation)
         local disclosure = entry.more > 0 and "+" .. entry.more or (#entry.leaders == 2 and ">" or messages.playersLabel)
         card.toggleText:SetText(tint(disclosure, "ffffd477"))
     end
-    drawRows(card.rows, party and entry.players or noPlayers, 0, 0, card:GetWidth(), card, true)
-    drawRows(card.winnerRows, winner and { winner } or noPlayers, 0, 0, card:GetWidth(), card, true)
+    local width = card:GetWidth() - card.inset
+    drawRows(card.rows, party and entry.players or noPlayers, 0, 0, width, card, true)
+    drawRows(card.winnerRows, winner and { winner } or noPlayers, 0, 0, width, card, true)
     card:SetHeight(presentation.height)
     card:Show()
     return canExpand
@@ -775,26 +867,13 @@ local function demoAnchor(index, entry)
         anchor.icon = anchor:CreateTexture(nil, "ARTWORK")
         anchor.icon:SetSize(27, 27)
         anchor.icon:SetPoint("LEFT", 9, 0)
-        local item = CreateFrame("Frame", nil, anchor)
-        item:SetAllPoints(anchor.icon)
-        item:EnableMouse(true)
-        item:SetScript("OnEnter", function(self)
-            GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
-            GameTooltip:SetHyperlink(anchor.link)
-            GameTooltip:Show()
-        end)
-        local function hideItemTooltip(self)
-            if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
-        end
-        item:SetScript("OnLeave", hideItemTooltip)
-        item:SetScript("OnHide", hideItemTooltip)
-        anchor.item = item
+        anchor.item = itemHover(anchor, anchor.icon)
         anchor.title = font(anchor)
         anchor.title:SetPoint("LEFT", anchor.icon, "RIGHT", 8, 0)
         anchor.title:SetPoint("RIGHT", -PADDING, 0)
         demoAnchors[index] = anchor
     end
-    anchor.link = entry.link
+    anchor.item.link = entry.link
     anchor.tag:SetText(tint(messages.demoLabel, "ffadadad"))
     anchor.icon:SetTexture(entry.icon or 134400)
     ns.Appearance.SetText(anchor.title, display.Escape(entry.name))
