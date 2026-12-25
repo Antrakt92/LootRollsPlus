@@ -24,7 +24,7 @@ local prefix = "Interface\\AddOns\\AntraktFonts\\fonts\\"
 local textRegions = setmetatable({}, { __mode = "k" })
 local tooltipFonts = setmetatable({}, { __mode = "k" })
 local bindings = {}
-local catalog, byID, usablePaths = {}, {}, {}
+local catalog, byID, usablePaths, provider = {}, {}, {}
 local db, changed, effectivePath, effectiveFace, probe, probeFont, activePicker
 local isSecret = issecretvalue or function() return false end
 local fontForText
@@ -65,7 +65,13 @@ local function readCatalog()
         end
         records[#records + 1], ids[copy.id] = copy, copy
     end
-    return records, ids
+    return records, ids, provider
+end
+
+local function sharedMethod(name)
+    if not provider or not rawequal(provider, rawget(_G, "AntraktFonts")) then return end
+    local method = rawget(provider, name)
+    if not isSecret(method) and type(method) == "function" then return method end
 end
 
 local function nativeCovers(code)
@@ -243,27 +249,42 @@ local function textScripts(text)
         end
         needs.han = nil
     end
-    if not next(needs) then return end
+    if not next(needs) then return nil, false, text end
     if text:find("[A-Za-z0-9]") then needs.enUS = true end
-    return needs
+    return needs, false, text
 end
 
-local function coversText(font, needs)
+local function exactCoverage(font, text)
+    if not font or not text or font.id:match("^blizzard%-") then return end
+    local supportsText = sharedMethod("SupportsText")
+    if supportsText then
+        local ok, covered = pcall(supportsText, font.id, text)
+        if ok and not isSecret(covered) and type(covered) == "boolean" then return covered end
+    end
+end
+
+local function coversText(font, needs, text)
     if not font then return false end
     for code in pairs(needs) do
         if code == "latin" then
             if not font.latin then return false end
-        elseif not supports(font, code) or code == "koKR" and font.id == "do-hyeon" then
+        elseif not supports(font, code) then
             return false
         end
     end
-    return true
+    local covered = exactCoverage(font, text)
+    if covered ~= nil then return covered end
+    return not (needs.koKR and font.id == "do-hyeon")
 end
 
 fontForText = function(originalPath, text)
-    local needs, unknown = textScripts(text)
+    local needs, unknown, visible = textScripts(text)
     if unknown then return originalPath end
-    if not needs or coversText(effectiveFace, needs) then return effectivePath or originalPath end
+    if not needs then
+        if exactCoverage(effectiveFace, visible) == false then return originalPath end
+        return effectivePath or originalPath
+    end
+    if coversText(effectiveFace, needs, visible) then return effectivePath or originalPath end
 
     -- Preserve the client font for text in its own script. Otherwise prefer
     -- a tested Blizzard fallback before loading an optional provider face.
@@ -273,10 +294,10 @@ fontForText = function(originalPath, text)
     end
     if native then return originalPath end
     for _, font in ipairs(gameFonts) do
-        if coversText(font, needs) and canLoad(font.path) then return font.path end
+        if coversText(font, needs, visible) and canLoad(font.path) then return font.path end
     end
     for _, font in ipairs(catalog) do
-        if coversText(font, needs) and canLoad(font.path) then return font.path end
+        if coversText(font, needs, visible) and canLoad(font.path) then return font.path end
     end
     return originalPath
 end
@@ -331,8 +352,9 @@ local function restore(updateCaption)
 end
 
 function appearance.Refresh()
-    local ok, records, ids = pcall(readCatalog)
+    local ok, records, ids, current = pcall(readCatalog)
     catalog, byID = ok and records or {}, ok and ids or {}
+    provider = current
     usablePaths = {}
     for _, font in ipairs(gameFonts) do byID[font.id] = font end
     if activePicker then activePicker:Hide() end
@@ -423,6 +445,47 @@ local function committed()
     return code, path, font
 end
 
+local function comparisonHint()
+    local hint = sharedMethod("PickerHint")
+    if hint and sharedMethod("OpenPicker") then
+        local ok, text = pcall(hint, locale.Current())
+        if ok and not isSecret(text) and type(text) == "string" then return text end
+    end
+end
+
+local function compareFonts(owner)
+    local open = sharedMethod("OpenPicker")
+    if not open or not owner:IsVisible() then return false end
+    local allowed, items, code = {}, {}, locale.Current()
+    for _, font in ipairs(catalog) do
+        if compatible(font, code) and canLoad(font.path) then
+            items[#items + 1] = { path = font.path, favorite = db.fontFavorites[font.id] == true }
+            allowed[font.id] = font
+        end
+    end
+    if #items == 0 then return false end
+    local _, size, flags = owner.text:GetFont()
+    local active
+    local ok, opened = pcall(open, {
+        owner = owner, locale = code, choices = items, selected = db.fontID, size = size, flags = flags,
+        onSelect = function(path, id)
+            if not active or not owner:IsVisible() or activePicker or (InCombatLockdown and InCombatLockdown())
+                or sharedMethod("OpenPicker") ~= open
+                or code ~= locale.Current() or isSecret(id) or isSecret(path) then return false end
+            local font = allowed[id]
+            if not font or byID[id] ~= font or path ~= font.path then return false end
+            usablePaths[path] = nil
+            if not canLoad(path) then return false end
+            active = false
+            db.fontID = id
+            restore(true)
+            return true
+        end,
+    })
+    active = ok and not isSecret(opened) and opened == true
+    return active
+end
+
 function appearance.CreateField(parent, field, width)
     local language = field == "uiLocale"
     local button = CreateFrame("Button", parent:GetName() .. (language and "Language" or "Font"), parent)
@@ -466,9 +529,11 @@ function appearance.CreateField(parent, field, width)
     button:SetScript("OnEnter", function(self)
         self.hovered = true
         fieldState(self)
-        if not self.expanded and textOverflows(self.text, width - 26) then
+        local hint = not language and comparisonHint()
+        if not self.expanded and (hint or textOverflows(self.text, width - 26)) then
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
             GameTooltip:AddLine(self.text:GetText())
+            if hint then GameTooltip:AddLine(hint, unpack(colors.white)) end
             appearance.StyleTooltip(GameTooltip, 1)
             GameTooltip:Show()
         end
@@ -834,14 +899,16 @@ function appearance.CreatePicker(parent, resizeGrip)
     end
     function panel:Toggle(fieldButton, field)
         if not db then return end
+        local compare = field == "fontID" and IsShiftKeyDown and IsShiftKeyDown() and sharedMethod("OpenPicker")
         if activePicker and activePicker ~= self then activePicker:Hide() end
         if self:IsShown() then
             local same = launcher == fieldButton
             self:Hide()
-            if same then return end
+            if same and not compare then return end
         end
+        if GameTooltip:IsOwned(fieldButton) then GameTooltip:Hide() end
+        if compare and compareFonts(fieldButton) then return end
         launcher, kind, list = fieldButton, field, choices(field)
-        if GameTooltip:IsOwned(launcher) then GameTooltip:Hide() end
         launcher.expanded = true
         fieldState(launcher)
         local position = draw()

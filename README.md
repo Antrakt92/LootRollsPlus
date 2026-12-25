@@ -55,6 +55,8 @@ Open History from the game's AddOns settings even when the roll window is hidden
 
 [Antrakt Fonts](https://www.curseforge.com/wow/addons/antrakt-fonts) adds more font choices and can make languages such as Japanese available on clients without a matching font. The addon uses the game's fonts by default.
 
+With a compatible version of Antrakt Fonts, **Shift-click Font** to search and compare shared fonts. A regular click still opens all compatible choices, including the game's fonts.
+
 ## Commands
 
 | Command | Action |

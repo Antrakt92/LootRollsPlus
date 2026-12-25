@@ -773,6 +773,46 @@ do
     assert(playerText:GetFont() == fontPath, "keep a chosen font that covers the text")
     render(playerText, "東京")
     assert(playerText:GetFont() == fontPath, "Han-only Japanese should keep the selected Japanese font")
+    do
+        local shared, probes = nil, 0
+        AntraktFonts.PickerHint = function(code) return code .. " Shift" end
+        AntraktFonts.OpenPicker = function(options) shared = options; return true end
+        AntraktFonts.SupportsText = function(id, value)
+            probes = probes + 1
+            if id == "test-jp" and value == "東京★" then return false end
+        end
+        font:GetScript("OnEnter")(font)
+        assert(tooltipOwner == font and tooltip[2] == "jaJP Shift")
+        shift = true
+        click(font)
+        assert(shared and shared.owner == font and shared.selected == "test-jp" and shared.locale == "jaJP")
+        assert(not picker:IsShown() and #shared.choices == 1 and shared.choices[1].favorite)
+        assert(not shared.onSelect(fontPath, "test-tw") and not shared.onSelect("other.ttf", "test-jp"))
+        local previousCombat = InCombatLockdown
+        InCombatLockdown = function() return true end
+        assert(not shared.onSelect(fontPath, "test-jp"), "combat must block a pending shared choice")
+        InCombatLockdown = previousCombat
+        widget.SetFont = function(self, path, size, flags)
+            if path ~= fontPath then return originalSetFont(self, path, size, flags) end
+        end
+        assert(not shared.onSelect(fontPath, "test-jp"), "verify a font still loads before committing")
+        widget.SetFont = originalSetFont
+        assert(shared.onSelect(fontPath, "test-jp") and LootRollsPlusDB.fontID == "test-jp")
+        assert(not shared.onSelect(fontPath, "test-jp"), "a consumed picker action cannot commit twice")
+        render(playerText, "|cfff58cba東京★|r")
+        assert(playerText:GetFont() ~= fontPath and LootRollsPlusDB.fontID == "test-jp",
+            "an exact missing glyph keeps the saved selection and changes only the affected label")
+        local before = probes
+        render(playerText, secretText)
+        assert(probes == before, "protected labels never enter glyph checks")
+        AntraktFonts.OpenPicker = function() error("unavailable") end
+        click(font)
+        assert(picker:IsShown(), "a failing shared picker falls back to native choices")
+        shift = false
+        click(font)
+        AntraktFonts.OpenPicker, AntraktFonts.PickerHint, AntraktFonts.SupportsText = nil, nil, nil
+        font:GetScript("OnLeave")(font)
+    end
     render(playerText, "注音ㄓ X")
     assert(playerText:GetFont() == "Interface\\AddOns\\AntraktFonts\\fonts\\Test-TW.ttf",
         "Bopomofo also selects Traditional Chinese coverage for adjacent Han")
