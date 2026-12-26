@@ -235,23 +235,22 @@ function ns.FindWinningLootRoll(rawRolls, winnerName, winnerGUID, winnerClass, p
     return candidate, marked ~= nil
 end
 
-local function bindParticipantGUIDs(rawRolls, winnerName, winnerGUID)
-    if isSecret(rawRolls) then return false end
-    if not clean(rawRolls, "table") then
-        if winnerName and winnerGUID ~= nil then return { [winnerName] = winnerGUID } end
-        return nil
-    end
+-- Evidence from a partial roster may invalidate stale gear, but must never
+-- authorize a new inspection or attribute a vote. This key is session-only.
+local incompleteRoster = {}
+local function bindParticipantGUIDs(rawRolls, winnerName, winnerGUID, winnerHidden)
     local bindings, names = {}, {}
-    for _, raw in ipairs(rawRolls) do
-        if not clean(raw, "table") then return false end
-        local name = nonempty(raw.playerName)
-        if not name then return false end
-        if names[name] or isSecret(raw.playerGUID) then
+    if winnerHidden or isSecret(rawRolls) then bindings[incompleteRoster] = true end
+    for _, raw in ipairs(clean(rawRolls, "table") or {}) do
+        local name = clean(raw, "table") and nonempty(raw.playerName)
+        if not name then
+            bindings[incompleteRoster] = true
+        elseif names[name] or isSecret(raw.playerGUID) then
             bindings[name] = false
         else
             bindings[name] = nonempty(raw.playerGUID)
         end
-        names[name] = true
+        if name then names[name] = true end
     end
     if winnerName and winnerGUID ~= nil then
         local current = bindings[winnerName]
@@ -1214,8 +1213,10 @@ function ns.NewCapture(callbacks)
         end
         if maskedWinner and not winnerInfo and not winningRoll and not allpassed then complete = false end
         -- Store current player identities on the capture engine, outside SavedVariables.
-        local bindings = false
-        if not isSecret(raw.winner) then
+        local bindings
+        if isSecret(raw.winner) then
+            bindings = bindParticipantGUIDs(raw.rollInfos, nil, nil, true)
+        else
             if restrictedWinner then
                 slot.maskedWinner = winnerName or entry.winner
             elseif (winnerGUID and winnerGUID == slot.winnerGUID) or (winnerName and winnerName ~= slot.maskedWinner) then
@@ -1228,7 +1229,7 @@ function ns.NewCapture(callbacks)
             end
         end
         -- Keep a masked participant blocked across partial reads until a unique GUID returns.
-        if slot.maskedNames and bindings ~= false then
+        if slot.maskedNames and not (bindings and bindings[incompleteRoster]) then
             bindings = bindings or {}
             for name in pairs(slot.maskedNames) do
                 if bindings[name] then
@@ -1433,9 +1434,10 @@ function ns.NewCapture(callbacks)
         end
     end
 
-    function engine:GetParticipantGUID(entry, name)
+    function engine:GetParticipantGUID(entry, name, purpose)
         if not clean(entry, "table") or not nonempty(name) then return nil end
         local bindings = participantGUIDs[entry]
+        if bindings and bindings[incompleteRoster] and purpose ~= "invalidate" then return false end
         if bindings then return bindings[name] end
         return bindings
     end

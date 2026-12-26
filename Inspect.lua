@@ -162,7 +162,7 @@ function ns.NewInspect()
         if pending then return "busy" end
         if blizzardInspectActive() then return "inspectOpen" end
         if read(InCombatLockdown) ~= false then return "combat" end
-        if read(CanInspect, unit, true) ~= true then return "unavailable" end
+        if read(CanInspect, unit) ~= true then return "unavailable" end
         local now = GetTime()
         if lastRequest and now - lastRequest < 2 then return "busy" end
         if read(UnitGUID, unit) ~= guid then return "unavailable" end

@@ -191,7 +191,8 @@ local function bindPlayer(row, card, player, panel)
     if player and not clickable and not card.entry.demo then row:SetMouseMotionEnabled(true) end
     row:SetShown(player ~= nil)
     if view.hoveredRow == row and (not previous or not player or previous.name ~= player.name
-        or previous.class ~= player.class or previous.guid ~= player.guid) then view:RefreshStats() end
+        or previous.class ~= player.class or previous.guid ~= player.guid
+        or previous.namesake ~= player.namesake) then view:RefreshStats() end
 end
 
 local function newRows(parent, count, top)
@@ -303,14 +304,15 @@ function view.VisiblePromptRects()
     return rectangles
 end
 
-local function overlaps(rect, obstacle)
+local function overlaps(rect, obstacle, owner)
+    if owner and obstacle.reservedFor == owner then return false end
     return rect.left < obstacle.right and obstacle.left < rect.right
         and rect.bottom < obstacle.top and obstacle.bottom < rect.top
 end
 
-function view.RectOverlaps(rect, obstacles)
+function view.RectOverlaps(rect, obstacles, owner)
     for _, obstacle in ipairs(obstacles) do
-        if overlaps(rect, obstacle) then return true end
+        if overlaps(rect, obstacle, owner) then return true end
     end
     return false
 end
@@ -320,15 +322,11 @@ local function rectAt(left, bottom, width, height)
 end
 
 local function clampedBounds(left, bottom, width, height, screenHeight)
+    if not bottom then return rectAt(left, 0, width, screenHeight) end
     return rectAt(left, math.max(0, math.min(bottom, screenHeight - height)), width, height)
 end
 
-local function clearLane(left, width, screenHeight, bounds)
-    -- If only X is usable, check the whole possible lane against known obstacles.
-    return not view.RectOverlaps(bounds or rectAt(left, 0, width, screenHeight), layoutObstacles)
-end
-
-local function verticalRect(anchor, width, height, screenWidth, screenHeight)
+local function verticalRect(anchor, width, height, screenWidth, screenHeight, owner)
     if not finite(screenHeight) or screenHeight < height + 2 * GAP then return end
     local left = math.max(GAP, math.min(anchor.left, screenWidth - width - GAP))
     local function find(above)
@@ -338,7 +336,7 @@ local function verticalRect(anchor, width, height, screenWidth, screenHeight)
             local rect = rectAt(left, bottom, width, height)
             local previous = bottom
             for _, obstacle in ipairs(layoutObstacles) do
-                if overlaps(rect, obstacle) then
+                if overlaps(rect, obstacle, owner) then
                     bottom = above and math.max(bottom, obstacle.top + GAP)
                         or math.min(bottom, obstacle.bottom - height - GAP)
                 end
@@ -377,15 +375,15 @@ local function fitCard(card, anchor, entry, raid, height, rect)
     local placement, width, bounds
     if leftWidth >= minimum then
         local edge = left - GAP - leftWidth
-        local candidate = bottom and clampedBounds(edge, bottom, leftWidth, height, screenHeight)
-        if clearLane(edge, leftWidth, screenHeight, candidate) then
+        local candidate = clampedBounds(edge, bottom, leftWidth, height, screenHeight)
+        if not view.RectOverlaps(candidate, layoutObstacles) then
             placement, width, bounds = "left", leftWidth, candidate
         end
     end
     if not placement and rightWidth >= minimum then
         local edge = right + GAP
-        local candidate = bottom and clampedBounds(edge, bottom, rightWidth, height, screenHeight)
-        if clearLane(edge, rightWidth, screenHeight, candidate) then
+        local candidate = clampedBounds(edge, bottom, rightWidth, height, screenHeight)
+        if not view.RectOverlaps(candidate, layoutObstacles) then
             placement, width, bounds = "right", rightWidth, candidate
         end
     end
@@ -397,7 +395,10 @@ local function fitCard(card, anchor, entry, raid, height, rect)
         end
     end
     if not placement then return false end
-    if bounds then layoutObstacles[#layoutObstacles + 1] = bounds end
+    -- Reserve the whole lane for other rolls until Y recovers. Only the card's
+    -- own roster can still attach to it without knowing the absolute position.
+    if not anchorRect then bounds.reservedFor = card end
+    layoutObstacles[#layoutObstacles + 1] = bounds
     if card.anchor ~= anchor or card.placement ~= placement or card:GetWidth() ~= width
         or (placement == "vertical" and (card.bounds.left ~= bounds.left or card.bounds.bottom ~= bounds.bottom)) then
         card.placement = placement
@@ -413,7 +414,7 @@ local function fitCard(card, anchor, entry, raid, height, rect)
             card:SetPoint("RIGHT", anchor, "LEFT", -GAP, 0)
         end
     end
-    card.bounds = bounds
+    card.bounds = anchorRect and bounds
     return true
 end
 
@@ -549,8 +550,8 @@ local function positionDetails(frame, card)
         if not leftEdge then return #layoutObstacles == 0 end
         -- The roster clamps on both axes, including when it anchors to a narrower card.
         local left = math.max(0, math.min(leftEdge, screenWidth - width))
-        local bounds = top and clampedBounds(left, top - height, width, height, screenHeight)
-        return clearLane(left, width, screenHeight, bounds)
+        local bounds = clampedBounds(left, top and top - height, width, height, screenHeight)
+        return not view.RectOverlaps(bounds, layoutObstacles, card)
     end
     local function tryVertical(anchor, above)
         local bounds = frameRect(anchor) or anchor.bounds
@@ -567,7 +568,7 @@ local function positionDetails(frame, card)
         return true
     end
     if card.placement == "vertical" and cardRect then
-        local bounds = verticalRect(cardRect, width, height, screenWidth, screenHeight)
+        local bounds = verticalRect(cardRect, width, height, screenWidth, screenHeight, card)
         if bounds then
             frame:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", bounds.left, bounds.bottom)
             return true
@@ -602,7 +603,7 @@ local function positionDetails(frame, card)
             local fitsAbove = above and above > (cardBottom or 0) and (not cardBottom or cardBottom < requiredHeight)
             return tryVertical(card, fitsAbove)
         end
-        local bounds = verticalRect(cardRect, width, height, screenWidth, screenHeight)
+        local bounds = verticalRect(cardRect, width, height, screenWidth, screenHeight, card)
         if not bounds then return false end
         frame:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", bounds.left, bounds.bottom)
     end

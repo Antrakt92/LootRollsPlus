@@ -60,6 +60,26 @@ do
     _, byName = History.VisitStats(days, keys, run, old)
     assert(byName.Bear.greed == 2 and byName.Bear.greedWon == 1 and byName.Bear.needWon == 0)
     assert(not search("Bear", true)[1])
+    -- The API supplied a separate winner with a conflicting GUID. The GUID
+    -- table is session-only. The explicit non-winner flag survives reload.
+    local namesake = drop(3, "TwinWin", "need", true)
+    namesake.capture, namesake.winnerClass, namesake.winnerType = "history", "MAGE", nil
+    namesake.rolls[1].isWinner = false
+    assert(not History.IsPlayerWin(namesake, "TwinWin", "TwinWin", "MAGE"),
+        "a namesake declared a non-winner cannot claim My wins")
+    table.insert(days[day], namesake)
+    assert(#search("TwinWin", true) == 0, "a namesake's Need must not be assigned to the winner")
+    _, byName = History.VisitStats(days, keys, run, old)
+    assert(not byName.TwinWin, "unresolved identities must stay out of per-player totals after reload")
+    namesake.rolls[1].isWinner = true
+    assert(History.IsPlayerWin(namesake, "TwinWin", "TwinWin", "MAGE"))
+    assert(#search("TwinWin", true) == 1)
+    _, byName = History.VisitStats(days, keys, run, old)
+    assert(byName.TwinWin.needWon == 1)
+    namesake.winnerType, namesake.rolls[1].type = "need", "pass"
+    _, byName = History.VisitStats(days, keys, run, old)
+    assert(byName.TwinWin and byName.TwinWin.needWon == 1 and byName.TwinWin.pass == 0,
+        "a confirmed winner's corrected vote supersedes a stale Pass")
 end
 
 local function dateKey(timestamp)

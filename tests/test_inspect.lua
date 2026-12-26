@@ -14,7 +14,9 @@ function UnitClass(unit) return "", members[unit] and members[unit][3] end
 function GetNumGroupMembers() return 2 end
 function IsInRaid() return false end
 function InCombatLockdown() return combat end
-function CanInspect() return true end
+function CanInspect(unit, ...)
+    return members[unit] ~= nil and select("#", ...) == 0
+end
 function NotifyInspect(unit) assert(unit == "party1"); requests = requests + 1 end
 function GetTime() return clock end
 function time() return 3000 end

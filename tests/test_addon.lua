@@ -26,10 +26,16 @@ function widget:SetHeight(h) self.height = h end
 function widget:SetSize(w, h) self.width, self.height = w, h end
 function widget:GetWidth() return self.width end
 function widget:GetHeight() return self.height end
+function widget:SetTextInsets(left, right, top, bottom) self.textInsets = {left, right, top, bottom} end
+function widget:GetTextInsets() return unpack(self.textInsets or {0, 0, 0, 0}) end
 function widget:BottomLeftOffset(index)
     local point = self.lastPoint
     if point and point[1] == "BOTTOMLEFT" and point[2] == UIParent and point[3] == "BOTTOMLEFT" then
         return point[index]
+    end
+    -- Demo prompts have distinct, fixed vertical offsets from the screen bottom.
+    if index == 5 and point and point[1] == "CENTER" and point[2] == UIParent and point[3] == "BOTTOM" then
+        return point[5] - self.height / 2
     end
 end
 function widget:GetBottom() return self.mockBottom or self:BottomLeftOffset(5) end
@@ -409,6 +415,34 @@ do
         if child.text and child.text:GetText() == "Options" then tab = child end
     end
     assert(options:GetParent() == main and tab and not options:IsShown())
+    do
+        local width, height = UIParent:GetWidth(), UIParent:GetHeight()
+        UIParent:SetSize(930, 698)
+        main.mockRight, main.mockTop = 1513, 840
+        fire("DISPLAY_SIZE_CHANGED")
+        local point = main.lastPoint
+        assert(point[1] == "TOPRIGHT" and point[4] <= 930 and point[5] <= 698,
+            "an old absolute anchor must not strand the window outside a smaller screen")
+        main.mockRight, main.mockTop = 309, 90
+        SlashCmdList.LOOTROLLSPLUS("history")
+        point = main.lastPoint
+        assert(point[1] == "TOPLEFT" and point[4] == 4 and point[5] >= main:GetHeight(),
+            "at the left edge, expand from the fixed left side and keep the bottom visible")
+        SlashCmdList.LOOTROLLSPLUS("pos")
+        point = main.lastPoint
+        assert(point[1] == "TOPRIGHT" and point[3] == "CENTER" and point[4] == 930 / 2 - 8,
+            "reset while in History must use the same right edge as the normal window")
+        main.mockRight, main.mockTop = 510, 420
+        fire("UI_SCALE_CHANGED")
+        SlashCmdList.LOOTROLLSPLUS("history")
+        main.mockRight, main.mockTop = nil, nil
+        SlashCmdList.LOOTROLLSPLUS("pos")
+        assert(main.lastPoint[1] == "CENTER" and 465 + main.lastPoint[4] + main:GetWidth() / 2 <= 930,
+            "the reset position must leave Options and History accessible")
+        UIParent:SetSize(width, height)
+        SlashCmdList.LOOTROLLSPLUS("pos")
+        assert(main.lastPoint[4] == 400)
+    end
     tab:GetScript("OnClick")(tab)
     assert(options:IsVisible() and options.events.GLOBAL_MOUSE_DOWN)
     SlashCmdList.LOOTROLLSPLUS("histroy")
@@ -644,6 +678,12 @@ do
     assert(picker.lastPoint[2] == window and picker.lastPoint[3] == "TOPRIGHT"
         and picker:GetHeight() > 85 and picker.slider:IsShown(), "the language menu opens alongside Options")
     assert(LootRollsPlusOptions.displayControls.heading:IsShown(), "the side picker leaves the settings visible")
+    window.mockLeft, window.mockRight = 990, 1370
+    SlashCmdList.LOOTROLLSPLUS("pos")
+    assert(picker.lastPoint[1] == "TOPRIGHT", "resetting the position must also reposition an open menu")
+    window.mockLeft, window.mockRight = 100, 480
+    SlashCmdList.LOOTROLLSPLUS("pos")
+    assert(picker.lastPoint[1] == "TOPLEFT")
     local gripChild = CreateFrame("Frame", nil, LootRollsPlusResizeGrip)
     mouseDown("LeftButton", UIParent, gripChild)
     assert(picker:IsShown() and LootRollsPlusOptions:IsShown(),
@@ -1023,11 +1063,68 @@ do
     player.guid = false
     view:RefreshStats()
     assert(not tooltipOwner, "a masked player must not retain another player's statistics")
+    local one = {name = "Mage", class = "MAGE", guid = "Player-1", state = "need"}
+    local two = {name = "Mage", class = "MAGE", guid = "Player-2", state = "greed"}
+    local function render(roster, winner)
+        view:Render(latestNS.BuildLiveRolls({{id = 111, link = cloth, anchor = anchor,
+            rolls = roster, winner = winner, hasHistory = true}}), false, false)
+    end
+    render({one})
+    voter:GetScript("OnEnter")(voter)
+    assert(tooltipOwner == voter)
+    render({one, two})
+    assert(not tooltipOwner, "a new namesake must invalidate an open name-only tooltip")
+    for i = 1, 2 do
+        card.rows[i]:GetScript("OnEnter")(card.rows[i])
+        assert(not tooltipOwner, "both namesakes would get the same visit totals")
+    end
+    for _, roster in ipairs({{one, two}, {one}}) do
+        render(roster, two)
+        local winning = card.winnerRows[1]
+        winning:GetScript("OnEnter")(winning)
+        assert(not tooltipOwner, "a separately supplied winner must keep namesake protection")
+    end
+    done.inspections = {Mage = {guid = one.guid, atDrop = true, links = {shield}}}
+    render({one, two})
+    voter:GetScript("OnEnter")(voter)
+    assert(tooltipOwner == voter, "an exact GUID still identifies a namesake")
+    voter:GetScript("OnLeave")(voter)
+    card.rows[2]:GetScript("OnEnter")(card.rows[2])
+    assert(not tooltipOwner)
     view.highlightNeed = false
     view:Render({testRoll}, false, false)
     assert(card.border[1] == 0)
     view:Hide()
     table.remove(list)
+end
+do
+    -- Keep yesterday selected while the same dungeon continues past midnight.
+    local originalTime, originalHistory = wallTime, historyTime
+    local winner = {playerName = "Late", playerClass = "PALADIN", state = 0, isWinner = true}
+    for i = 1, 3 do
+        local key = 900 + i
+        if i == 2 then
+            SlashCmdList.LOOTROLLSPLUS("history")
+            local header = LootRollsPlusVisit1
+            header:GetScript("OnClick")(header)
+            wallTime, historyTime = wallTime + 43200, historyTime + 43200
+        end
+        wallTime, historyTime = wallTime + 1, historyTime + 1
+        drops[key] = {lootListKey = key, itemHyperlink = cloth, startTime = historyTime,
+            winner = winner, rollInfos = {winner}}
+        fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+        if i > 1 then
+            local summary = LootRollsPlusVisitSummary
+            assert(summary:IsVisible())
+            contains(summary.lines[2].won:GetText(), tostring(i))
+        end
+        drops[key] = nil
+    end
+    SlashCmdList.LOOTROLLSPLUS("history")
+    LootRollsPlusCharDB.days[date("%Y-%m-%d", wallTime)] = nil
+    table.remove(LootRollsPlusCharDB.days[dayKey])
+    wallTime, historyTime = originalTime, originalHistory
+    loadAddon(true)
 end
 instanceID = nil
 fire("ZONE_CHANGED_NEW_AREA")
@@ -1529,6 +1626,12 @@ Auctionator.API.v1.GetAuctionPriceByItemLink = function() error("Auctionator not
 comparisonRow:GetScript("OnClick")(comparisonRow)
 comparisonRow:GetScript("OnClick")(comparisonRow)
 assert(leftCard.tooltipLink == cloth and #leftCard.doubleLines == 1 and leftCard.doubleLines[1][1] == "Vendor")
+for _, provider in ipairs({true, {API = true}, {API = {v1 = true}}}) do
+    Auctionator = provider
+    comparisonRow:GetScript("OnClick")(comparisonRow)
+    comparisonRow:GetScript("OnClick")(comparisonRow)
+    assert(leftCard.tooltipLink == cloth and #leftCard.doubleLines == 1 and leftCard.doubleLines[1][1] == "Vendor")
+end
 do
     local itemInfo = C_Item.GetItemInfo
     C_Item.GetItemInfo = function() error("item data unavailable") end
@@ -1789,9 +1892,15 @@ do
     local raid = historyEntry(shortTimestamp, {id = 92, name = "Raid", startedAt = shortTimestamp})
     for i = 1, 40 do raid.rolls[i] = {name = "Player" .. i, type = "pass", class = "MAGE"} end
     local list = LootRollsPlusCharDB.days[shortDate]
+    local library = historyEntry(shortTimestamp - 1, {id = 92, name = "Library", startedAt = shortTimestamp - 2})
+    list[#list + 1] = library
     list[#list + 1] = raid
     selectDate(dateScroll, shortDate)
     local header, summary = LootRollsPlusVisit1, LootRollsPlusVisitSummary
+    assert(LootRollsPlusVisit2 and LootRollsPlusVisit2.visitKey and header.visitKey ~= LootRollsPlusVisit2.visitKey,
+        "different start times with a reused visit ID need separate headers")
+    table.remove(list, #list - 1)
+    selectDate(dateScroll, shortDate)
     header:GetScript("OnClick")(header)
     assert(summary.lines[41]:IsVisible() and itemScroll.ScrollBar:IsShown() and history:GetHeight() == shortHeight)
     itemScroll:SetVerticalScroll(200)
@@ -1860,6 +1969,8 @@ assert(historyRow:GetWidth() == shortWidth, "reused history row did not regain t
 
 do
     local searchButton, box = LootRollsPlusHistorySearchButton, LootRollsPlusHistorySearchBox
+    local leftInset, rightInset = box:GetTextInsets()
+    assert(leftInset >= 16 and rightInset >= 18, "typed search text must clear the magnifier and reset button")
     local prev, nextPage = LootRollsPlusHistorySearchPrevious, LootRollsPlusHistorySearchNext
     local function click(frame) frame:GetScript("OnClick")(frame) end
     local function query(value)
@@ -1929,6 +2040,14 @@ do
         lost.inspections = {["Ёж"] = {class = "PALADIN", atDrop = true, links = {shield}}}
         local other = savedResult(cloth, -1, "Winner", "MAGE", "need")
         other.rolls[2] = {name = "Ёж", class = "PALADIN", type = "greed"}
+        local waiting = savedResult(cloth, -1, "Winner", "MAGE", "need")
+        waiting.rolls[2] = {name = "Undecided", type = "undecided"}
+        recent[#recent + 1] = waiting
+        query("Undecided")
+        local pending = nextVisibleRow(itemScroll.scrollChild)
+        assert(pending.entry == waiting and not pending.left.value:find("Lost", 1, true),
+            "an unknown vote is not a losing roll")
+        table.remove(recent)
         recent[#recent + 1], recent[#recent + 2] = lost, other
         query("ёж")
         rows, count = results()
@@ -2162,8 +2281,8 @@ for i, card in ipairs(demoCards) do
     local prompt = demoPrompts[i]
     prompt.mockLeft, prompt.mockRight = 186, 463
     card.mockLeft, card.mockRight = 5, 181
-    card.mockBottom = 20 + i * 100
-    card.mockTop = card.mockBottom + 42
+    card.mockBottom = (prompt:GetBottom() + prompt:GetTop() - card:GetHeight()) / 2
+    card.mockTop = card.mockBottom + card:GetHeight()
 end
 fire("DISPLAY_SIZE_CHANGED")
 firstLive.toggle:GetScript("OnClick")()
@@ -2944,6 +3063,40 @@ do
     auditView:Render({entry}, false, false)
     assert(auditCard:IsVisible() and auditCard.placement == "left",
         "missing vertical bounds must still allow an unobstructed side placement")
+    -- Blizzard can reuse a prompt position while the previous item is still being rolled.
+    local retained = auditEntry(shield)
+    retained.id, retained.anchor = entry.id + 1, nil
+    retained.detached = {left = 530, right = 770, bottom = 400, top = 450, scale = 1}
+    local earlier = auditEntry(another)
+    earlier.id, earlier.anchor = entry.id + 2, nil
+    earlier.detached = {left = 530, right = 770, bottom = 200, top = 250, scale = 1}
+    UIParent:SetSize(1050, 900)
+    for _, raid in ipairs({false, true}) do
+        prompt.mockBottom, prompt.mockTop = nil, nil
+        auditView:Render({entry, retained, earlier}, raid, false)
+        local second, third = LootRollsPlusLiveRoll2, LootRollsPlusLiveRoll3
+        assert(auditCard:IsVisible() and auditCard.placement == "left" and second:IsVisible()
+            and second.placement == "right", "a retained roll cannot share an unreadable card's lane")
+        assert(third:IsVisible() and third.placement == "right" and not auditView.RectOverlaps(second.bounds, {third.bounds}),
+            "two retained rolls with known positions can still share the free side")
+        if raid then
+            second.mockLeft, second.mockRight = second.bounds.left, second.bounds.right
+            second.mockBottom, second.mockTop = second.bounds.bottom, second.bounds.top
+            second.toggle:GetScript("OnClick")()
+            local roster = LootRollsPlusLiveDetails
+            assert(roster:IsVisible() and roster.lastPoint[2] == second and roster.lastPoint[3] == "TOPLEFT",
+                "a neighboring roster must avoid the reserved lane when the screen edge blocks its side")
+            second.toggle:GetScript("OnClick")()
+            second.mockLeft, second.mockRight, second.mockBottom, second.mockTop = nil, nil, nil, nil
+        end
+        prompt.mockBottom, prompt.mockTop = 570, 620
+        watcher:GetScript("OnUpdate")(watcher, 0.2)
+        assert(auditCard:IsVisible() and second:IsVisible() and second.placement == "left" and third.placement == "left"
+            and not auditView.RectOverlaps(auditCard.bounds, {second.bounds}),
+            "separated rolls should reclaim the preferred side once Y is readable")
+    end
+    UIParent:SetSize(1250, 900)
+    prompt.mockBottom, prompt.mockTop = nil, nil
     prompt.mockLeft, prompt.mockRight = 620, 820
     pawnAdvisor.mockLeft, pawnAdvisor.mockRight, pawnAdvisor.mockBottom, pawnAdvisor.mockTop = 100, 405, 1, 900
     pawnAdvisor:Show()
@@ -3171,6 +3324,27 @@ do
     contains(breakdown, "(winner)")
     assert(not breakdown:find("Need 96", 1, true),
         "a native winner with no verified score must not borrow a conflicting participant roll")
+    winnerRow:GetScript("OnLeave")(winnerRow)
+    record.rolls[2].type, record.rolls[2].value = "greed", 5
+    record.winnerValue = 99
+    winnerRow:GetScript("OnEnter")(winnerRow)
+    local sorted = table.concat(tooltip, " ")
+    assert(sorted:find("Need 99", 1, true) < sorted:find("Need 34", 1, true),
+        "sort by the displayed winner result even if the earlier vote was different")
+    assert(record.rolls[2].type == "greed" and record.rolls[2].value == 5)
+    winnerRow:GetScript("OnLeave")(winnerRow)
+    record.rolls[2].type = "pass"
+    winnerRow:GetScript("OnEnter")(winnerRow)
+    local _, shown = table.concat(tooltip, " "):gsub("Warrior", "")
+    assert(shown == 1, "a corrected winner must not also appear as a Pass")
+    winnerRow:GetScript("OnLeave")(winnerRow)
+    record.winnerValue = nil
+    record.legacy, record.capture, record.winnerType = true, nil, nil
+    record.rolls = {{name = "Warrior", type = "pass"}, {name = "Warrior", type = "need", value = 99}}
+    winnerRow:GetScript("OnEnter")(winnerRow)
+    local _, markers = table.concat(tooltip, " "):gsub("%(winner%)", "")
+    assert(markers == 1, "two imported namesakes must not both be shown as the winner")
+    contains(table.concat(tooltip, " "), "Result unavailable")
     winnerRow:GetScript("OnLeave")(winnerRow)
 end
 do
@@ -3407,6 +3581,151 @@ do
     assert(inspectedUnit == "party1", "the blocked winner remains queued")
     fire("INSPECT_READY", "Player-Mage")
     assert(theirs.inspections["Other Mage"].links[1] == memberItem)
+end
+do
+    local previousIsSecret, hidden = issecretvalue, {}
+    function issecretvalue(value) return value == hidden or previousIsSecret and previousIsSecret(value) end
+    for i, scenario in ipairs({"queued", "inFlight", "corrected", "hiddenWinner", "hiddenRoster", "bothHidden"}) do
+        local inFlight = scenario ~= "queued"
+        local corrected = scenario == "corrected" or scenario == "hiddenWinner" or scenario == "hiddenRoster"
+        LootRollsPlusCharDB.days = {}
+        C_LootHistory.GetSortedDropsForEncounter = function() return {} end
+        loadAddon(true)
+        local key = 72510 + i
+        wallTime, historyTime = wallTime + 1, historyTime + 1
+        local mage = {playerName = "Other Mage", playerClass = "MAGE", state = 0, roll = 98}
+        local neighbor = {playerName = "Neighbor", playerClass = "HUNTER", playerGUID = "Player-Neighbor", state = 3}
+        drops[key], inspectedUnit = {lootListKey = key, itemHyperlink = cloth, startTime = historyTime,
+            rollInfos = {mage, neighbor}, winner = mage}, nil
+        local function update() fire("LOOT_HISTORY_UPDATE_DROP", 20, key) end
+        update()
+        local entry = nextVisibleRow(LootRollsPlusFrame).entry
+        if inFlight then timerNow = timerNow + 0.5; flushTimers() end
+        neighbor.playerName = hidden
+        if corrected then mage.playerGUID = "Player-Replacement" end
+        if scenario == "hiddenWinner" or scenario == "bothHidden" then drops[key].winner = hidden end
+        if scenario == "hiddenRoster" or scenario == "bothHidden" then drops[key].rollInfos = hidden end
+        update()
+        mage.playerGUID = nil
+        neighbor.playerName = "Neighbor"
+        drops[key].winner, drops[key].rollInfos = mage, {mage, neighbor}
+        update()
+        if not inFlight then timerNow = timerNow + 0.5; flushTimers() end
+        assert(inspectedUnit == "party1")
+        fire("INSPECT_READY", "Player-Mage")
+        if corrected then
+            assert(not entry.inspections, "an incomplete update must not conceal a contradicted request: " .. scenario)
+        else
+            assert(entry.inspections and entry.inspections[mage.playerName].links[1] == memberItem,
+                "a temporary mask on a neighbor must not permanently block a name-only inspection")
+        end
+    end
+    for index, scenario in ipairs({"winner", "loser", "manual", "conflict"}) do
+        LootRollsPlusCharDB.days = {}
+        C_LootHistory.GetSortedDropsForEncounter = function() return {} end
+        loadAddon(true)
+        local key = 72520 + index
+        wallTime, historyTime = wallTime + 1, historyTime + 1
+        local mage = {playerName = "Other Mage", playerClass = "MAGE", playerGUID = "Player-Mage", state = 0, roll = 98}
+        local drop = {lootListKey = key, itemHyperlink = cloth, startTime = historyTime, rollInfos = {mage}}
+        if scenario ~= "loser" then drop.winner = mage end
+        drops[key], inspectedUnit = drop, nil
+        local function update() fire("LOOT_HISTORY_UPDATE_DROP", 20, key) end
+        update()
+        local row = nextVisibleRow(LootRollsPlusFrame)
+        local entry = row.entry
+        if scenario == "manual" then
+            row:GetScript("OnClick")(row)
+        else
+            timerNow = timerNow + 0.5
+            flushTimers()
+        end
+        assert(inspectedUnit == "party1")
+        fire("INSPECT_READY", "Player-Mage")
+        local snapshot = entry.inspections[mage.playerName]
+        assert(snapshot.links[1] == memberItem and (snapshot.atDrop == true) == (scenario ~= "manual"))
+        if scenario == "loser" then
+            drop.winner = {playerName = "Self", playerClass = "PALADIN", playerGUID = "Player-Test", state = 0, roll = 99}
+            drop.rollInfos[2] = drop.winner
+            update()
+        end
+        mage.playerGUID = nil
+        update()
+        assert(entry.inspections[mage.playerName] == snapshot, "missing identity should preserve valid gear")
+        mage.playerGUID = hidden
+        update()
+        assert(entry.inspections[mage.playerName] == snapshot, "a masked GUID cannot contradict a snapshot")
+        mage.playerGUID = "Player-Mage"
+        drop.rollInfos[#drop.rollInfos + 1] = {playerName = mage.playerName, playerClass = "MAGE", playerGUID = "Player-Other", state = 3}
+        update()
+        assert(entry.inspections[mage.playerName] == snapshot, "duplicate names do not prove an identity change")
+        table.remove(drop.rollInfos)
+        update()
+        assert(entry.inspections[mage.playerName] == snapshot)
+        if scenario == "conflict" then
+            drop.winner = {playerName = mage.playerName, playerClass = "MAGE", playerGUID = "Player-Other",
+                state = 0, roll = 99}
+        else
+            mage.playerGUID = "Player-Replacement"
+        end
+        update()
+        if scenario == "conflict" then
+            assert(entry.inspections[mage.playerName] == snapshot and entry.rolls[1].isWinner == false)
+        else
+            assert(not (entry.inspections and entry.inspections[mage.playerName]),
+                "a confirmed GUID correction must retire the previous player's gear: " .. scenario)
+        end
+        if scenario == "winner" or scenario == "conflict" then
+            loadAddon(true)
+            row = nextVisibleRow(LootRollsPlusFrame)
+            row:GetScript("OnClick")(row)
+            assert(LootRollsPlusDetails:IsShown() and not LootRollsPlusEquippedTooltip.tooltipLink,
+                "reloading without loot history must not restore a contradicted snapshot")
+        end
+    end
+    issecretvalue = previousIsSecret
+end
+for i, scenario in ipairs({"missing", "loser", "class", "clear"}) do
+    LootRollsPlusCharDB.days = {}
+    C_LootHistory.GetSortedDropsForEncounter = function() return {} end
+    loadAddon(true)
+    wallTime, historyTime = wallTime + 1, historyTime + 1
+    local mage = {playerName = "Other Mage", playerClass = "MAGE", state = 0, roll = 98}
+    local key = 72524 + i
+    local drop = {lootListKey = key, itemHyperlink = cloth, startTime = historyTime, rollInfos = {mage}}
+    if scenario ~= "loser" then drop.winner = mage end
+    drops[key], inspectedUnit = drop, nil
+    local function update() fire("LOOT_HISTORY_UPDATE_DROP", 20, key) end
+    update()
+    timerNow = timerNow + 0.5
+    flushTimers()
+    assert(inspectedUnit == "party1")
+    local entry = nextVisibleRow(LootRollsPlusFrame).entry
+    if scenario == "loser" then
+        drop.winner = {playerName = "Absent", playerClass = "PRIEST", playerGUID = "Player-Absent", state = 0, roll = 99}
+        drop.rollInfos[2] = drop.winner
+    end
+    mage.playerGUID = "Player-Replacement"
+    update()
+    if scenario == "clear" then
+        fire("LOOT_HISTORY_CLEAR_HISTORY")
+    else
+        if scenario == "class" then mage.playerClass = "WARRIOR" end
+        mage.playerGUID = nil
+        update()
+    end
+    inspectedUnit = nil
+    fire("INSPECT_READY", "Player-Mage")
+    assert(not entry.inspections, "a missing GUID must not revive a contradicted inspection: " .. scenario)
+    for _ = 1, 4 do timerNow = timerNow + 0.5; flushTimers() end
+    assert(not inspectedUnit, "a contradicted inspection must not restart by name")
+    if scenario == "missing" then
+        mage.playerGUID = "Player-Mage"
+        update()
+        timerNow = timerNow + 0.5
+        flushTimers()
+        assert(inspectedUnit == "party1", "a confirmed participant may be inspected again")
+    end
 end
 do
     LootRollsPlusCharDB.days = {}

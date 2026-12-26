@@ -22,7 +22,7 @@ end
 
 local function copyPlayer(raw)
     return { name = raw.name, class = raw.class, choice = raw.state, roll = raw.roll, isSelf = raw.isSelf,
-        guid = raw.guid, demoEquipped = raw.demoEquipped }
+        guid = raw.guid, namesake = raw.namesake, demoEquipped = raw.demoEquipped }
 end
 
 function ns.BuildLiveRolls(rolls, warning, hasSlot)
@@ -48,10 +48,15 @@ function ns.BuildLiveRolls(rolls, warning, hasSlot)
         player.warning = warning(link, player)
     end
     for i, raw in ipairs(rolls) do
-        local players, counts, leaders = {}, {}, {}
+        local players, counts, leaders, byName = {}, {}, {}, {}
         local selfChoice
         for j, player in ipairs(raw.rolls) do
             local row = copyPlayer(player)
+            if row.name then
+                local other = byName[row.name]
+                if other then row.namesake, other.namesake = true, true end
+                byName[row.name] = row
+            end
             if row.isSelf then selfChoice = selfChoice and "unknown" or row.choice end
             if warning then applyWarning(raw.link, row, raw.demo) end
             row.order = j
@@ -70,6 +75,12 @@ function ns.BuildLiveRolls(rolls, warning, hasSlot)
             if #leaders == 2 then break end
         end
         local winner = raw.winner and copyPlayer(raw.winner)
+        local participant = winner and byName[winner.name]
+        if participant and (participant.namesake
+            or (participant.guid and winner.guid and participant.guid ~= winner.guid)
+            or (participant.class and winner.class and participant.class ~= winner.class)) then
+            winner.namesake = true
+        end
         if winner and warning then applyWarning(raw.link, winner, raw.demo) end
         local canInspect = false
         if not raw.ambiguous and raw.link then

@@ -288,17 +288,26 @@ end
 local function ParticipantLines(e)
     local sorted = {}
     for _, r in ipairs(e.rolls) do sorted[#sorted + 1] = r end
+    local winnerRoll
     if e.winner then
-        local found
-        for _, r in ipairs(sorted) do
-            if r.isWinner or (e.legacy and e.winner == r.name) then found = true break end
+        local index
+        for i, r in ipairs(sorted) do
+            if r.isWinner or (e.legacy and e.winner == r.name) then
+                if index or (e.legacy and r.type == "pass") then
+                    index = nil
+                    break
+                end
+                index = i
+            end
         end
-        if not found then
-            sorted[#sorted + 1] = {
-                name = e.winner, class = e.winnerClass, type = e.winnerType,
-                value = e.winnerValue, isWinner = true,
-            }
-        end
+        -- Sort the corrected result shown in the tooltip without changing the saved vote.
+        local vote = sorted[index] or {}
+        local choice = e.winnerType or (vote.type ~= "pass" and vote.type or nil)
+        local score = e.winnerValue
+        if not score and e.capture ~= "history" and choice == vote.type then score = vote.value end
+        winnerRoll = {name = e.winner, class = e.winnerClass or vote.class,
+            type = choice, value = score, level = vote.level}
+        sorted[index or #sorted + 1] = winnerRoll
     end
     table.sort(sorted, function(a, b)
         local oa = TYPE_INFO[a.type] and TYPE_INFO[a.type].order or UNDECIDED_ORDER
@@ -309,16 +318,12 @@ local function ParticipantLines(e)
     end)
     local lines = {}
     for _, r in ipairs(sorted) do
-        local winner = r.isWinner or (e.legacy and e.winner == r.name)
-        local classFile = (winner and e.winnerClass) or r.class
-        local left = display.PlayerText(r.name, classFile)
+        local winner = r == winnerRoll
+        local left = display.PlayerText(r.name, r.class)
         if winner then left = left .. "  |cffffd100(" .. L.winner .. ")|r" end
-        local rollType = winner and (e.winnerType or r.type) or r.type
-        local value = r.value
-        if winner and (e.winnerValue ~= nil or e.capture == "history") then value = e.winnerValue end
-        local right = RollText(rollType, value)
-        if rollType == "undecided" and IsActive(e) then right = Label("Waiting", "Ожидание") end
-        local kind = CheckGear(e, r, classFile, rollType)
+        local right = RollText(r.type, r.value)
+        if r.type == "undecided" and IsActive(e) then right = Label("Waiting", "Ожидание") end
+        local kind = CheckGear(e, r)
         lines[#lines + 1] = { player = left, choice = right, warning = kind }
     end
     return lines
@@ -566,7 +571,20 @@ main:SetResizeBounds(MAIN_WIDTH, MIN_WINDOW_HEIGHT, MAIN_WIDTH, MAX_WINDOW_HEIGH
 main:EnableMouse(true)
 main:RegisterForDrag("LeftButton")
 main:SetClampedToScreen(true)
-main:SetPoint("CENTER", UIParent, "CENTER", 400, 0)
+function main:ResetPosition()
+    local width = ns.ReadAPI(UIParent.GetWidth, UIParent)
+    local offset = finite(width) and math.min(400, math.max(0, (width - MAIN_WIDTH) / 2 - 8)) or 0
+    self:ClearAllPoints()
+    if self.history and self.history:IsShown() then
+        local right = offset + MAIN_WIDTH / 2
+        if finite(width) then right = math.max(right, HISTORY_WIDTH - width / 2) end
+        self:SetPoint("TOPRIGHT", UIParent, "CENTER", right, self:GetHeight() / 2)
+    else
+        self:SetPoint("CENTER", UIParent, "CENTER", offset, 0)
+    end
+    if self.options and self.options.appearancePicker then self.options.appearancePicker:Relayout() end
+end
+main:ResetPosition()
 main:SetScript("OnDragStart", main.StartMoving)
 local function SaveMainPosition()
     local p, _, rp, x, y = main:GetPoint()
@@ -590,17 +608,28 @@ local function RestoreMainPosition()
     main:SetUserPlaced(true)
 end
 
-local function KeepMainTopRight()
-    local right, top = main:GetRight(), main:GetTop()
-    if finite(right) and finite(top) then
-        main:ClearAllPoints()
-        main:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", right, top)
+local function KeepMainTopRight(targetWidth, onlyIfOutside)
+    local right, top = ns.ReadAPI(main.GetRight, main), ns.ReadAPI(main.GetTop, main)
+    if not finite(right) or not finite(top) then return end
+    local width, height = ns.ReadAPI(UIParent.GetWidth, UIParent), ns.ReadAPI(UIParent.GetHeight, UIParent)
+    if not finite(width) or not finite(height) or width <= 0 or height <= 0 then return end
+    local x = math.min(width, math.max(targetWidth or main:GetWidth(), right))
+    local y = math.min(height, math.max(main:GetHeight(), top))
+    if onlyIfOutside and x == right and y == top then return end
+    main:ClearAllPoints()
+    if targetWidth and right < targetWidth and width >= targetWidth then
+        -- Near the left edge, expand from the left so closing History restores the list.
+        local left = math.max(0, math.min(right - main:GetWidth(), width - targetWidth))
+        main:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, y)
+    else
+        main:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", x, y)
     end
 end
 
 main:SetScript("OnDragStop", function(self)
     self:StopMovingOrSizing()
     if self.history:IsShown() or self.options:IsShown() then KeepMainTopRight() end
+    if self.options:IsShown() then self.options.appearancePicker:Relayout() end
     SaveMainPosition()
 end)
 
@@ -943,6 +972,7 @@ ns.LiveView.PlayerStats = function(player)
     if not visit or player.guid == false then return end
     local _, players = hist:VisitStats(visit)
     local row = players[player.name]
+    if row and player.namesake and not (row.guid and player.guid) then return end
     if row and not (row.class and player.class and row.class ~= player.class)
         and not (row.guid and player.guid and row.guid ~= player.guid) then
         return row, visit
@@ -1033,7 +1063,8 @@ local function BuildEntries(presentationOnly)
         include = function(entry) return ns.History.IsPlayerWin(entry, fullName, firstName, playerClass) end
     end
     local function addEntry(entry, day)
-        local key = entry.visit and entry.visit.id or (entry.legacy and "legacy" or "outside")
+        local key = entry.visit and (entry.visit.id .. ":" .. entry.visit.startedAt)
+            or (entry.legacy and "legacy" or "outside")
         if day then key = day .. ":" .. key end
         local group = byVisit[key]
         if not group then
@@ -1146,7 +1177,7 @@ local function BuildEntries(presentationOnly)
                 hoverRow = nil
             end
             local prefix = date("%H:%M", e.t)
-            if participant and e.winner and participant.type ~= "pass" then
+            if participant and e.winner and participant.type ~= "pass" and participant.type ~= "undecided" then
                 prefix = prefix .. ns.Locale.Separator() .. Label("Lost", "Проигрыш")
             end
             local item = "|cff9a9a9a" .. prefix .. "|r " .. e.link
@@ -1210,6 +1241,8 @@ do
     box:SetPoint("TOPLEFT", 12, -HISTORY_TOP)
     box:SetPoint("TOPRIGHT", needOnly, "TOPLEFT", -6, 1)
     box:SetHeight(20)
+    local left, right, top, bottom = box:GetTextInsets()
+    box:SetTextInsets(math.max(left, 16), math.max(right, 18), top, bottom)
     box:SetAutoFocus(false)
     box:SetMaxLetters(512)
     box:Hide()
@@ -1380,7 +1413,7 @@ function hist.Toggle()
         hist:Hide()
     else
         main:Show()
-        KeepMainTopRight()
+        KeepMainTopRight(HISTORY_WIDTH)
         hist:Show()
         ApplyHistorySize()
         EnsureSelected()
@@ -1503,7 +1536,9 @@ end
 
 local function AddSalePrices(tooltip, link, vendor)
     if vendor then tooltip:AddDoubleLine(Label("Vendor", "Торговец"), vendor) end
-    local api = Auctionator and Auctionator.API and Auctionator.API.v1
+    local provider = ns.CleanValue(Auctionator, "table")
+    local versions = provider and ns.CleanValue(provider.API, "table")
+    local api = versions and ns.CleanValue(versions.v1, "table")
     local getPrice = api and api.GetAuctionPriceByItemLink
     if type(getPrice) ~= "function" then return end
     local ok, copper = pcall(getPrice, ADDON, link)
@@ -1821,12 +1856,11 @@ local function ComparisonParticipant(entry, name)
     local found, class
     for _, roll in ipairs(entry.rolls) do
         if roll.name == name then
-            if found then return false, "ambiguous" end
+            if found or ns.History.ConflictsWithWinner(entry, roll) then return false, "ambiguous" end
             found, class = true, roll.class
         end
     end
     if entry.winner == name then
-        if class and entry.winnerClass and class ~= entry.winnerClass then return false, "ambiguous" end
         return true, class or entry.winnerClass
     end
     return found == true, class
@@ -1880,10 +1914,14 @@ local function DrawEquipped(snapshot, status, state, historical)
     ShowComparisonTooltip(equippedTooltip, equipped, equippedStatus)
 end
 
+local function InspectedGUID(snapshot)
+    local observation = snapshot and inspectionObservations[snapshot]
+    return observation and observation.guid or snapshot and snapshot.guid
+end
+
 local function SavedInspection(entry, name, class, guid)
     local snapshot = entry.inspections and entry.inspections[name]
-    local observation = snapshot and inspectionObservations[snapshot]
-    local inspectedGUID = observation and observation.guid or snapshot and snapshot.guid
+    local inspectedGUID = InspectedGUID(snapshot)
     if snapshot and snapshot.class == class and guid ~= false
         and (not guid or guid == inspectedGUID) then return snapshot, inspectedGUID end
 end
@@ -2268,7 +2306,7 @@ refresh = function(key, presentationOnly)
     if hist:IsShown() then
         local changedDay = EnsureSelected()
         if key and not changedDay then
-            if hist.searchTerms or key == selectedDay then BuildEntries() end
+            if hist.searchTerms or key == selectedDay or hist.expandedVisit then BuildEntries() end
             UpdateDayCount(key)
         else
             BuildDayList()
@@ -2503,11 +2541,16 @@ function main:CreateDisplayControls(parent, anchor, point, x, y)
     ns.Appearance.Bind(function()
         local function fit(button, text, caption, limit, fallback)
             local width = display.MeasureText(text, caption)
-            if width and width > limit then caption = fallback end
+            if width and width > limit then
+                caption = fallback
+                width = display.MeasureText(text, caption)
+            end
             text:SetText(caption)
-            width = display.MeasureText(text, caption)
+            -- Measurements can change as a hidden settings page acquires its final scale.
+            -- Give the label its full column, keeping the hit area close to the text.
+            text:SetJustifyH("LEFT")
+            text:SetWidth(limit)
             width = math.min(limit, (width and width > 0 and width or display.LabelWidth(text)) + 2)
-            text:SetWidth(width)
             button:SetHitRectInsets(0, -width - 2, 0, 0)
         end
         fit(alert, alertLabel, Label("First Need", "Первый Need"), 100, "1 " .. Label("Need", "Нужда"))
@@ -2777,6 +2820,8 @@ do
     local jobs, seen, timer = {}, setmetatable({}, { __mode = "k" }), nil
     local function IsStillEligible(job)
         local entry, name = job.entry, job.name
+        local current = seen[entry] and seen[entry][name]
+        if not current or (current.requireGUID and not capture:GetParticipantGUID(entry, name)) then return false end
         if entry.done and entry.winner == name then return true end
         if job.phase == "need" then
             for _, roll in ipairs(entry.rolls) do
@@ -2875,6 +2920,13 @@ do
         if entry.legacy or entry.ambiguous or entry.stale or entry.closed or time() - entry.t > 180 then return end
         local tried = seen[entry] or {}
         seen[entry] = tried
+        -- A late reply for an earlier name-only request must not be accepted
+        -- if a subsequent binding appeared and then went missing again.
+        for name, previous in pairs(tried) do
+            if not previous.requireGUID and capture:GetParticipantGUID(entry, name, "invalidate") then
+                previous.requireGUID = true
+            end
+        end
         local function Add(name, class, phase)
             if not name or not class then return end
             local guid = capture:GetParticipantGUID(entry, name)
@@ -2883,6 +2935,7 @@ do
             if not unique or currentClass ~= class or guid == false
                 or (saved and saved.atDrop and (phase ~= "winner" or CompleteDropInspection(saved))) then return end
             local previous = tried[name]
+            if not guid and previous and previous.requireGUID then return end
             if previous and (previous.class ~= class or (previous.guid and guid and previous.guid ~= guid)) then
                 -- Remove contradicted requests. A missing GUID alone is not a correction.
                 for index = #jobs, 1, -1 do
@@ -2892,7 +2945,7 @@ do
                 previous = nil
             end
             if not previous or previous.guid ~= guid then
-                previous = {guid = guid, class = class}
+                previous = {guid = guid, class = class, requireGUID = guid ~= nil}
                 tried[name] = previous
             end
             if previous[phase] then return end
@@ -3009,6 +3062,15 @@ local function RecordDrop(entry, isNew, skipInspection)
         end
     else
         activeEntries[entry] = nil
+    end
+    -- Capture's GUID bindings expire on reload. Retire contradicted gear while
+    -- both identities are known, retaining it during masked or ambiguous reads.
+    if entry.inspections then
+        for name, snapshot in pairs(entry.inspections) do
+            local guid, inspected = capture:GetParticipantGUID(entry, name, "invalidate"), InspectedGUID(snapshot)
+            if guid and inspected and guid ~= inspected then entry.inspections[name] = nil end
+        end
+        if not next(entry.inspections) then entry.inspections = nil end
     end
     TransferConfirmedInspections(entry)
     if worldReady and not skipInspection then QueueDropInspections(entry) end
@@ -3140,6 +3202,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, ...)
             UpdateVisibility()
             main:UpdateMinimapButton()
             refresh()
+            KeepMainTopRight(nil, true)
         end
     elseif db then
         if event == "PLAYER_ENTERING_WORLD" then
@@ -3168,11 +3231,13 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, ...)
                 ApplyHistorySize()
                 ApplyWindowHeight()
                 FitHistory()
+                KeepMainTopRight(nil, true)
                 if detailAnchor == hist then PlaceComparison() end
             else
                 StopSizing()
                 main:SetResizeBounds(MAIN_WIDTH, MIN_WINDOW_HEIGHT, MAIN_WIDTH, WindowHeightLimit())
                 if main.options:IsShown() then ApplyWindowHeight() else DrawMain() end
+                KeepMainTopRight(nil, true)
                 PlaceComparison(main)
             end
         elseif event == "ZONE_CHANGED_NEW_AREA" then
@@ -3232,8 +3297,7 @@ SlashCmdList.LOOTROLLSPLUS = function(msg)
         print("|cff80c0ffLoot Rolls Plus|r: " .. L.daysSet:format(db.maxDays))
     elseif msg == "pos" then
         db.pos = nil
-        main:ClearAllPoints()
-        main:SetPoint("CENTER", UIParent, "CENTER", 400, 0)
+        main:ResetPosition()
         if details:IsShown() and (detailAnchor == main or detailAnchor == hist) then
             QueueComparisonPlacement()
         end

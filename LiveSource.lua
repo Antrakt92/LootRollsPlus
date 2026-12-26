@@ -122,7 +122,7 @@ end
 local function samePlayer(a, b)
     if not a or not b then return a == b end
     return a.name == b.name and a.class == b.class and a.guid == b.guid and a.state == b.state
-        and a.roll == b.roll and a.isSelf == b.isSelf
+        and a.roll == b.roll and a.isSelf == b.isSelf and a.namesake == b.namesake
 end
 
 local function sameSnapshot(a, b)
@@ -180,6 +180,7 @@ local function trackGUIDs(observation, row, rosterComplete, names)
     local masked = observation.maskedNames
     local winner = row.winner
     if winner then
+        winner.namesake = names[winner.name] == false or (not rosterComplete and masked and masked[winner.name])
         if not winner.guid and ((masked and masked[winner.name]) or names[winner.name] == false) then
             winner.guid = false
         end
@@ -194,6 +195,7 @@ local function trackGUIDs(observation, row, rosterComplete, names)
     local seen = masked and {}
     for _, roll in ipairs(row.rolls) do
         local blocked = masked and masked[roll.name]
+        roll.namesake = names[roll.name] == false or (not rosterComplete and blocked)
         if not roll.guid and (blocked or observation.maskedWinner == roll.name
             or names[roll.name] == false) then roll.guid = false end
         if blocked then
@@ -404,9 +406,10 @@ end
 
 local function isReplacementStart(observation, start)
     if start - observation.start > START_TOLERANCE then return true end
-    -- A settled occurrence or a newly mounted frame with a forward countdown
-    -- supplies stronger evidence. Keep millisecond rounding for repeated STARTs.
-    return (observation.finished == true or observation.recheckStart == "anchor")
+    -- Check a new frame or a settled occurrence more strictly, including two
+    -- STARTs before the first render. Allow millisecond rounding on duplicates.
+    return (observation.finished == true or observation.recheckStart == "anchor"
+        or (observation.promptFrame and not observation.rendered))
         and start > observation.start and not sameStart(start, observation.start)
 end
 
@@ -520,6 +523,7 @@ local function frameVisible(frame)
 end
 
 local function geometryChanged(observation, anchor)
+    observation.promptFrame = anchor
     local left, right = number(read(anchor.GetLeft, anchor)), number(read(anchor.GetRight, anchor))
     local top, bottom = number(read(anchor.GetTop, anchor)), number(read(anchor.GetBottom, anchor))
     local scale = number(read(anchor.GetEffectiveScale, anchor))
@@ -531,6 +535,30 @@ local function geometryChanged(observation, anchor)
         observation.lastPromptBounds = {left = left, right = right, bottom = bottom, top = top, scale = scale}
     end
     return changed
+end
+
+-- START sometimes arrives with the prompt already laid out. Save that position
+-- before a same-frame vote can remove it. Queued rolls have no position yet.
+local function visiblePrompt(id)
+    local container = clean(_G.GroupLootContainer, "table")
+    local frames = container and clean(container.rollFrames, "table")
+    if not frames then return end
+    local prompt
+    for slot, frame in pairs(frames) do
+        if key(slot) and clean(frame, "table") and key(frame.rollID) == id and frameVisible(frame) then
+            if prompt then return end
+            prompt = frame
+        end
+    end
+    return prompt
+end
+
+local function checkPromptChange(observation, anchor)
+    if anchor and observation.promptFrame and anchor ~= observation.promptFrame and confirmedStart(observation) then
+        observation.recheckStart = "anchor"
+        observation.anchorCheckUntil = nil
+        observation.anchorChoice, observation.lastPromptBounds = nil, nil
+    end
 end
 
 local function keepAfterChoice(observation, now)
@@ -662,12 +690,7 @@ function Source:Refresh(scanHistory)
             -- A restricted countdown can outlast the stale-link reread window.
             -- A different visible frame also warrants a fresh countdown read:
             -- the next START can arrive before the first roll's result or cancel.
-            local previousAnchor = observation.rendered and observation.rendered.anchor
-            if anchor and previousAnchor and anchor ~= previousAnchor and confirmedStart(observation) and not recheckDetached then
-                observation.recheckStart = "anchor"
-                observation.anchorCheckUntil = nil
-                observation.anchorChoice, observation.lastPromptBounds = nil, nil
-            end
+            if not recheckDetached then checkPromptChange(observation, anchor) end
             local recheckAnchor = observation.recheckStart == "anchor"
             if observation.recheckStart and (not recheckAnchor or observation.anchorCheckUntil ~= false) then
                 local timing = {}
@@ -1135,6 +1158,8 @@ function Source:OnEvent(event, first, second, replay)
             local retirements = replay and replay.retirements or self.retired
             local prior = not observation.identity and previousPopup(retirements, id, observedAt)
             local previousIdentity = observation.identity or (prior and prior.identity)
+            local prompt = not replay and visiblePrompt(id)
+            checkPromptChange(observation, prompt)
             if identity and previousIdentity and identity ~= previousIdentity then
                 if not observation.recheckLinkUntil then
                     preserveUnresolvedOverlap(self.observations, observation)
@@ -1157,7 +1182,14 @@ function Source:OnEvent(event, first, second, replay)
                     observation.recheckStart = observation.recheckStart or true
                 end
             end
-            updateObservationStart(observation, id, historyTime, second, true)
+            local initialRemaining = updateObservationStart(observation, id, historyTime, second, true)
+            local countdown = initialRemaining or remaining
+            if prompt and now and identity and countdown then
+                if geometryChanged(observation, prompt) and observation.rendered then self.forceRefresh = true end
+                if observation.lastPromptBounds and not observation.promptDeadline then
+                    observation.promptDeadline = now + countdown / 1000
+                end
+            end
             observation.seenAt = now
             if not identity and observation.maskedStartAt == nil then observation.maskedStartAt = observedAt end
             if identity then

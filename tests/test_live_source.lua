@@ -263,6 +263,7 @@ for _, scenario in ipairs({"masked", "toggle", "visible namesakes"}) do
     emit("LOOT_HISTORY_UPDATE_DROP", 77, 17)
     advance()
     assert(expect(live, 601).rolls[1].guid == "B")
+    assert(expect(live, 601).rolls[1].namesake, "a partial roster must not authorize statistics by name")
     first.playerGUID, current.rollInfos = nil, {first}
     emit("LOOT_HISTORY_UPDATE_DROP", 77, 17)
     advance()
@@ -325,6 +326,98 @@ for _, cancel in ipairs({"CANCEL_LOOT_ROLL", "CANCEL_ALL_LOOT_ROLLS"}) do
     assert(count <= 40, "disabled START/cancel churn must be bounded")
 end
 
+local function positionedPopup(id, started)
+    local prompt = popup(id, 1, link, started)
+    function prompt:GetLeft() return 300 end
+    function prompt:GetRight() return 510 end
+    function prompt:GetTop() return 450 end
+    function prompt:GetBottom() return 400 end
+    function prompt:GetEffectiveScale() return 1 end
+    return prompt
+end
+
+-- A click (or a key binding) can consume a visible prompt before the next OnUpdate.
+for _, scenario in ipairs({"vote", "early cancel", "cancel", "hidden", "masked", "different",
+    "queued", "duplicate", "missing geometry", "masked timer", "expired"}) do
+    reset()
+    local live = newSource()
+    local id = 6009
+    local prompt = positionedPopup(id, scenario == "expired" and clock - 61)
+    if scenario == "missing geometry" then function prompt:GetLeft() return secret end end
+    if scenario == "hidden" then prompt:Hide() end
+    if scenario == "masked" then prompt.rollID = secret end
+    if scenario == "different" then prompt.rollID = id + 1 end
+    if scenario == "queued" then
+        GroupLootContainer.rollFrames = {}
+        popup(id, nil, link)
+    end
+    if scenario == "duplicate" then popup(id, 2, link) end
+    local current = drop(6011, clock, link, {need, player("Self", "DRUID", 3, nil, true)})
+    drops[77] = {current}
+    local countdown = GetLootRollTimeLeft
+    if scenario == "masked timer" then GetLootRollTimeLeft = function() return secret end end
+    emit("START_LOOT_ROLL", id, 60000)
+    GetLootRollTimeLeft = countdown
+    GroupLootContainer.rollFrames, GroupLootContainer.waitingRolls, rolls[id] = {}, {}, nil
+    if scenario == "early cancel" or scenario == "cancel" then emit("CANCEL_LOOT_ROLL", id) end
+    if scenario ~= "cancel" then choiceHooks.RollOnLoot(id, 2) end
+    advance(0.1)
+    if scenario == "vote" or scenario == "early cancel" then
+        local row = expect(live, id)
+        assert(row.detached and row.detached.left == 300 and #row.rolls == 2, scenario)
+        current.winner = need
+        emit("LOOT_HISTORY_UPDATE_DROP", 77, 6011)
+        advance()
+        assert(not lookup(live, id), "the fast choice must close on award")
+    else
+        assert(not lookup(live, id), "must not invent a retained card for " .. scenario)
+    end
+end
+
+do
+    reset()
+    local live, notices = newSource()
+    local prompt = positionedPopup(898)
+    emit("START_LOOT_ROLL", 898, 60000)
+    advance()
+    local before = notices.count
+    function prompt:GetLeft() return 320 end
+    emit("START_LOOT_ROLL", 898, 60000)
+    advance()
+    assert(notices.count == before + 1, "an early measurement must still notify the view when a prompt moves")
+end
+
+-- Two visible prompts may recycle the same ID and item before the first update.
+for _, scenario in ipairs({"cancel", "replaced", "remount", "rendered", "same frame", "no second vote"}) do
+    reset()
+    local live = newSource()
+    local id = 987
+    local first = positionedPopup(id)
+    drops[77] = {drop(23, clock, link, {need})}
+    emit("START_LOOT_ROLL", id, 60000)
+    if scenario == "rendered" then advance() end
+    if scenario == "cancel" or scenario == "no second vote" then
+        choiceHooks.RollOnLoot(id, 2)
+        emit("CANCEL_LOOT_ROLL", id)
+    end
+    if scenario ~= "remount" then clock = clock + 0.016 end
+    local second = positionedPopup(id)
+    if scenario == "same frame" then second, GroupLootContainer.rollFrames[1] = first, first end
+    function second:GetLeft() return 450 end
+    function second:GetRight() return 660 end
+    emit("START_LOOT_ROLL", id, 60000)
+    GroupLootContainer.rollFrames, rolls[id] = {}, nil
+    if scenario ~= "no second vote" then choiceHooks.RollOnLoot(id, 2) end
+    advance(0.1)
+    if scenario == "no second vote" then
+        assert(not lookup(live, id), "must not carry the first vote into a new prompt")
+    else
+        local row = expect(live, id)
+        assert(row.detached and row.detached.left == 450 and #row.rolls == 0,
+            "must not carry old votes or positions into a fast replacement: " .. scenario)
+    end
+end
+
 for _, options in ipairs({
     {hook = "RollOnLoot", cancel = "before", finish = "winner"},
     {hook = "RollOnLoot", firstFrame = true, finish = "winner"},
@@ -358,12 +451,7 @@ for _, options in ipairs({
     reset()
     local id = 6010
     local liveSource = options.firstFrame and newSource()
-    local prompt = popup(id, 1, link)
-    function prompt:GetLeft() return 300 end
-    function prompt:GetRight() return 510 end
-    function prompt:GetTop() return 450 end
-    function prompt:GetBottom() return 400 end
-    function prompt:GetEffectiveScale() return 1 end
+    local prompt = positionedPopup(id)
     local current = drop(6011, clock, link, {waiting})
     drops[77] = {current}
     if options.firstFrame then
@@ -973,6 +1061,8 @@ for _, event in ipairs({"LOOT_HISTORY_UPDATE_DROP", "LOOT_HISTORY_UPDATE_ENCOUNT
         emit(event, 77, 17)
         advance()
         assert(expect(source, 606).winner.guid == "Player-Mage")
+        assert(expect(source, 606).winner.namesake and expect(source, 606).rolls[1].namesake,
+            "a hidden vote must still disambiguate both the winner and the player")
     end
     for _, target in ipairs({"participant", "winner"}) do
         reset()
@@ -2119,12 +2209,7 @@ end
 for _, scenario in ipairs({"countdown", "item", "replacement", "expiredHint", "disable", "completion", "cancel", "expiry"}) do
     reset()
     local id = 45010
-    local prompt = popup(id, 1, link)
-    function prompt:GetLeft() return 300 end
-    function prompt:GetRight() return 510 end
-    function prompt:GetTop() return 450 end
-    function prompt:GetBottom() return 400 end
-    function prompt:GetEffectiveScale() return 1 end
+    local prompt = positionedPopup(id)
     local start = clock
     local current = drop(45011, start, link, {waiting})
     drops[77] = {current}
@@ -2339,12 +2424,7 @@ for _, scenario in ipairs({"refresh", "START", "second anchor"}) do
     advance(0.35)
     emit("START_LOOT_ROLL", id, 60000)
     local nextStart = clock
-    local replacement = popup(id, 1, link, nextStart)
-    function replacement:GetLeft() return 300 end
-    function replacement:GetRight() return 510 end
-    function replacement:GetTop() return 450 end
-    function replacement:GetBottom() return 400 end
-    function replacement:GetEffectiveScale() return 1 end
+    local replacement = positionedPopup(id, nextStart)
     local readCountdown = GetLootRollTimeLeft
     GetLootRollTimeLeft = function() return (start + 60 - clock) * 1000 end
     advance()

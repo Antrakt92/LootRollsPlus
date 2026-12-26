@@ -325,6 +325,14 @@ local function playerNames(fullName, shortName)
     return fullName, shortName
 end
 
+-- A separate API winner can share both the name and class of a voter.
+-- Do not reconnect these records by name after the in-memory GUIDs expire.
+function History.ConflictsWithWinner(entry, roll)
+    return entry.winner == roll.name and ((entry.capture == "history" and not roll.isWinner)
+        or (entry.winnerClass and roll.class and roll.class ~= entry.winnerClass)
+        or (roll.type == "pass" and not roll.isWinner))
+end
+
 function History.IsPlayerWin(entry, fullName, shortName, playerClass)
     if not clean(entry, "table") or entry.done ~= true or entry.ambiguous or entry.allpassed then return false end
     local winner = plainText(entry.winner)
@@ -340,7 +348,7 @@ function History.IsPlayerWin(entry, fullName, shortName, playerClass)
     for _, roll in ipairs(entry.rolls or {}) do
         local name = plainText(roll.name)
         if name == winner or (not exact and name and name == fullName) then
-            if found then return false end
+            if found or History.ConflictsWithWinner(entry, roll) then return false end
             found = true
             local class = plainText(roll.class)
             if not exact and playerClass and class and class ~= playerClass then return false end
@@ -366,7 +374,7 @@ local function votes(entry)
         local roll = players[winner]
         if roll == nil then
             players[winner] = {name = winner, type = entry.winnerType, class = entry.winnerClass}
-        elseif roll and entry.winnerClass and roll.class and roll.class ~= entry.winnerClass then
+        elseif roll and History.ConflictsWithWinner(entry, roll) then
             players[winner] = false
         end
     end
@@ -375,6 +383,7 @@ end
 
 local function voteType(entry, roll, won)
     if won and entry.winnerType then return entry.winnerType end
+    if won and roll.type == "pass" then return end
     if not entry.allpassed or roll.type == "pass" then return roll.type end
 end
 
