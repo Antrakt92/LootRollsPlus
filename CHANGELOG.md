@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.7.0 — 26-Dec-2026 — Run summaries, player search and First Need
+
+### Live rolls
+
+- Hover a player to see their Need, Greed and Pass counts for this run, including how many items they won with Need or Greed.
+- Turn on **First Need** in Options to highlight the panel when someone picks Need. The highlight ends when you vote. It's off by default.
+- After you vote, hover the item icon beside the remaining rolls to see what's being rolled for.
+- Fixed a case where voting before the first screen update made the panel disappear. When two identical items drop in quick succession, the second panel no longer inherits the first item's votes or position.
+- Reduced overlap between roll panels, the expanded raid list and Pawn when the game temporarily stops reporting a loot window's position.
+
+### History and equipment
+
+- Click a dungeon or raid name in **History** to see everyone's choices and wins for that run. Separate runs stay distinct, and the totals keep updating across midnight.
+- Search across dates for any participant, including players who lost. Turn on **Need only** to narrow the results to Need rolls. You can combine this with **My wins**.
+- Click a player's **Lost** result to compare the drop with their recorded gear. If no gear was saved for that roll, History says so.
+- Corrected rolls now appear in the right order. Imported results show the winner once, and pending choices no longer count as losses.
+- Fixed cases where players with the same name could share results or equipment after a reload. Late inspection replies for a previous winner are ignored.
+- Item comparisons still show the vendor price when Auctionator's price lookup is unavailable.
+
+### Fonts and layout
+
+- With a compatible version of Antrakt Fonts, Shift-click **Font** to search and compare fonts. A regular click opens the usual list.
+- Loot Rolls Plus checks whether a shared font can display the characters in a name or label and switches to a fallback when needed.
+- The window stays on screen after UI scale changes and `/lrplus pos`. Opening History near the left edge no longer shifts the roll list permanently.
+- Fixed clipped option labels and added space between search text and the icons on either side. Added translations for the new controls and run summaries.
+
 ## 1.6.8 — 20-Dec-2026 — Live rolls, equipment and History
 
 - The live panel stays visible when you vote as soon as the loot prompt appears.
