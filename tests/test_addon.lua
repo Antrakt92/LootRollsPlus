@@ -1833,6 +1833,35 @@ nativeRow:GetScript("OnClick")(nativeRow)
 nativeRow:GetScript("OnClick")(nativeRow)
 assert(not rightCard.tooltipLink, "reopening must not inspect a same-name replacement of the native winner")
 contains(rightCard.value, "Player is unavailable in your group")
+do
+    local entry = nativeRow.entry
+    SlashCmdList.LOOTROLLSPLUS("history")
+    local filter = LootRollsPlusMyWins
+    filter:GetScript("OnClick")(filter)
+    local function containsWinner()
+        for _, child in ipairs(LootRollsPlusHistoryScroll.scrollChild.children) do
+            if child:IsVisible() and child.entry == entry then return true end
+        end
+    end
+    assert(not containsWinner(), "a different GUID with the same name and class must not appear in My wins")
+    nativeSelf.playerGUID = "Player-Test"
+    fire("LOOT_HISTORY_UPDATE_DROP", 20, 19)
+    assert(containsWinner(), "a corrected winner must be included without reopening the filter")
+    nativeSelf.playerGUID = "Player-Replacement"
+    fire("LOOT_HISTORY_UPDATE_DROP", 20, 19)
+    assert(not containsWinner())
+    nativeSelf.playerGUID = nil
+    fire("LOOT_HISTORY_UPDATE_DROP", 20, 19)
+    assert(not containsWinner(), "a missing GUID must not make a confirmed namesake my win")
+    nativeSelf.playerGUID = "Player-Replacement"
+    fire("LOOT_HISTORY_UPDATE_DROP", 20, 19)
+    fire("LOOT_HISTORY_CLEAR_HISTORY")
+    filter:GetScript("OnClick")(filter)
+    filter:GetScript("OnClick")(filter)
+    assert(not containsWinner(), "clearing Blizzard history must not forget the saved winner's identity")
+    filter:GetScript("OnClick")(filter)
+    SlashCmdList.LOOTROLLSPLUS("history")
+end
 
 -- A synchronously loaded Item object can still lack instant gear metadata.
 local partial = "|cnIQ2:|Hitem:199::::::::|h[Partially cached robe]|h|r"

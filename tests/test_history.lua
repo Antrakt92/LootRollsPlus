@@ -40,6 +40,11 @@ do
         if name == "Ёж" then return entry == first and "a" or "b" end
     end)
     assert(not identities["Ёж"], "different GUIDs must not be combined")
+    local _, partial = History.VisitStats(days, keys, run, old, function(entry)
+        if entry == second then return false end
+    end)
+    assert(partial["Ёж"] and partial["Ёж"].need == 1 and partial["Ёж"].won == 0 and partial["Ёж"].pass == 1,
+        "one unreadable roster must not erase a player's confirmed choices from the rest of the run")
     local memo = {}
     local function search(query, needOnly)
         return History.SearchPage(days, keys, History.SearchTerms(query) or {}, 1, 60, nil, memo, needOnly)
@@ -254,6 +259,28 @@ assert(not History.IsPlayerWin({done = true, winner = "Self", rolls = {{name = "
     "Self Surname", "Self", "PALADIN"))
 assert(History.IsPlayerWin({done = true, winner = "Self", winnerClass = "PALADIN"},
     "Self Surname", "Self", "PALADIN"))
+do
+    local win = {done = true, winner = "Self Surname", winnerClass = "MAGE"}
+    local function mine(guid)
+        return History.IsPlayerWin(win, "Self Surname", "Self", "PALADIN", "Player-1", function() return guid end)
+    end
+    assert(not mine(), "a full name cannot override a class conflict")
+    win.winnerClass = "PALADIN"
+    win.inspections = {["Self Surname"] = {atDrop = true, guid = "Player-2"}}
+    assert(not mine(), "a stored inspection can rule out an otherwise identical winner after reload")
+    assert(mine("Player-1") and not mine(false), "prefer current bindings and reject explicit ambiguity")
+    win.inspections["Self Surname"].atDrop = nil
+    assert(mine() and not mine("Player-2"), "only at-drop inspections are evidence of the original winner")
+    win.rolls = {{name = "Self Surname", class = "MAGE", type = "need"}}
+    assert(not mine())
+    win.winner, win.rolls[1].class, win.rolls[1].type = "Self", "PALADIN", "pass"
+    assert(not mine(), "a short winner name cannot claim the full participant's Pass")
+    win.capture, win.rolls[1].type, win.rolls[1].isWinner = "history", "need", false
+    assert(not mine(), "a short name cannot turn a confirmed non-winner into the winner")
+    win.rolls = {{name = "Self", isWinner = true}, {name = "Self Other"}}
+    assert(mine("Player-1") and not mine() and not mine("Player-2"),
+        "a unique matching GUID resolves a short winner name even with another surname")
+end
 
 assert(not History.IsPlayerWin({done = true, winner = "Self", winnerClass = "MAGE"},
     "Self", nil, "PALADIN"), "a full-name API returning only a first name cannot override a class mismatch")

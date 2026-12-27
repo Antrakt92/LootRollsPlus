@@ -181,6 +181,68 @@ assert(#row == 0 and #notices == 1 and notices[1].entry == oldEntry and oldEntry
 oldEntry = nil
 
 do
+    for _, hidden in ipairs({"link", "start", "list", "clock"}) do
+        setDrops()
+        local capture = new()
+        capture:Start()
+        local vote = roll("Somebody", "PALADIN", 0, 94)
+        local result = drop(401, clock, {vote}, vote)
+        setDrops(result)
+        emitDrop(capture, 401)
+        assert(#row == 1)
+        row = {}
+        local readClock = C_LootHistory.GetLootHistoryTime
+        if hidden == "link" then result.itemHyperlink = secret
+        elseif hidden == "start" then result.startTime = secret
+        else setDrops() end
+        if hidden == "clock" then
+            advance(30)
+            C_LootHistory.GetLootHistoryTime = function() return secret end
+        end
+        capture:Reset()
+        C_LootHistory.GetLootHistoryTime = readClock
+        if hidden == "start" then result.startTime = clock end
+        result.itemHyperlink = link
+        setDrops(result)
+        emitDrop(capture, 401)
+        assert(#row == 0, "a temporarily missing " .. hidden .. " must not revive a cleared roll")
+        advance(1)
+        result.startTime = clock
+        emitDrop(capture, 401)
+        assert(#row == 1 and row[1].t == wall, "a later roll can reuse the cleared key")
+    end
+end
+
+for _, route in ipairs({"missing", "start", "encounter", "future"}) do
+    setDrops()
+    local capture = new()
+    capture:Start()
+    local old = drop(403, clock)
+    setDrops(old)
+    emitDrop(capture, 403)
+    setDrops()
+    capture:Reset()
+    row = {}
+    advance(2)
+    local fresh = drop(403, secret)
+    fresh.itemHyperlink = otherLink
+    if route ~= "missing" then setDrops(fresh) end
+    if route == "encounter" then capture:HandleEvent("LOOT_HISTORY_UPDATE_ENCOUNTER", 7)
+    else emitDrop(capture, 403) end
+    fresh.startTime = route == "future" and clock + 1 or clock
+    setDrops(old)
+    advance(0.5)
+    assert(#row == 0)
+    setDrops(fresh)
+    advance(0.5)
+    if route == "future" then
+        assert(#row == 0, "a retry cannot authorize a generation that did not yet exist")
+    else
+        assert(#row == 1 and row[1].link == otherLink, "recover a new roll after clearing via " .. route)
+    end
+end
+
+do
     local readRows = C_LootHistory.GetSortedDropsForEncounter
     local winner = roll("Priest", "PRIEST", 3, 92)
     local saved = drop(2702, clock - 1, {winner}, winner)
@@ -636,6 +698,71 @@ local inferredClass = drop(18, clock, {noClass}, noClass)
 setDrops(inferredClass)
 emitDrop(engine, 18)
 assert(row[7].winnerClass == "PALADIN" and row[7].rolls[1].class == "PALADIN")
+
+do
+    for _, full in ipairs({"Mage Frost", "Mage-Realm", "Mage. Frost"}) do
+        Constants = {CharacterNameSeparatorConsts = {CHARACTERNAME_SURNAME_SEPARATOR = ". "}}
+        for _, name in ipairs({full, "Mage"}) do
+            setDrops()
+            local capture = new()
+            capture:Start()
+            local voter = roll(name, "MAGE", 0, 89)
+            voter.playerGUID = "Player-1"
+            local winner = {playerGUID = voter.playerGUID, playerName = name == full and "Mage" or full}
+            setDrops(drop(402, clock, {voter}, winner))
+            emitDrop(capture, 402)
+            assert(row[1].winner == full and row[1].rolls[1].name == full
+                and row[1].rolls[1].isWinner and row[1].winnerValue == 89,
+                "the same GUID with a short name must still identify the winning roster row")
+            assert(capture:GetParticipantGUID(row[1], full) == voter.playerGUID)
+            assert(voter.playerName == name, "never rename Blizzard's record")
+            assert(not ns.FindWinningLootRoll({voter, voter}, winner.playerName, voter.playerGUID))
+            assert(not ns.FindWinningLootRoll({voter}, winner.playerName, "Player-2"))
+            assert(not ns.FindWinningLootRoll({voter}, winner.playerName, false))
+            assert(not ns.FindWinningLootRoll({voter}, winner.playerName, nil))
+            assert(not ns.FindWinningLootRoll({voter}, winner.playerName, voter.playerGUID, "PRIEST"))
+            if name == full then
+                assert(not ns.FindWinningLootRoll({voter}, "Mage Other", voter.playerGUID))
+            end
+            local second = roll("Pal", "PALADIN", 3, 22)
+            drops[1].rollInfos[2] = second
+            emitDrop(capture, 402)
+            for _, person in ipairs({winner, voter}) do
+                second.state, second.roll, second.playerGUID = 0, 67, "Player-New"
+                person.playerGUID = secret
+                emitDrop(capture, 402)
+                assert(row[1].winner == full and row[1].winnerValue == 89 and row[1].rolls[1].isWinner
+                    and row[1].rolls[1].name == full and capture:GetParticipantGUID(row[1], full) == false,
+                    "a masked refresh cannot split a confirmed winner or authorize inspection")
+                assert(row[1].rolls[2].value == 67 and capture:GetParticipantGUID(row[1], "Pal") == "Player-New",
+                    "the same update still replaces another player's vote and GUID together")
+                person.playerGUID = "Player-1"
+                advance(0.5)
+                assert(capture:GetParticipantGUID(row[1], full) == "Player-1")
+                local read, calls = C_LootHistory.GetSortedInfoForDrop, 0
+                C_LootHistory.GetSortedInfoForDrop = function(encounter, key)
+                    if key == 402 then calls = calls + 1 end
+                    return read(encounter, key)
+                end
+                emitDrop(capture, 402)
+                advance(0.5)
+                C_LootHistory.GetSortedInfoForDrop = read
+                assert(calls == 1, "a confirmed full winner clears the temporary short-name restriction")
+            end
+            drops[1].winner = nil
+            emitDrop(capture, 402)
+            assert(row[1].rolls[1].name == full and row[1].rolls[1].isWinner
+                and capture:GetParticipantGUID(row[1], full) == "Player-1",
+                "the matching roster GUID remains evidence when the separate winner briefly vanishes")
+            drops[1].winner = winner
+            winner.playerName, voter.playerName = "Mage", "Mage"
+            emitDrop(capture, 402)
+            assert(row[1].winner == full and row[1].rolls[1].name == full,
+                "short labels on the same GUID do not overwrite a known surname")
+        end
+        Constants = nil
+    end
+end
 
 setDrops()
 engine = new()
@@ -1517,6 +1644,41 @@ for _, event in ipairs({"LOOT_HISTORY_UPDATE_DROP", "LOOT_HISTORY_UPDATE_ENCOUNT
 end
 
 for _, event in ipairs({"LOOT_HISTORY_UPDATE_DROP", "LOOT_HISTORY_UPDATE_ENCOUNTER"}) do
+    for _, outcome in ipairs({"empty", "short", "removed", "reused"}) do
+        setDrops()
+        engine = new()
+        engine:Start()
+        local voter = roll("Somebody", "PALADIN", 0, 76)
+        local result = drop(32610, clock, {terminalVote, voter})
+        setDrops(result)
+        emitDrop(engine, 32610)
+        result.rollInfos = outcome == "empty" and {} or {terminalVote}
+        result.winner = terminalVote
+        local getDrop, reads = C_LootHistory.GetSortedInfoForDrop, 0
+        C_LootHistory.GetSortedInfoForDrop = function(encounter, key)
+            if key == 32610 then reads = reads + 1 end
+            return getDrop(encounter, key)
+        end
+        engine:HandleEvent(event, 7, 32610)
+        assert(row[1].done and row[1].winnerValue == 87 and #row[1].rolls == #result.rollInfos)
+        reads = 0
+        advance(0.5)
+        if outcome == "reused" then result.startTime = clock end
+        if outcome ~= "removed" then result.rollInfos = {terminalVote, voter} end
+        for _ = 1, 5 do advance(0.5) end
+        C_LootHistory.GetSortedInfoForDrop = getDrop
+        assert(#row == 1 and row[1].winnerValue == 87)
+        if outcome == "reused" or outcome == "removed" then
+            assert(#row[1].rolls == 1 and reads == (outcome == "reused" and 2 or 4),
+                "a shorter roster must not extend retries or capture a reused key")
+        else
+            assert(#row[1].rolls == 2 and row[1].rolls[2].value == 76 and reads == 2,
+                "recover votes missing from the final " .. event .. " without another event")
+        end
+    end
+end
+
+for _, event in ipairs({"LOOT_HISTORY_UPDATE_DROP", "LOOT_HISTORY_UPDATE_ENCOUNTER"}) do
     for _, masked in ipairs({secret, roll(secret, "PALADIN", 0), roll("Somebody", "PALADIN", secret)}) do
         setDrops()
         engine = new()
@@ -1660,7 +1822,9 @@ for _, target in ipairs({"participant", "winner"}) do
         advance(0.5)
         assert(not row[1].winnerValue, "a masked participant cannot supply a name-only winner score")
         drops[1].winner.playerGUID = "Player-Member"
-        assert(engine:GetParticipantGUID(row[1], vote.playerName) == false,
+        advance(0.5)
+        assert(engine:GetParticipantGUID(row[1], vote.playerName) == false
+            and not row[1].winnerValue and not row[1].rolls[1].isWinner,
             "a missing participant GUID cannot authorize name-only inspection after a restriction")
     end
     masked.playerGUID = "Player-Member"
@@ -1668,6 +1832,25 @@ for _, target in ipairs({"participant", "winner"}) do
     assert(engine:GetParticipantGUID(row[1], vote.playerName) == "Player-Member",
         "the " .. target .. " GUID must recover without a new event")
     assert(row[1].winnerValue == 91)
+end
+
+do
+    setDrops()
+    local capture = new()
+    capture:Start()
+    local vote = roll("Somebody", "PALADIN", 0, 91)
+    vote.playerGUID = secret
+    local winner = {playerName = vote.playerName}
+    setDrops(drop(32650, clock, {vote}, winner))
+    emitDrop(capture, 32650)
+    assert(not row[1].winnerValue)
+    vote.playerGUID, winner.playerGUID = nil, "Player-Member"
+    advance(0.5)
+    vote.playerGUID = "Player-Other"
+    advance(0.5)
+    assert(not row[1].winnerValue and not row[1].winnerType and not row[1].rolls[1].isWinner
+        and capture:GetParticipantGUID(row[1], "Somebody") == false,
+        "a formerly restricted namesake cannot leave a permanent score on a different winner")
 end
 
 for maskedField, result in pairs({state = "winnerType", roll = "winnerValue", playerClass = "winnerClass"}) do

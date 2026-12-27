@@ -325,15 +325,24 @@ local function playerNames(fullName, shortName)
     return fullName, shortName
 end
 
--- A separate API winner can share both the name and class of a voter.
--- Do not reconnect these records by name after the in-memory GUIDs expire.
+-- Call only for a possible winner. A native non-winner marker still
+-- disambiguates namesakes after the in-memory GUIDs expire.
 function History.ConflictsWithWinner(entry, roll)
-    return entry.winner == roll.name and ((entry.capture == "history" and not roll.isWinner)
+    return (entry.capture == "history" and not roll.isWinner)
         or (entry.winnerClass and roll.class and roll.class ~= entry.winnerClass)
-        or (roll.type == "pass" and not roll.isWinner))
+        or (roll.type == "pass" and not roll.isWinner)
 end
 
-function History.IsPlayerWin(entry, fullName, shortName, playerClass)
+local function participantIdentity(entry, name, participantGUID)
+    if participantGUID then
+        local guid = participantGUID(entry, name)
+        if guid ~= nil then return guid end
+    end
+    local saved = entry.inspections and entry.inspections[name]
+    if saved and saved.atDrop then return plainText(saved.guid) end
+end
+
+function History.IsPlayerWin(entry, fullName, shortName, playerClass, playerGUID, participantGUID)
     if not clean(entry, "table") or entry.done ~= true or entry.ambiguous or entry.allpassed then return false end
     local winner = plainText(entry.winner)
     if not winner then return false end
@@ -343,7 +352,9 @@ function History.IsPlayerWin(entry, fullName, shortName, playerClass)
 
     playerClass = plainText(playerClass)
     local winnerClass = plainText(entry.winnerClass)
-    if not exact and playerClass and winnerClass and winnerClass ~= playerClass then return false end
+    if playerClass and winnerClass and winnerClass ~= playerClass then return false end
+    local guid = participantIdentity(entry, winner, participantGUID)
+    if guid == false or (playerGUID and guid and guid ~= playerGUID) then return false end
     local found = false
     for _, roll in ipairs(entry.rolls or {}) do
         local name = plainText(roll.name)
@@ -351,8 +362,8 @@ function History.IsPlayerWin(entry, fullName, shortName, playerClass)
             if found or History.ConflictsWithWinner(entry, roll) then return false end
             found = true
             local class = plainText(roll.class)
-            if not exact and playerClass and class and class ~= playerClass then return false end
-        elseif not exact and name and firstName(name) == shortName then
+            if playerClass and class and class ~= playerClass then return false end
+        elseif not exact and name and firstName(name) == shortName and not (guid and playerGUID == guid) then
             return false
         end
     end
@@ -394,17 +405,16 @@ function History.VisitStats(days, keys, visit, firstDay, participantGUID)
         local choice = voteType(entry, roll, won)
         if not won and not rollTypes[choice] and choice ~= "transmog" then return end
         local class = roll.class or (won and entry.winnerClass or nil)
-        local guid
-        if participantGUID then guid = participantGUID(entry, name) end
-        local saved = entry.inspections and entry.inspections[name]
-        if guid == nil and saved and saved.atDrop then guid = saved.guid end
+        local guid = participantIdentity(entry, name, participantGUID)
+        -- A temporarily unreadable drop says nothing about earlier votes.
+        if guid == false then return end
         local row = players[name]
         if row == false then return end
         if not row then
             row = {name = name, need = 0, greed = 0, pass = 0, won = 0, needWon = 0, greedWon = 0}
             players[name] = row
         end
-        if guid == false or (row.guid and guid and row.guid ~= guid)
+        if (row.guid and guid and row.guid ~= guid)
             or (row.class and class and row.class ~= class) then
             players[name] = false
             return

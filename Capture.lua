@@ -85,7 +85,7 @@ local function missingSavedDetails(previous, roll, raw, sameState)
     return false
 end
 
-local function readRolls(rawRolls, stateTypes, previous, resolveLevels, slot, winningRoll)
+local function readRolls(rawRolls, stateTypes, previous, resolveLevels, slot, winningRoll, winnerName)
     local playersByGUID, restoredChoiceChanges = slot.playersByGUID, slot.restoredChoiceChanges
     if not clean(rawRolls, "table") then return nil end
     local uniqueGUIDs = {}
@@ -96,7 +96,7 @@ local function readRolls(rawRolls, stateTypes, previous, resolveLevels, slot, wi
                 uniqueGUIDs[guid] = uniqueGUIDs[guid] == nil
             elseif isSecret(raw.playerGUID) then
                 -- The identity can be masked before the choice is readable.
-                local name = nonempty(raw.playerName)
+                local name = rawequal(raw, winningRoll) and winnerName or nonempty(raw.playerName)
                 if name then
                     slot.maskedNames = slot.maskedNames or {}
                     slot.maskedNames[name] = true
@@ -111,6 +111,7 @@ local function readRolls(rawRolls, stateTypes, previous, resolveLevels, slot, wi
         local roll, state = readRoll(raw, stateTypes)
         if roll and roll.name then
             roll.isWinner = winningRoll ~= nil and rawequal(raw, winningRoll)
+            if roll.isWinner and winnerName then roll.name = winnerName end
             local guid = nonempty(raw.playerGUID)
             local guidRestricted = not guid and slot.maskedNames and slot.maskedNames[roll.name]
             local known = guid and uniqueGUIDs[guid] and playersByGUID[guid]
@@ -192,6 +193,13 @@ local function coversRoster(newRolls, previous)
     return true
 end
 
+-- Only combine names after FindWinningLootRoll has proved they identify one
+-- player. Keep the surname in the archive once session GUIDs are gone.
+function ns.LootWinnerName(winnerName, rollName)
+    if not winnerName or (rollName and #rollName > #winnerName) then return rollName end
+    return winnerName
+end
+
 function ns.FindWinningLootRoll(rawRolls, winnerName, winnerGUID, winnerClass, prior)
     if prior and winnerName and (not winnerGUID or winnerGUID == "")
         and (prior.maskedWinner == winnerName or prior.maskedNames and prior.maskedNames[winnerName]) then
@@ -212,7 +220,8 @@ function ns.FindWinningLootRoll(rawRolls, winnerName, winnerGUID, winnerClass, p
                 duplicateGUID = duplicateGUID or exactGUID ~= nil
                 exactGUID = raw
             elseif winnerGUID ~= false and name and name == winnerName and (not winnerGUID or not guid) then
-                duplicateName = duplicateName or matchedName ~= nil or (winnerGUID and isSecret(raw.playerGUID))
+                duplicateName = duplicateName or matchedName ~= nil or isSecret(raw.playerGUID)
+                    or (not guid and prior and prior.maskedNames and prior.maskedNames[name])
                 matchedName = raw
             elseif not name and (not winnerGUID or not guid) then
                 hiddenName = true
@@ -230,7 +239,14 @@ function ns.FindWinningLootRoll(rawRolls, winnerName, winnerGUID, winnerClass, p
     local class = nonempty(candidate.playerClass)
     local guid = nonempty(candidate.playerGUID)
     if winnerGUID and guid and guid ~= winnerGUID then return nil, marked ~= nil end
-    if winnerName and name and winnerName ~= name then return nil, marked ~= nil end
+    if winnerName and name and winnerName ~= name then
+        -- Forever can abbreviate just one of the two names. Only a unique
+        -- matching GUID can establish that the roster row belongs to the winner.
+        if candidate ~= exactGUID or duplicateGUID
+            or (ns.LootFirstName(name) ~= winnerName and ns.LootFirstName(winnerName) ~= name) then
+            return nil, marked ~= nil
+        end
+    end
     if winnerClass and class and winnerClass ~= class then return nil, marked ~= nil end
     return candidate, marked ~= nil
 end
@@ -238,14 +254,16 @@ end
 -- Evidence from a partial roster may invalidate stale gear, but must never
 -- authorize a new inspection or attribute a vote. This key is session-only.
 local incompleteRoster = {}
-local function bindParticipantGUIDs(rawRolls, winnerName, winnerGUID, winnerHidden)
+local function bindParticipantGUIDs(rawRolls, winnerName, winnerGUID, winnerHidden, winningRoll, maskedNames)
     local bindings, names = {}, {}
     if winnerHidden or isSecret(rawRolls) then bindings[incompleteRoster] = true end
     for _, raw in ipairs(clean(rawRolls, "table") or {}) do
         local name = clean(raw, "table") and nonempty(raw.playerName)
+        if name and rawequal(raw, winningRoll) then name = winnerName or name end
         if not name then
             bindings[incompleteRoster] = true
-        elseif names[name] or isSecret(raw.playerGUID) then
+        elseif names[name] or isSecret(raw.playerGUID)
+            or (maskedNames and maskedNames[name] and not nonempty(raw.playerGUID)) then
             bindings[name] = false
         else
             bindings[name] = nonempty(raw.playerGUID)
@@ -260,6 +278,10 @@ local function bindParticipantGUIDs(rawRolls, winnerName, winnerGUID, winnerHidd
             bindings[winnerName] = false
         end
     end
+    if maskedNames and winningRoll and winnerName and bindings[winnerName] then
+        local rawName = nonempty(winningRoll.playerName)
+        if rawName and not names[rawName] then maskedNames[rawName] = nil end
+    end
     return next(bindings) and bindings or nil
 end
 
@@ -269,6 +291,24 @@ local function sameBindings(a, b)
     for name, guid in pairs(a) do if b[name] ~= guid then return false end end
     for name in pairs(b) do if a[name] == nil then return false end end
     return true
+end
+
+-- Keep a confirmed long/short name pair together across an incomplete
+-- refresh. Never infer a new alias or attach its gear from a name alone.
+local function maskedAlias(slot, entry, rolls, name, guid, class)
+    if not slot.winnerAlias or not entry.winner or not slot.winnerGUID
+        or (guid and guid ~= slot.winnerGUID) or (class and entry.winnerClass and class ~= entry.winnerClass)
+        or (name and name ~= entry.winner and name ~= ns.LootFirstName(entry.winner)) then return end
+    local candidate
+    for _, vote in ipairs(clean(rolls, "table") or {}) do
+        if clean(vote, "table") and nonempty(vote.playerName) == slot.winnerAlias then
+            local voteGUID, token = nonempty(vote.playerGUID), nonempty(vote.playerClass)
+            if candidate or (voteGUID and (guid or voteGUID ~= slot.winnerGUID))
+                or (token and entry.winnerClass and token ~= entry.winnerClass) then return end
+            candidate = vote
+        end
+    end
+    return candidate
 end
 
 local CHAT_FORMATS = {
@@ -823,10 +863,10 @@ function ns.NewCapture(callbacks)
                         coveredRolls[rollID] = nil
                     end
                     -- A native result may finish while the item link is still unreadable.
-                    for slot in pairs(nativeCompleted[resolvedIdentity] or {}) do
-                        if slot.completionOrder > completionOrder
-                            and not couldBePredecessor(slot, predecessor)
-                            and (not historyStart or sameStart(slot, historyStart, observedAt)) then
+                    for completed in pairs(nativeCompleted[resolvedIdentity] or {}) do
+                        if completed.completionOrder > completionOrder
+                            and not couldBePredecessor(completed, predecessor)
+                            and (not historyStart or sameStart(completed, historyStart, observedAt)) then
                             return
                         end
                     end
@@ -1042,7 +1082,7 @@ function ns.NewCapture(callbacks)
             slot = nil
         end
         local newSlot = not slot
-        if newSlot then
+        if not slot then
             slot = { startTime = startTime, identity = identity, playersByGUID = {},
                 ignoreUnmatched = baseline or (captureStart and startTime < captureStart) }
             drops[lootListKey] = slot
@@ -1093,9 +1133,9 @@ function ns.NewCapture(callbacks)
         local restrictedWinner = winnerInfo and isSecret(winnerInfo.playerGUID)
         local winningRoll
         if winnerInfo or not allpassed then
-            local identity = winnerGUID
-            if restrictedWinner then identity = false end
-            winningRoll = ns.FindWinningLootRoll(raw.rollInfos, winnerName, identity, winnerClass, slot)
+            local candidateGUID = winnerGUID
+            if restrictedWinner then candidateGUID = false end
+            winningRoll = ns.FindWinningLootRoll(raw.rollInfos, winnerName, candidateGUID, winnerClass, slot)
         end
         local presentationWinner = winningRoll
         if not presentationWinner and not winnerInfo and not allpassed and entry.winner then
@@ -1103,6 +1143,24 @@ function ns.NewCapture(callbacks)
             if slot.maskedWinner == entry.winner then presentationGUID = false end
             presentationWinner = ns.FindWinningLootRoll(raw.rollInfos, entry.winner, presentationGUID, entry.winnerClass, slot)
         end
+        local heldAlias
+        if winningRoll then
+            local voteName = nonempty(winningRoll.playerName)
+            if voteName and winnerName and voteName ~= winnerName then
+                slot.winnerAlias = voteName
+            elseif winnerGUID and winnerGUID ~= slot.winnerGUID then
+                slot.winnerAlias = nil
+            end
+            winnerName = ns.LootWinnerName(winnerName, voteName)
+        elseif not presentationWinner and not allpassed then
+            heldAlias = maskedAlias(slot, entry, rollInfos, winnerName, winnerGUID, winnerClass)
+            if heldAlias then
+                presentationWinner, winnerName = heldAlias, entry.winner
+                winnerInfo, winnerGUID = nil, nil
+            end
+        end
+        if winnerGUID and winnerGUID == slot.winnerGUID and entry.winner
+            and winnerName == ns.LootFirstName(entry.winner) then winnerName = entry.winner end
         local wasActive = slot.expiry ~= nil
         local changed = observeNativeActivity(slot, raw, winnerInfo ~= nil or winningRoll ~= nil or allpassed) or isNew
         if sourceName and sourceName ~= entry.sourceName then
@@ -1114,10 +1172,22 @@ function ns.NewCapture(callbacks)
             changed = true
         end
         local rolls, rosterComplete, retryDetails, maskedWinner, missingSaved = readRolls(rollInfos, states, entry.rolls,
-            not entry.done and not entry.closed and not baseline, slot, presentationWinner)
+            not entry.done and not entry.closed and not baseline, slot, presentationWinner, winnerName or entry.winner)
+        if heldAlias then
+            for _, previous in ipairs(entry.rolls) do
+                if previous.isWinner then
+                    for i, current in ipairs(rolls) do if current.isWinner then rolls[i] = previous end end
+                    break
+                end
+            end
+        end
         -- Preserve the last roster as a unit when a masked refresh would discard known votes.
         local useCurrentRolls = rolls and (rosterComplete or coversRoster(rolls, entry.rolls))
-        local complete = rosterComplete and not retryDetails
+        -- Accept a readable correction immediately, but recheck a shorter list
+        -- within this drop's existing retry window. The winner can arrive first.
+        local expected = math.max(#entry.rolls, pending and slot.expectedVotes or 0)
+        slot.expectedVotes = (not rolls or #rolls < expected) and expected or nil
+        local complete = rosterComplete and not retryDetails and not slot.expectedVotes
         if slot.restoredChoiceChanges and (not rosterComplete or not coversRoster(rolls, entry.rolls) or missingSaved) then
             -- A readable subset does not prove that a saved participant should be removed.
             useCurrentRolls, complete = false, false
@@ -1142,7 +1212,6 @@ function ns.NewCapture(callbacks)
             end
             if winningRoll then
                 local fallback, fallbackState = readRoll(winningRoll, states)
-                winnerName = winnerName or nonempty(winningRoll.playerName)
                 winnerClass = winnerClass or nonempty(winningRoll.playerClass)
                 winnerType = winnerType or (fallback and fallback.type)
                 if not winnerState or winnerState == fallbackState then
@@ -1225,8 +1294,15 @@ function ns.NewCapture(callbacks)
             if slot.maskedWinner then
                 bindings = bindParticipantGUIDs(raw.rollInfos, slot.maskedWinner, false)
             else
-                bindings = bindParticipantGUIDs(raw.rollInfos, winnerName, winnerGUID)
+                bindings = bindParticipantGUIDs(raw.rollInfos, winnerName or entry.winner, winnerGUID,
+                    false, presentationWinner, slot.maskedNames)
             end
+        end
+        if entry.winner and slot.winnerGUID and not winnerGUID and not slot.maskedWinner
+            and (heldAlias or not presentationWinner or nonempty(presentationWinner.playerGUID) ~= slot.winnerGUID) then
+            bindings = bindings or {}
+            bindings[entry.winner] = false
+            complete = false
         end
         -- Keep a masked participant blocked across partial reads until a unique GUID returns.
         if slot.maskedNames and not (bindings and bindings[incompleteRoster]) then
@@ -1305,14 +1381,15 @@ function ns.NewCapture(callbacks)
         return slot and (startTime < slot.startTime or (startTime == slot.startTime and identity ~= slot.identity))
     end
 
-    local function retryDropUpdate(encounterID, lootListKey, slot, deadline, reportedStart, baseline, expectedIdentity)
+    local function retryDropUpdate(encounterID, lootListKey, slot, deadline, reportedStart, baseline, expectedIdentity, eventLimit)
         local expectedStart = reportedStart and (not slot or reportedStart > slot.startTime) and reportedStart
-        if slot and slot.ignored and not expectedStart then return end
         local drops = bucket(encounterID)
         -- A partial row with a readable start identifies one generation. With
         -- no row, an unreadable first event only authorizes a drop that existed.
-        local startLimit = expectedStart or (slot and slot.startTime) or clean(read(api.GetLootHistoryTime), "number")
-        if not startLimit then return end
+        local ignored = slot and slot.ignored
+        local startLimit = expectedStart or (slot and not ignored and slot.startTime)
+            or eventLimit or clean(read(api.GetLootHistoryTime), "number")
+        if not startLimit or (ignored and startLimit <= slot.startTime) then return end
         local retries = readRetries[drops]
         local pending = retries and retries[lootListKey]
         if pending then
@@ -1320,7 +1397,7 @@ function ns.NewCapture(callbacks)
             -- Fresh events may authorize a later unseen start without extending the retry.
             if expectedStart and (not pending.expectedStart or expectedStart > pending.expectedStart) then
                 pending.expectedStart, pending.startLimit = expectedStart, expectedStart
-            elseif not slot and not deadline and not pending.expectedStart then
+            elseif (not slot or ignored) and not deadline and not pending.expectedStart then
                 pending.startLimit = math.max(pending.startLimit, startLimit)
             end
             return
@@ -1329,6 +1406,7 @@ function ns.NewCapture(callbacks)
             if drops[lootListKey] ~= slot then return true end
             local drop, startTime, identity = readUpdatedDrop(encounterID, lootListKey)
             if not drop or not startTime or not identity or staleDrop(slot, startTime, identity)
+                or (slot and slot.ignored and startTime == slot.startTime)
                 or (retry.expectedStart and startTime < retry.expectedStart)
                 or (retry.expectedIdentity and identity ~= retry.expectedIdentity) then return false end
             if startTime <= retry.startLimit then
@@ -1373,7 +1451,7 @@ function ns.NewCapture(callbacks)
                             end
                         end
                     elseif not startLimit or slot or startTime then
-                        retryDropUpdate(encounterID, lootListKey, slot, deadline, not identity and startTime)
+                        retryDropUpdate(encounterID, lootListKey, slot, deadline, not identity and startTime, nil, nil, startLimit)
                     else
                         complete = false
                     end
@@ -1424,12 +1502,20 @@ function ns.NewCapture(callbacks)
     end
 
     function engine:Reset()
+        local previous = seen
         seen = {}
+        self:CancelPendingReads()
         participantGUIDs = setmetatable({}, { __mode = "k" })
         chatByID, chatByLink, coveredRolls, nativeActive, nativeCompleted = {}, {}, {}, {}, {}
-        pendingChatLinks, cancelledChatLinks = {}, {}
         if available and started then
-            -- Suppress rows still in the game's history after an addon history reset.
+            -- A partial baseline can omit cleared rolls. Keep only the generation
+            -- of each known drop so delayed updates cannot bring it back.
+            for encounterID, entries in pairs(previous) do
+                local ignored = bucket(encounterID)
+                for key, slot in pairs(entries) do
+                    ignored[key] = { startTime = slot.startTime, identity = slot.identity, ignored = true }
+                end
+            end
             baseline()
         end
     end
@@ -1474,7 +1560,8 @@ function ns.NewCapture(callbacks)
             local previous = seen
             seen = {}
             coveredRolls, nativeActive, nativeCompleted = {}, {}, {}
-            participantGUIDs = setmetatable({}, { __mode = "k" })
+            -- Addon history outlives Blizzard's list. Weak keys release the
+            -- in-session identities when the archived entries expire.
             captureStart = clean(read(api.GetLootHistoryTime), "number")
             for _, drops in pairs(previous) do
                 for _, slot in pairs(drops) do

@@ -944,10 +944,12 @@ local function PlayerClass()
     if ok then return ns.CleanValue(class, "string") end
 end
 
+local function ParticipantGUID(entry, name)
+    return capture:GetParticipantGUID(entry, name)
+end
+
 function hist:VisitStats(visit)
-    return ns.History.VisitStats(days, dayKeys, visit, DayKey(visit.startedAt), function(entry, name)
-        return capture:GetParticipantGUID(entry, name)
-    end)
+    return ns.History.VisitStats(days, dayKeys, visit, DayKey(visit.startedAt), ParticipantGUID)
 end
 
 ns.LiveView.PlayerStats = function(player)
@@ -1043,7 +1045,10 @@ local function BuildEntries(presentationOnly)
     if hist.myWins.active then
         local fullName, firstName = ns.GetLootPlayerNames("player")
         local playerClass = PlayerClass()
-        include = function(entry) return ns.History.IsPlayerWin(entry, fullName, firstName, playerClass) end
+        local playerGUID = ns.CleanValue(ns.ReadAPI(UnitGUID, "player"), "string")
+        include = function(entry)
+            return ns.History.IsPlayerWin(entry, fullName, firstName, playerClass, playerGUID, ParticipantGUID)
+        end
     end
     local function addEntry(entry, day)
         local key = entry.visit and (entry.visit.id .. ":" .. entry.visit.startedAt)
@@ -1836,7 +1841,7 @@ local function ComparisonParticipant(entry, name)
     local found, class
     for _, roll in ipairs(entry.rolls) do
         if roll.name == name then
-            if found or ns.History.ConflictsWithWinner(entry, roll) then return false, "ambiguous" end
+            if found or (entry.winner == name and ns.History.ConflictsWithWinner(entry, roll)) then return false, "ambiguous" end
             found, class = true, roll.class
         end
     end
