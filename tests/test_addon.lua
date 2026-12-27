@@ -2817,6 +2817,35 @@ live.rows[1]:GetScript("OnClick")(live.rows[1])
 assert(inspectedUnit == "party1", "a fresh click should still request inspection")
 fire("INSPECT_READY", "Player-Mage")
 assert(liveGear.tooltipLink == memberItem)
+do
+    mouseDown("LeftButton", UIParent)
+    local originalGUID = UnitGUID
+    liveVotes[1].playerGUID = nil
+    fire("LOOT_HISTORY_UPDATE_DROP", 20, lootKey)
+    tickLiveSource()
+    inspectedUnit = nil
+    live.rows[1]:GetScript("OnMouseDown")(live.rows[1], "LeftButton")
+    function UnitGUID(unit) return unit == "party1" and "Player-Replacement" or originalGUID(unit) end
+    live.rows[1]:GetScript("OnClick")(live.rows[1], "LeftButton")
+    assert(not inspectedUnit and not liveGear:IsVisible(), "a live press cannot transfer to another member")
+    UnitGUID = originalGUID
+    live.rows[1]:GetScript("OnClick")(live.rows[1])
+    assert(not inspectedUnit)
+    function UnitGUID(unit) return unit == "party1" and "Player-Replacement" or originalGUID(unit) end
+    fire("GROUP_ROSTER_UPDATE")
+    timerNow = timerNow + 2
+    flushTimers()
+    assert(not inspectedUnit, "a live retry must stay bound to the player present at click time")
+    fire("INSPECT_READY", "Player-Replacement")
+    assert(not liveGear.tooltipLink)
+    mouseDown("LeftButton", UIParent)
+    UnitGUID, liveVotes[1].playerGUID = originalGUID, "Player-Mage"
+    fire("LOOT_HISTORY_UPDATE_DROP", 20, lootKey)
+    tickLiveSource()
+    live.rows[1]:GetScript("OnClick")(live.rows[1])
+    fire("INSPECT_READY", "Player-Mage")
+    assert(liveGear.tooltipLink == memberItem)
+end
 nativeLootFrame.mockLeft, nativeLootFrame.mockRight = 350, 627
 nativeLootFrame.mockBottom, nativeLootFrame.mockTop = 400, 500
 live.mockLeft, live.mockRight, live.mockBottom, live.mockTop = 180, 345, 395, 505
@@ -3605,7 +3634,8 @@ do
     }
     C_LootHistory.GetSortedDropsForEncounter = function() return {} end
     function GetNumGroupMembers() return 2 end
-    for index, scenario in ipairs({"close", "expire", "retry"}) do
+    for index, scenario in ipairs({"close", "expire", "retry", "namesake"}) do
+        previous.inspections = nil
         LootRollsPlusCharDB.days = {[date("%Y-%m-%d", wallTime)] = {previous}}
         loadAddon(true)
         local key = 1100 + index
@@ -3625,10 +3655,18 @@ do
         oldRow:GetScript("OnClick")(oldRow)
         fire("INSPECT_READY", "Player-Mage")
         inspectedUnit = nil
+        local originalGUID = UnitGUID
+        if scenario == "namesake" then
+            function UnitGUID(unit) return unit == "party1" and "Player-Replacement" or originalGUID(unit) end
+            fire("GROUP_ROSTER_UPDATE")
+        end
         if scenario == "close" then oldRow:GetScript("OnClick")(oldRow) end
         timerNow = timerNow + (scenario == "expire" and 7 or 2)
         flushTimers()
-        if scenario ~= "retry" then
+        UnitGUID = originalGUID
+        if scenario == "namesake" then
+            assert(not inspectedUnit and not previous.inspections, "a busy retry must not inspect a replacement namesake")
+        elseif scenario ~= "retry" then
             assert(not inspectedUnit, "closing the comparison or expiring its deadline must invalidate the retry")
         else
             assert(inspectedUnit == "party1", "an open comparison must retry when the inspection throttle expires")
@@ -3636,6 +3674,150 @@ do
             assert(LootRollsPlusEquippedTooltip.tooltipLink == memberItem)
         end
     end
+end
+do
+    local oldCombat, originalGUID, oldInspect = InCombatLockdown, UnitGUID, InspectFrame
+    for i, block in ipairs({"combat", "inspectOpen", "promoted", "same member", "before dispatch", "two namesakes", "temporary"}) do
+        LootRollsPlusCharDB.days = {}
+        C_LootHistory.GetSortedDropsForEncounter = function() return {} end
+        loadAddon(true)
+        local key = 115000 + i
+        wallTime, historyTime = wallTime + 1, historyTime + 1
+        local member = {playerName = "Other Mage", playerClass = "MAGE", state = 0, roll = 98}
+        local drop = {lootListKey = key, itemHyperlink = cloth, startTime = historyTime, rollInfos = {member}}
+        if block ~= "promoted" then drop.winner = member end
+        drops[key], inspectedUnit = drop, nil
+        function InCombatLockdown() return block ~= "inspectOpen" end
+        if block == "inspectOpen" then InspectFrame = {IsShown = function() return true end} end
+        local count, class = GetNumGroupMembers, UnitClass
+        if block == "two namesakes" then
+            function GetNumGroupMembers() return 3 end
+            function UnitClass(unit) return class(unit == "party2" and "party1" or unit) end
+            function UnitGUID(unit) return unit == "party2" and "Player-Replacement" or originalGUID(unit) end
+        end
+        fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+        GetNumGroupMembers, UnitClass = count, class
+        local entry = nextVisibleRow(LootRollsPlusFrame).entry
+        if block == "before dispatch" or block == "two namesakes" then
+            function UnitGUID(unit) return unit == "party1" and "Player-Replacement" or originalGUID(unit) end
+        elseif block == "temporary" then
+            function UnitGUID(unit) if unit ~= "party1" then return originalGUID(unit) end end
+        end
+        timerNow = timerNow + 0.5
+        flushTimers()
+        assert(not inspectedUnit)
+        InCombatLockdown, InspectFrame = oldCombat, oldInspect
+        if block == "temporary" then
+            UnitGUID = originalGUID
+        elseif block ~= "same member" then
+            function UnitGUID(unit) return unit == "party1" and "Player-Replacement" or originalGUID(unit) end
+        end
+        fire("GROUP_ROSTER_UPDATE")
+        if block == "promoted" then
+            drop.winner = member
+            fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+        end
+        timerNow = timerNow + 0.5
+        flushTimers()
+        fire("INSPECT_READY", UnitGUID("party1"))
+        if block == "same member" or block == "temporary" then
+            assert(inspectedUnit == "party1" and entry.inspections[member.playerName].guid == "Player-Mage", block)
+        else
+            assert(not inspectedUnit and not entry.inspections, "a new namesake must not inherit a blocked inspection: " .. block)
+        end
+        UnitGUID = originalGUID
+    end
+end
+do
+    local oldGUID, oldInstant, oldItem, loaded = UnitGUID, C_Item.GetItemInfoInstant, Item
+    local previous = {t = wallTime - 10, link = cloth, done = true, winner = "Other Mage", winnerClass = "MAGE",
+        winnerType = "greed", rolls = {{name = "Other Mage", class = "MAGE", type = "greed"}}}
+    LootRollsPlusCharDB.days = {[date("%Y-%m-%d", wallTime)] = {previous}}
+    loadAddon(true)
+    inspectedUnit = nil
+    C_Item.GetItemInfoInstant = function(link) if link ~= cloth then return oldInstant(link) end end
+    Item = {CreateFromItemLink = function(_, link)
+        return {ContinueOnItemLoad = function(_, ready) if link == cloth then loaded = ready end end}
+    end}
+    local row = nextVisibleRow(LootRollsPlusFrame)
+    row:GetScript("OnClick")(row)
+    assert(loaded and not inspectedUnit)
+    function UnitGUID(unit) return unit == "party1" and "Player-Replacement" or oldGUID(unit) end
+    fire("GROUP_ROSTER_UPDATE")
+    C_Item.GetItemInfoInstant, Item = oldInstant, oldItem
+    loaded()
+    flushTimers()
+    assert(not inspectedUnit and not previous.inspections, "a late item link must not target a replacement namesake")
+    UnitGUID = oldGUID
+    mouseDown("LeftButton", UIParent)
+    row:GetScript("OnMouseDown")(row, "LeftButton")
+    function UnitGUID(unit) return unit == "party1" and "Player-Replacement" or oldGUID(unit) end
+    fire("GROUP_ROSTER_UPDATE")
+    row:GetScript("OnClick")(row, "LeftButton")
+    assert(not inspectedUnit, "a roster change between mouse down and release must not retarget a comparison")
+    UnitGUID = oldGUID
+end
+do
+    local oldName = UnitName
+    function UnitName(unit) return unit == "party1" and "Other" or "Self" end
+    for i, scenario in ipairs({"saved", "inflight", "manual", "busy", "winner only",
+        "guid", "class", "unrelated", "ambiguous", "unbound", "duplicate"}) do
+        LootRollsPlusCharDB.days = {}
+        function GetNumGroupMembers() return 2 end
+        loadAddon(true)
+        local key = 115032 + i
+        wallTime, historyTime = wallTime + 1, historyTime + 1
+        local mage = {playerName = "Other", playerClass = "MAGE", playerGUID = "Player-Mage", state = 0, roll = 98}
+        local drop = {lootListKey = key, itemHyperlink = cloth, startTime = historyTime, rollInfos = {mage}}
+        drops[key], inspectedUnit = drop, nil
+        if scenario == "manual" or scenario == "busy" then drop.winner = mage end
+        fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+        local row = nextVisibleRow(LootRollsPlusFrame)
+        local entry = row.entry
+        if scenario == "manual" then
+            row:GetScript("OnClick")(row)
+        else
+            timerNow = timerNow + 0.5
+            flushTimers()
+        end
+        assert(inspectedUnit == "party1")
+        local early = scenario == "saved" or scenario == "manual" or scenario == "winner only"
+        if early then fire("INSPECT_READY", "Player-Mage") end
+        if scenario == "busy" then row:GetScript("OnClick")(row) end
+        if scenario == "winner only" then drop.rollInfos = {} end
+        local winner = {playerName = "Other Mage", playerClass = "MAGE", playerGUID = "Player-Mage", state = 0, roll = 98}
+        if scenario == "guid" then winner.playerGUID = "Player-Replacement" end
+        if scenario == "class" then winner.playerClass = "PRIEST" end
+        if scenario == "unrelated" then winner.playerName = "Another Mage" end
+        if scenario == "ambiguous" or scenario == "duplicate" then
+            drop.rollInfos[2] = {playerName = "Other Mage", playerClass = "MAGE", state = 3,
+                playerGUID = scenario == "duplicate" and mage.playerGUID or "Player-Second"}
+        end
+        if scenario == "unbound" then winner.playerGUID = nil end
+        drop.winner = winner
+        fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+        if not early then fire("INSPECT_READY", "Player-Mage") end
+        function GetNumGroupMembers() return 1 end
+        if scenario == "manual" or scenario == "busy" then
+            timerNow = timerNow + 0.5
+            flushTimers()
+            assert(LootRollsPlusEquippedTooltip:IsVisible() and LootRollsPlusEquippedTooltip.tooltipLink == memberItem,
+                "an open comparison should follow a confirmed surname: " .. scenario)
+        else
+            row:GetScript("OnClick")(row)
+        end
+        local saved = entry.inspections and entry.inspections[winner.playerName]
+        if scenario == "manual" then
+            assert(saved and not saved.atDrop and not saved.guid and saved.links[1] == memberItem)
+        elseif early or scenario == "inflight" or scenario == "busy" then
+            assert(saved and saved.atDrop and saved.guid == "Player-Mage" and saved.links[1] == memberItem,
+                "a verified longer winner name must retain near-roll equipment: " .. scenario)
+            assert(not entry.inspections.Other and LootRollsPlusEquippedTooltip.tooltipLink == memberItem)
+        else
+            assert(not saved and not LootRollsPlusEquippedTooltip.tooltipLink, scenario)
+        end
+    end
+    UnitName = oldName
 end
 do
     local oldCombat = InCombatLockdown
@@ -4074,7 +4256,8 @@ do
         NotifyInspect, GetInventoryItemLink = notify, inventoryLink
     end
 end
-do
+for _, nativeName in ipairs({"Self", "Self New"}) do
+    local oldLink = GetInventoryItemLink
     LootRollsPlusCharDB.days = {}
     C_LootHistory.GetSortedDropsForEncounter = function() return {} end
     function GetLootRollItemLink() return cloth end
@@ -4092,7 +4275,7 @@ do
     assert(earlier and earlier.links[1] == equipped)
     local laterItem = "|cff1eff00|Hitem:9125::::::::|h[New equipment]|h|r"
     function GetInventoryItemLink() return laterItem end
-    local self = { playerName = "Self", playerClass = "PALADIN", playerGUID = "Player-Test", state = 0, roll = 97 }
+    local self = { playerName = nativeName, playerClass = "PALADIN", playerGUID = "Player-Test", state = 0, roll = 97 }
     drops[key] = { lootListKey = key, itemHyperlink = cloth, startTime = historyTime, rollInfos = {} }
     fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
     local replacement = nextVisibleRow(LootRollsPlusFrame).entry
@@ -4103,10 +4286,11 @@ do
     timerNow = timerNow + 0.5
     flushTimers()
     assert(nextVisibleRow(LootRollsPlusFrame).entry == replacement and #LootRollsPlusCharDB.days[date("%Y-%m-%d", wallTime)] == 1)
-    assert(replacement.inspections and replacement.inspections.Self == earlier,
+    assert(replacement.inspections and replacement.inspections[nativeName] == earlier,
         "the native record must keep the earlier matching equipment instead of inspecting the new item")
+    GetInventoryItemLink = oldLink
 end
-do
+for _, nativeName in ipairs({"Other Mage", "Other"}) do
     LootRollsPlusCharDB.days = {}
     LOOT_ROLL_NEED = "%s need %s"
     function GetNumGroupMembers() return 2 end
@@ -4122,13 +4306,13 @@ do
     timerNow = timerNow + 0.5
     flushTimers()
     assert(inspectedUnit == "party1" and not provisional.inspections)
-    local mage = {playerName = "Other Mage", playerClass = "MAGE", playerGUID = "Player-Mage", state = 0, roll = 88}
+    local mage = {playerName = nativeName, playerClass = "MAGE", playerGUID = "Player-Mage", state = 0, roll = 88}
     drops[key] = {lootListKey = key, itemHyperlink = cloth, startTime = historyTime, rollInfos = {mage}, winner = mage}
     fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
     local replacement = nextVisibleRow(LootRollsPlusFrame).entry
     assert(replacement ~= provisional)
     fire("INSPECT_READY", "Player-Mage")
-    assert(not provisional.inspections and replacement.inspections["Other Mage"].links[1] == memberItem,
+    assert(not provisional.inspections and replacement.inspections[nativeName].links[1] == memberItem,
         "an in-flight inspection must finish on the verified native replacement")
 end
 do

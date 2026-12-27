@@ -405,6 +405,7 @@ local function MakeRow(parent, width, compact)
     end)
     display.TrackLeftPress(b, function(self)
         return {entry = self.entry, link = self.entry and self.entry.link,
+            memberGUID = ns.InspectMemberGUID(self.displayedPlayer, self.displayedClass, self.displayedGUID),
             player = self.displayedPlayer, class = self.displayedClass, guid = self.displayedGUID}
     end)
     b:SetScript("OnClick", function(self, button)
@@ -1916,6 +1917,28 @@ local function InspectedGUID(snapshot)
     return observation and observation.guid or snapshot and snapshot.guid
 end
 
+-- A chat vote or an early roster can omit a surname. Follow a changed
+-- spelling only after the native roster proves a single matching identity.
+local function InspectionName(entry, name, class, guid)
+    if not guid or not class or entry.ambiguous or entry.winner == name
+        or capture:GetParticipantGUID(entry, name) ~= nil then return name end
+    local candidate
+    for _, roll in ipairs(entry.rolls) do
+        if roll.name == name then return name end
+        if capture:GetParticipantGUID(entry, roll.name) == guid then
+            if candidate or roll.class ~= class then return name end
+            candidate = roll.name
+        end
+    end
+    if entry.winner and capture:GetParticipantGUID(entry, entry.winner) == guid then
+        if (candidate and candidate ~= entry.winner) or (entry.winnerClass and entry.winnerClass ~= class) then return name end
+        if entry.winnerClass == class then candidate = entry.winner end
+    end
+    if candidate and (ns.LootFirstName(candidate) == name or ns.LootFirstName(name) == candidate)
+        and ComparisonParticipant(entry, candidate) then return candidate end
+    return name
+end
+
 local function SavedInspection(entry, name, class, guid)
     local snapshot = entry.inspections and entry.inspections[name]
     local inspectedGUID = InspectedGUID(snapshot)
@@ -2090,6 +2113,9 @@ local function ComparePlayer(name, class, attempt)
     else
         local slot, pending = ns.HasInspectSlot(entry.link)
         if pending then
+            if not details.participant and not expectedGUID and attempt.inspectedGUID == nil then
+                attempt.inspectedGUID = ns.InspectMemberGUID(name, class)
+            end
             inspectionState = "itemPending"
             local _, full = RequestItemData(entry.link)
             attempt.waitingForCapacity = full
@@ -2102,9 +2128,10 @@ local function ComparePlayer(name, class, attempt)
             return
         end
         inspectionState = nil
-        local requestState = inspector:Request(entry.link, name, class, function(status, snapshot, inspectedGUID)
+        local requestState, memberGUID = inspector:Request(entry.link, name, class, function(status, snapshot, inspectedGUID)
             local active = inspectionAttempt == attempt
-            if not BindInspectionIdentity(attempt, capture:GetParticipantGUID(entry, name))
+            local currentName = InspectionName(entry, name, class, inspectedGUID or expectedGUID)
+            if not BindInspectionIdentity(attempt, capture:GetParticipantGUID(entry, currentName))
                 or (snapshot and not BindInspectionIdentity(attempt, inspectedGUID, true)) then
                 if active then
                     inspectionState = "unavailable"
@@ -2112,19 +2139,21 @@ local function ComparePlayer(name, class, attempt)
                 end
                 return
             end
-            local matches = SaveInspection(entry, name, class, expectedGUID, snapshot, inspectedGUID)
+            local matches = SaveInspection(entry, currentName, class, expectedGUID, snapshot, inspectedGUID)
             if active then
+                if matches then selectedPlayer = currentName end
                 inspectionState = matches and status or "unavailable"
                 DrawComparison()
             end
         end, expectedGUID or attempt.inspectedGUID)
         if not requestState then return end
+        if memberGUID then attempt.inspectedGUID = memberGUID end
         inspectionState = requestState
         if requestState == "busy" and GetTime() + 0.5 <= attempt.expires then
             C_Timer.After(0.5, function()
                 if inspectionAttempt ~= attempt or GetTime() > attempt.expires then return end
                 DrawComparison()
-                if inspectionAttempt == attempt then ComparePlayer(name, class, attempt) end
+                if inspectionAttempt == attempt then ComparePlayer(selectedPlayer, selectedClass, attempt) end
             end)
         end
     end
@@ -2135,7 +2164,8 @@ toggleDetails = function(entry, fromMain, owner, target)
     local _, _, name, class = ResultFor(entry, owner.participant)
     if owner.participant and not name then return end
     if target and (name ~= target.player or class ~= target.class
-        or (name and capture:GetParticipantGUID(entry, name)) ~= target.guid) then return end
+        or (name and capture:GetParticipantGUID(entry, name)) ~= target.guid
+        or ns.InspectMemberGUID(name, class, target.guid) ~= target.memberGUID) then return end
     local anchor = fromMain and main or hist
     if details:IsShown() and detailEntry == entry and detailAnchor == anchor and selectedPlayer == name then
         details:Hide()
@@ -2189,13 +2219,14 @@ local function InspectLivePlayer(comparison, player, retryUntil)
         DrawComparison()
         return
     end
-    local state = inspector:Request(comparison.link, player.name, player.class, function(result, snapshot)
+    local state, memberGUID = inspector:Request(comparison.link, player.name, player.class, function(result, snapshot)
         if liveComparison ~= comparison then return end
         if not LiveComparisonCard(comparison) then details:Hide() return end
         comparison.state, comparison.snapshot = result, snapshot
         DrawComparison()
-    end, player.guid)
+    end, player.guid or comparison.memberGUID)
     if not state then return end
+    if memberGUID then comparison.memberGUID = memberGUID end
     if state == "busy" and GetTime() + 0.5 <= retryUntil then
         comparison.state = "loading"
         C_Timer.After(0.5, function() InspectLivePlayer(comparison, player, retryUntil) end)
@@ -2827,9 +2858,9 @@ end
 
 do
     local jobs, seen, timer = {}, setmetatable({}, { __mode = "k" }), nil
-    local function IsStillEligible(job)
-        local entry, name = job.entry, job.name
-        local current = seen[entry] and seen[entry][name]
+    local function IsStillEligible(job, name)
+        local entry = job.entry
+        local current = seen[entry] and seen[entry][job.name]
         if not current or (current.requireGUID and not capture:GetParticipantGUID(entry, name)) then return false end
         if entry.done and entry.winner == name then return true end
         if job.phase == "need" then
@@ -2878,7 +2909,7 @@ do
             local entry, name, class = job.entry, job.name, job.class
             local unique, currentClass = ComparisonParticipant(entry, name)
             local saved = SavedInspection(entry, name, class, job.guid)
-            if not IsStillEligible(job) or not unique or currentClass ~= class
+            if not IsStillEligible(job, name) or not unique or currentClass ~= class
                 or capture:GetParticipantGUID(entry, name) ~= job.guid then
                 ForgetJob(job)
             elseif worldReady and not entry.closed and GetTime() < job.expires and HasRoll(entry)
@@ -2901,22 +2932,23 @@ do
                     end
                     local status = inspector:Request(entry.link, name, class, function(result, snapshot, guid)
                         -- A later loot-history update can correct a vote or replace the winner.
-                        if not IsStillEligible(job) then
+                        local currentName = InspectionName(entry, name, class, guid or job.guid)
+                        if not IsStillEligible(job, currentName) then
                             ForgetJob(job)
                             return
                         end
-                        local matches = snapshot and SaveInspection(entry, name, class, job.guid, snapshot, guid, true)
+                        local matches = snapshot and SaveInspection(entry, currentName, class, job.guid, snapshot, guid, true)
                         if snapshot and not matches then ForgetJob(job) end
                         if matches and detailEntry == entry then DrawComparison() end
                         if result == "unavailable" or result == "timeout" or result == "noData"
                             or (matches and not CompleteDropInspection(snapshot)) then
                             RetryWinner(result ~= "unavailable")
                         end
-                    end, job.guid)
+                    end, job.memberGUID)
                     if status == "busy" or status == "combat" or status == "inspectOpen" then
                         -- Local equipment reads can still run while remote inspection is blocked.
                         Requeue(job)
-                    elseif status == "unavailable" or (status == "absent" and job.guid) then
+                    elseif status == "unavailable" or (status == "absent" and job.memberGUID) then
                         RetryWinner()
                     end
                 end
@@ -2970,7 +3002,12 @@ do
                 if replaceIndex then ForgetJob(table.remove(jobs, replaceIndex)) end
             end
             if #jobs >= 40 then return end
-            local job = { entry = entry, name = name, class = class, guid = guid, phase = phase,
+            -- Keep the same group member across Need and winner jobs even
+            -- when loot history only provided a name.
+            if previous.memberGUID == nil then
+                previous.memberGUID = ns.InspectMemberGUID(name, class, guid)
+            end
+            local job = { entry = entry, name = name, class = class, guid = guid, phase = phase, memberGUID = previous.memberGUID,
                 expires = GetTime() + 20, token = {} }
             previous[phase] = job.token
             if phase == "winner" then table.insert(jobs, 1, job) else jobs[#jobs + 1] = job end
@@ -3014,7 +3051,8 @@ do
     TransferConfirmedInspections = function(entry)
         local candidates = pendingInspectionTransfers[entry]
         if not candidates then return end
-        for name, snapshot in pairs(candidates) do
+        for original, snapshot in pairs(candidates) do
+            local name = InspectionName(entry, original, snapshot.class, snapshot.guid)
             local guid = capture:GetParticipantGUID(entry, name)
             if type(guid) == "string" then
                 local unique, class = ComparisonParticipant(entry, name)
@@ -3026,7 +3064,7 @@ do
                         entry.inspections[name] = preferred
                     end
                 end
-                if guid ~= snapshot.guid or (unique and class) then candidates[name] = nil end
+                if guid ~= snapshot.guid or (unique and class) then candidates[original] = nil end
             end
         end
         if not next(candidates) then pendingInspectionTransfers[entry] = nil end
@@ -3075,11 +3113,33 @@ local function RecordDrop(entry, isNew, skipInspection)
     -- Capture's GUID bindings expire on reload. Retire contradicted gear while
     -- both identities are known, retaining it during masked or ambiguous reads.
     if entry.inspections then
+        local moves
         for name, snapshot in pairs(entry.inspections) do
             local guid, inspected = capture:GetParticipantGUID(entry, name, "invalidate"), InspectedGUID(snapshot)
-            if guid and inspected and guid ~= inspected then entry.inspections[name] = nil end
+            if guid and inspected and guid ~= inspected then
+                entry.inspections[name] = nil
+            elseif not guid and inspected then
+                local target = InspectionName(entry, name, snapshot.class, inspected)
+                if target ~= name then
+                    moves = moves or {}
+                    moves[target], entry.inspections[name] = snapshot, nil
+                end
+            end
+        end
+        if moves then
+            for name, snapshot in pairs(moves) do
+                if snapshot.atDrop then
+                    StageInspectionTransfer(entry, name, snapshot)
+                elseif not entry.inspections[name] then
+                    entry.inspections[name] = snapshot
+                end
+            end
         end
         if not next(entry.inspections) then entry.inspections = nil end
+    end
+    if detailEntry == entry and selectedPlayer and inspectionAttempt then
+        selectedPlayer = InspectionName(entry, selectedPlayer, selectedClass,
+            inspectionAttempt.guid or inspectionAttempt.inspectedGUID)
     end
     TransferConfirmedInspections(entry)
     if worldReady and not skipInspection then QueueDropInspections(entry) end

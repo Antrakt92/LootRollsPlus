@@ -168,6 +168,7 @@ local function playerButton(row)
         local player = self.livePlayer
         if not entry or not entry.canInspect or not player then return end
         return {id = entry.id, link = entry.link, generation = entry.generation, demo = entry.demo,
+            memberGUID = not entry.demo and ns.InspectMemberGUID(player.name, player.class, player.guid),
             name = player.name, class = player.class, guid = player.guid}
     end)
     row:SetScript("OnClick", function(self, button)
@@ -176,7 +177,8 @@ local function playerButton(row)
         if card and card.entry and card.entry.canInspect and player and view.OnPlayerClick then
             local entry, target = card.entry, press and press.target
             if press and (press.cancelled or not sameRoll(target, entry) or target.name ~= player.name
-                or target.class ~= player.class or target.guid ~= player.guid) then return end
+                or target.class ~= player.class or target.guid ~= player.guid
+                or not entry.demo and ns.InspectMemberGUID(player.name, player.class, player.guid) ~= target.memberGUID) then return end
             leavePlayer(self)
             view.OnPlayerClick(card, entry, player, self)
         end

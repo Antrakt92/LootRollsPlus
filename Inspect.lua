@@ -118,6 +118,14 @@ local function findMember(name, class, expectedGUID)
     return result, guid
 end
 
+-- Freeze the identity before yielding to a mouse release, a timer, or
+-- item data. An unresolved name must not become a match just by waiting.
+function ns.InspectMemberGUID(name, class, guid)
+    if guid ~= nil or not name then return guid end
+    local _, member = findMember(name, class)
+    return member or false
+end
+
 local function equipment(unit, names, canProveEmpty)
     local slotInfo = C_PaperDollInfo and C_PaperDollInfo.GetInventorySlotInfo or GetInventorySlotInfo
     local links, empty = {}, {}
@@ -159,13 +167,14 @@ function ns.NewInspect()
             onResult(result and "ready" or "noData", result, result and guid)
             return
         end
-        if pending then return "busy" end
-        if blizzardInspectActive() then return "inspectOpen" end
-        if read(InCombatLockdown) ~= false then return "combat" end
-        if read(CanInspect, unit) ~= true then return "unavailable" end
+        -- A retry must target this member even when the roll only supplied a name.
+        if pending then return "busy", guid end
+        if blizzardInspectActive() then return "inspectOpen", guid end
+        if read(InCombatLockdown) ~= false then return "combat", guid end
+        if read(CanInspect, unit) ~= true then return "unavailable", guid end
         local now = GetTime()
-        if lastRequest and now - lastRequest < 2 then return "busy" end
-        if read(UnitGUID, unit) ~= guid then return "unavailable" end
+        if lastRequest and now - lastRequest < 2 then return "busy", guid end
+        if read(UnitGUID, unit) ~= guid then return "unavailable", guid end
         local request = { unit = unit, guid = guid, name = name, class = class, slots = names, onResult = onResult,
             deadline = now + INSPECT_TIMEOUT }
         pending, lastRequest = request, now
@@ -173,14 +182,14 @@ function ns.NewInspect()
         if pending ~= request then return end
         if not sent then
             pending = nil
-            return "unavailable"
+            return "unavailable", guid
         end
         C_Timer.After(INSPECT_TIMEOUT, function()
             if pending ~= request then return end
             pending = nil
             if request.onResult then request.onResult("timeout") end
         end)
-        return request.onResult and "loading"
+        return request.onResult and "loading", guid
     end
 
     function inspect:Ready(guid)
