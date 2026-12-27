@@ -373,13 +373,9 @@ local function rememberAmbiguous(observation, other)
     observation.ambiguous, other.ambiguous = true, true
 end
 
-local function preserveUnresolvedOverlap(observations, departing)
-    if not departing or not departing.provisionalOverlap then return end
-    for _, other in pairs(observations) do
-        if other ~= departing and other.provisionalOverlap and other.identity == departing.identity then
-            other.ambiguous = true
-        end
-    end
+local function rememberCancelledChoice(observation, prior)
+    if observation.cancelledChoice and observation.cancelledChoice ~= prior then observation.ambiguous = true end
+    observation.cancelledChoice = prior
 end
 
 local function addRetirement(list, prior)
@@ -388,6 +384,28 @@ local function addRetirement(list, prior)
     end
     if #list >= MAX_RECENT_RETIREMENTS then table.remove(list, 1) end
     list[#list + 1] = prior
+end
+
+local function deferRetirement(observation, prior)
+    observation.maskedRetirements = observation.maskedRetirements or {}
+    addRetirement(observation.maskedRetirements, prior)
+end
+
+local function preserveUnresolvedOverlap(observations, departing, prior)
+    local selected = prior and prior.selected
+    if not departing or not (departing.provisionalOverlap or selected) then return end
+    for _, other in pairs(observations) do
+        if other ~= departing then
+            if departing.provisionalOverlap and other.provisionalOverlap and other.identity == departing.identity then
+                -- A prompt cancellation may precede the final history event in this frame.
+                if selected then rememberCancelledChoice(other, prior)
+                else other.ambiguous = true end
+            elseif selected and not other.historyKey and (not other.identity or other.linkUnconfirmed) then
+                -- START can also arrive before the item link identifies the overlap.
+                deferRetirement(other, prior)
+            end
+        end
+    end
 end
 
 local function pruneRetirements(retired, now)
@@ -431,6 +449,7 @@ local function clearHistoryBinding(observation)
     observation.maskedNames, observation.maskedWinner = nil, nil
     observation.retiredHistory, observation.maskedRetirements, observation.resumeFinished = nil, nil, nil
     observation.maskedStartAt, observation.unboundRetirements, observation.verifyFirstLink = nil, nil, nil
+    observation.cancelledChoice, observation.choiceRetryUntil = nil, nil
 end
 
 local function popupEvidence(id, observation)
@@ -501,15 +520,25 @@ local function resolveMaskedRetirements(source, id, observation)
     for index = #pending, 1, -1 do
         local prior = pending[index]
         if prior.identity == observation.identity then
-            if active == nil then active = readActiveRollSet() or false end
-            if active and active[id] and (prior.id == id or not active[prior.id]) then
-                rememberRetiredBinding(source, id, observation, prior)
-                table.remove(pending, index)
-            elseif prior.id == id then
-                -- Withhold votes until the exact cancelled generation can be excluded.
-                observation.retirementUnconfirmed = true
+            if prior.selected and prior.id ~= id then
+                local start = confirmedStart(observation)
+                if not start or observation.recheckStart then
+                    observation.retirementUnconfirmed = true
+                else
+                    if math.abs(start - prior.start) <= START_TOLERANCE then rememberCancelledChoice(observation, prior) end
+                    table.remove(pending, index)
+                end
             else
-                table.remove(pending, index)
+                if active == nil then active = readActiveRollSet() or false end
+                if active and active[id] and (prior.id == id or not active[prior.id]) then
+                    rememberRetiredBinding(source, id, observation, prior)
+                    table.remove(pending, index)
+                elseif prior.id == id then
+                    -- Withhold votes until the exact cancelled generation can be excluded.
+                    observation.retirementUnconfirmed = true
+                else
+                    table.remove(pending, index)
+                end
             end
         end
     end
@@ -576,14 +605,14 @@ local function consumeChoiceCancel(observation, now)
     end
 end
 
-local function hasBoundResult(api, observation)
-    if not observation.historyKey then return false end
-    local encounter, lootKey = observation.historyKey:match("^(%d+):(%d+)$")
+local function hasBoundResult(api, prior)
+    if not prior.key then return false end
+    local encounter, lootKey = prior.key:match("^(%d+):(%d+)$")
     if not encounter or not lootKey then return false end
     lootKey = tonumber(lootKey)
     local raw = clean(read(api.GetSortedInfoForDrop, tonumber(encounter), lootKey), "table")
-    if not raw or key(raw.lootListKey) ~= lootKey or number(raw.startTime) ~= observation.historyStart
-        or itemLink(raw.itemHyperlink) ~= observation.identity then return false end
+    if not raw or key(raw.lootListKey) ~= lootKey or number(raw.startTime) ~= prior.start
+        or itemLink(raw.itemHyperlink) ~= prior.identity then return false end
     if clean(raw.winner, "table") or clean(raw.allPassed, "boolean") == true then return true end
     local _, marked = ns.FindWinningLootRoll(raw.rollInfos)
     return marked == true
@@ -592,6 +621,23 @@ end
 local function awaitingResumeProof(observation, now)
     return observation.detached and observation.historyKey and observation.resumeUntil
         and now and now <= observation.resumeUntil
+end
+
+local function pendingChoiceResult(observation, now)
+    return now and observation.historyKey and not observation.ambiguous and not observation.recheckStart
+        and not observation.linkUnconfirmed and not observation.retirementUnconfirmed and keepAfterChoice(observation, now)
+end
+
+local function bindCompletedChoice(source, api, id, observation, prior)
+    if observation.identity ~= prior.identity or not confirmedStart(observation)
+        or observation.linkUnconfirmed or observation.recheckStart then return end
+    prior.finished = prior.finished or hasBoundResult(api, prior)
+    if not prior.finished then return end
+    local active = readActiveRollSet()
+    if not active then return "masked" end
+    if not active[id] or active[prior.id] then return "conflict" end
+    rememberRetiredBinding(source, id, observation, prior)
+    return "bound"
 end
 
 function Source:GetRolls()
@@ -646,7 +692,7 @@ function Source:Refresh(scanHistory)
         -- Blizzard can still report the old frame while the completed binding is held as proof.
         if anchor and observation and observation.resumeFinished then return end
         ids[id] = true
-        observation = observation or {}
+        observation = observation or { discoverRetirements = true }
         self.observations[id] = observation
         local recheckUntil = observation.recheckLinkUntil
         local recheckDetached = observation.recheckStart == "detached"
@@ -729,9 +775,14 @@ function Source:Refresh(scanHistory)
                 if hint.maskedRetirements and #hint.maskedRetirements > 0 then
                     observation.maskedRetirements = observation.maskedRetirements or hint.maskedRetirements
                 end
+                if hint.cancelledChoice then
+                    rememberCancelledChoice(observation, hint.cancelledChoice)
+                    observation.choiceRetryUntil = hint.choiceRetryUntil or observation.choiceRetryUntil
+                    hint.cancelledChoice = nil
+                end
             end
             local start = hint and (hint.finished or hint.maskedNames or hint.maskedWinner) and confirmedStart(observation)
-            if start and observation.identity and not observation.recheckStart then
+            if hint and start and observation.identity and not observation.recheckStart then
                 -- A re-enabled panel may still see a finished or restricted roll. Restore
                 -- its proof only after reading the same item and exact countdown.
                 if observation.identity == hint.identity and sameStart(start, hint.start)
@@ -743,29 +794,64 @@ function Source:Refresh(scanHistory)
             end
         end
         if observation.identity then
+            -- A prompt discovered on enable may not have had a readable START.
+            -- Check cancellation evidence once, after restoring any prior hints.
+            if observation.discoverRetirements then
+                observation.discoverRetirements = nil
+                for _, prior in ipairs(self.retired) do
+                    if prior.selected and prior.id ~= id and prior.identity == observation.identity then
+                        deferRetirement(observation, prior)
+                    end
+                end
+            end
             if not observation.linkUnconfirmed then resolveMaskedRetirements(self, id, observation) end
+            local cancelled = observation.cancelledChoice
+            if cancelled and not observation.linkUnconfirmed and not observation.recheckStart and confirmedStart(observation) then
+                local result
+                if not observation.choiceRetryUntil or now < observation.choiceRetryUntil then
+                    result = bindCompletedChoice(self, api, id, observation, cancelled)
+                end
+                if result == "masked" then
+                    observation.choiceRetryUntil = observation.choiceRetryUntil or now + HISTORY_RETRY_WINDOW
+                    observation.retirementUnconfirmed = true
+                else
+                    observation.cancelledChoice, observation.choiceRetryUntil = nil, nil
+                    if result ~= "bound" then observation.ambiguous = true end
+                end
+            end
             local otherID = owners[observation.identity]
             local other = otherID and self.observations[otherID]
             if other then
-                -- A selected roll can finish while the panel is off. Its bound result
-                -- must not be counted as a second active occurrence on resume.
-                if not anchor and awaitingResumeProof(observation, now) then
-                    if not observation.linkUnconfirmed and not observation.recheckStart
-                        and confirmedStart(other) and not other.linkUnconfirmed then
-                        observation.resumeFinished = observation.resumeFinished or hasBoundResult(api, observation)
-                        local activeIDs = observation.resumeFinished and readActiveRollSet()
-                        if activeIDs and activeIDs[otherID] and not activeIDs[id] then
-                            local prior = popupEvidence(id, observation)
-                            prior.finished = true
-                            retirePopup(self.retired, prior, now)
-                            rememberRetiredBinding(self, otherID, other, prior)
-                            self.observations[id] = nil
-                            -- Refresh the history lookup for the surviving start even if
-                            -- this item was already visible under the same identity.
-                            other.visible = nil
-                            return
-                        end
+                -- A selected roll can finish while the panel is off or in the same
+                -- frame as the next START. Verify both the old result and active IDs.
+                local resuming = not anchor and awaitingResumeProof(observation, now)
+                local prior = not anchor and observation.historyKey and not observation.linkUnconfirmed
+                    and not observation.recheckStart and (resuming or pendingChoiceResult(observation, now))
+                    and popupEvidence(id, observation)
+                if prior then
+                    prior.finished = prior.finished or observation.resumeFinished
+                    local result
+                    if not observation.resumeFinished or resuming then
+                        result = bindCompletedChoice(self, api, otherID, other, prior)
                     end
+                    if result == "conflict" then resuming = false end
+                    if result == "bound" then
+                        retirePopup(self.retired, prior, now)
+                        self.observations[id] = nil
+                        -- Refresh the history lookup for the surviving start even if
+                        -- this item was already visible under the same identity.
+                        other.visible = nil
+                        return
+                    end
+                    if (result == "masked" or not confirmedStart(other)) and not observation.resumeUntil then
+                        -- START may precede the new countdown. Give it the same
+                        -- bounded proof window as a temporarily disabled panel.
+                        observation.resumeUntil = now + HISTORY_RETRY_WINDOW
+                        resuming = true
+                    end
+                    observation.resumeFinished = prior.finished
+                end
+                if resuming then
                     resumeOverlaps[observation] = true
                     provisionalOverlaps[observation], provisionalOverlaps[other] = true, true
                 elseif observation.recheckLinkUntil or other.recheckLinkUntil then
@@ -800,6 +886,7 @@ function Source:Refresh(scanHistory)
     end
     table.sort(slots)
     local active, anchored, hasRollFrame = {}, {}, false
+    local hidden = {}
     for _, slot in ipairs(slots) do
         local anchor = frames[slot]
         -- Bonus-roll frames also use the container but do not have a rollID.
@@ -809,8 +896,9 @@ function Source:Refresh(scanHistory)
             reportedCancelled[id] = true
         elseif isSecret(rawID) or rawID ~= nil then
             hasRollFrame = true
-            local visible = frameVisible(anchor)
-            local observation = observe(id, visible and anchor, number(anchor.rollTime))
+            local observation
+            if frameVisible(anchor) then observation = observe(id, anchor, number(anchor.rollTime))
+            else hidden[#hidden + 1] = anchor end
             if observation then
                 active[#active + 1] = { id = id, anchor = anchor, observation = observation }
                 anchored[id] = true
@@ -823,12 +911,17 @@ function Source:Refresh(scanHistory)
             end
         end
     end
+    -- A hidden prompt can linger in a lower slot than its visible successor.
+    -- Give visible rolls first claim on their item, just as for queued rolls.
+    for _, frame in ipairs(hidden) do observe(key(frame.rollID), nil, number(frame.rollTime)) end
     for _, queued in ipairs(queue) do
         if clean(queued, "table") then observe(key(queued.rollID), nil, number(queued.rollTime)) end
     end
+    local noPrompts
     if next(active) or next(self.observations) or next(self.cancelled) then
-        local rollIDs = clean(read(_G.GetActiveLootRollIDs), "table") or {}
-        for _, id in ipairs(rollIDs) do observe(key(id)) end
+        local rollIDs = clean(read(_G.GetActiveLootRollIDs), "table")
+        noPrompts = rollIDs and not next(rollIDs) and not next(anchored) and not next(queue) and not missingIdentity
+        for _, id in ipairs(rollIDs or {}) do observe(key(id)) end
         for id, observation in pairs(self.observations) do
             if not ids[id] then
                 if keepAfterChoice(observation, now)
@@ -847,7 +940,16 @@ function Source:Refresh(scanHistory)
     for id, observation in pairs(self.observations) do
         if not anchored[id] and not self.cancelled[id] and not observation.linkUnconfirmed
             and observation.link and keepAfterChoice(observation, now) and observation.lastPromptBounds then
-            retained[#retained + 1] = id
+            -- A vote normally removes its own active ID. Only retire a permanent,
+            -- unbound overlap placeholder that can never display a result.
+            if noPrompts and observation.ambiguous and not observation.historyKey
+                and not observation.recheckStart and not observation.retirementUnconfirmed
+                and observation.selectionUntil and now > observation.selectionUntil then
+                retirePopup(self.retired, popupEvidence(id, observation), now, true)
+                self.observations[id], self.cancelled[id] = nil, true
+            else
+                retained[#retained + 1] = id
+            end
         end
     end
     table.sort(retained)
@@ -930,6 +1032,14 @@ function Source:Refresh(scanHistory)
                 local winner = player(candidate.winner, states)
                 local winningRoll = player(candidate.winningRoll, states)
                 if winner and winningRoll then
+                    -- FindWinningLootRoll already verified the identity. Normalize
+                    -- the two display records only, never the API's roster.
+                    winner.name = ns.LootWinnerName(winner.name, winningRoll.name)
+                    winningRoll.name = winner.name
+                    if winner.guid and winner.guid == winningRoll.guid then
+                        winner.isSelf = winner.isSelf or winningRoll.isSelf
+                        winningRoll.isSelf = winner.isSelf
+                    end
                     winner.class = winner.class or winningRoll.class
                     if winner.guid == nil then winner.guid = winningRoll.guid end
                     winner.state = winner.state or winningRoll.state
@@ -942,7 +1052,8 @@ function Source:Refresh(scanHistory)
                 -- A hidden choice still counts when deciding whether a name identifies one player.
                 local names = {}
                 for _, data in ipairs(rolls or {}) do
-                    local roll = player(data, states)
+                    local roll = winner and winningRoll and rawequal(clean(data, "table"), candidate.winningRoll)
+                        and winningRoll or player(data, states)
                     if roll then names[roll.name] = names[roll.name] == nil end
                     -- A later partial update can omit one of two known namesakes.
                     if roll and (roll.guid == false or names[roll.name] == false) then
@@ -1095,6 +1206,9 @@ function Source:OnEvent(event, first, second, replay)
             if type(prior) == "table" and prior.identity then
                 local now = number(read(_G.GetTime))
                 if not prior.restart and consumeChoiceCancel(prior.retained, now) then return end
+                if not prior.restart and prior.retained and pendingChoiceResult(prior.retained, now) then
+                    prior.selected = true
+                end
                 retirePopup(self.retired, prior, now, true)
             end
             if known then known[id] = nil end
@@ -1156,8 +1270,8 @@ function Source:OnEvent(event, first, second, replay)
                 observation = timing
             end
             local retirements = replay and replay.retirements or self.retired
-            local prior = not observation.identity and previousPopup(retirements, id, observedAt)
-            local previousIdentity = observation.identity or (prior and prior.identity)
+            local predecessor = not observation.identity and previousPopup(retirements, id, observedAt)
+            local previousIdentity = observation.identity or (predecessor and predecessor.identity)
             local prompt = not replay and visiblePrompt(id)
             checkPromptChange(observation, prompt)
             if identity and previousIdentity and identity ~= previousIdentity then
@@ -1201,7 +1315,7 @@ function Source:OnEvent(event, first, second, replay)
                 observation.identity = observation.identity or previousIdentity
                 observation.recheckLinkUntil = (observation.seenAt or 0) + LINK_RECHECK_WINDOW
                 observation.linkUnconfirmed = not identity or nil
-            elseif replay and replay.cancelled and not prior then
+            elseif replay and replay.cancelled and not predecessor then
                 -- A disabled popup had no readable identity. Its first link alone
                 -- cannot establish which popup supplied nearby history.
                 if identity then
@@ -1220,7 +1334,8 @@ function Source:OnEvent(event, first, second, replay)
                         if finished and active and active[id] and not active[otherID] then
                             retirePopup(self.retired, popupEvidence(otherID, other), now)
                             self.observations[otherID], self.cancelled[otherID] = nil, true
-                        elseif observation.recheckLinkUntil or other.recheckLinkUntil or awaitingResumeProof(other, now) then
+                        elseif observation.recheckLinkUntil or other.recheckLinkUntil or awaitingResumeProof(other, now)
+                            or pendingChoiceResult(other, now) then
                             observation.provisionalOverlap, other.provisionalOverlap = true, true
                         else
                             rememberAmbiguous(observation, other)
@@ -1237,6 +1352,9 @@ function Source:OnEvent(event, first, second, replay)
                     local unbound = observation.unboundRetirements or {}
                     addRetirement(unbound, prior)
                     observation.unboundRetirements = unbound
+                elseif recent and prior.selected and not prior.finished and prior.id ~= id
+                    and (not identity or prior.identity == identity or observation.recheckLinkUntil) then
+                    deferRetirement(observation, prior)
                 elseif recent and prior.key and (prior.finished or prior.id == id)
                     and (not identity or prior.identity == identity or observation.recheckLinkUntil) then
                     if active == nil then active = readActiveRollSet() or false end
@@ -1245,9 +1363,7 @@ function Source:OnEvent(event, first, second, replay)
                         rememberRetiredBinding(self, id, observation, prior)
                     elseif verified or prior.id == id then
                         -- A known same-ID retirement also needs a retry when active IDs are masked.
-                        local pending = observation.maskedRetirements or {}
-                        addRetirement(pending, prior)
-                        observation.maskedRetirements = pending
+                        deferRetirement(observation, prior)
                     end
                 end
             end
@@ -1266,8 +1382,10 @@ function Source:OnEvent(event, first, second, replay)
                 else
                     self.cancelled[id] = true
                 end
-                preserveUnresolvedOverlap(self.observations, observation)
-                retirePopup(self.retired, popupEvidence(id, observation), now, true)
+                local prior = popupEvidence(id, observation)
+                if prior and pendingChoiceResult(observation, now) then prior.selected = true end
+                preserveUnresolvedOverlap(self.observations, observation, prior)
+                retirePopup(self.retired, prior, now, true)
                 self.observations[id] = nil
             end
         end
@@ -1377,15 +1495,16 @@ function Source:SetEnabled(enabled)
                 observation.rendered, observation.renderedFrom, observation.visible = nil, nil, nil
                 evidence.retained = observation
             end
-            local ambiguous = observation.ambiguous or observation.provisionalOverlap
+            local ambiguous = observation.ambiguous or (observation.provisionalOverlap and not observation.cancelledChoice)
             local finished = hasProvenCompletion(observation) and observation.historyKey ~= nil
                 and confirmedStart(observation) ~= nil
-            if observation.identity and (finished or ambiguous or observation.maskedNames or observation.maskedWinner
+            if observation.identity and (finished or ambiguous or observation.cancelledChoice or observation.maskedNames or observation.maskedWinner
                 or observation.recheckLinkUntil or observation.recheckStart
                 or observation.retiredHistory or observation.unboundRetirements or observation.maskedRetirements) then
                 hints[id] = {
                     identity = observation.identity, start = observation.start,
                     ambiguous = ambiguous, recheckLinkUntil = observation.recheckLinkUntil,
+                    provisional = observation.provisionalOverlap and not observation.ambiguous or nil,
                     recheckStart = observation.recheckStart, recheckDuration = observation.recheckDuration,
                     anchorCheckUntil = observation.anchorCheckUntil,
                     historyKey = observation.historyKey,
@@ -1394,6 +1513,8 @@ function Source:SetEnabled(enabled)
                     maskedNames = observation.maskedNames, maskedWinner = observation.maskedWinner,
                     retiredHistory = observation.retiredHistory, unboundRetirements = observation.unboundRetirements,
                     maskedRetirements = observation.maskedRetirements,
+                    cancelledChoice = observation.cancelledChoice,
+                    choiceRetryUntil = observation.choiceRetryUntil,
                     finished = finished or nil,
                 }
             end
@@ -1417,7 +1538,18 @@ function Source:SetEnabled(enabled)
                 if type(state) == "table" then
                     if state.retained and (state.restart or (now and keepAfterChoice(state.retained, now))) then
                         self.observations[id] = state.retained
-                        state.retained.resumeUntil = now and now + HISTORY_RETRY_WINDOW
+                        if not state.retained.resumeFinished then
+                            state.retained.resumeUntil = now and now + HISTORY_RETRY_WINDOW
+                        end
+                        if not state.restart and pendingChoiceResult(state.retained, now) then
+                            -- Both sides survived the toggle. Recheck their evidence
+                            -- together instead of freezing a tentative overlap.
+                            for _, hint in pairs(self.disabledRollHints or {}) do
+                                if hint.provisional and hint.identity == state.identity then
+                                    hint.ambiguous = nil
+                                end
+                            end
+                        end
                     end
                     if state.restart then self:OnEvent("START_LOOT_ROLL", id, state.duration, state) end
                 end

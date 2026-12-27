@@ -143,7 +143,7 @@ function ns.LiveRollDemo(raid, step)
         local players = {}
         for j = 1, size do
             local rank = (j - 1 + (i - 1) * 3) % size + 1
-            local state, roll = "waiting"
+            local state, roll = "waiting", nil
             if rank <= step + 2 then
                 if rank <= needLimit then
                     state = "need"

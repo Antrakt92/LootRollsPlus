@@ -185,6 +185,44 @@ local need = player("Mage", "MAGE", 0)
 local offspec = player("Paladin", "PALADIN", 1, 94)
 local waiting = player("Waiting", "DRUID", 4)
 
+for _, winnerShort in ipairs({true, false}) do
+    for _, evidence in ipairs({"matched", "masked", "duplicate", "mismatch"}) do
+        reset()
+        popup(602, 1, link)
+        local full, short = "Mag Frost", "Mag"
+        local winnerName, voteName = winnerShort and short or full, winnerShort and full or short
+        local vote = player(voteName, "MAGE", 0, 98, winnerShort)
+        local winner = player(winnerName, nil, nil, nil, not winnerShort)
+        local prior = drop(17, clock, link, {vote})
+        drops[77] = {prior}
+        local live = newSource()
+        assert(expect(live, 602).rolls[1].name == voteName)
+        winner.playerGUID = vote.playerGUID
+        if evidence == "masked" then winner.playerGUID = secret end
+        if evidence == "mismatch" then winner.playerGUID = "Player-Other" end
+        if evidence == "duplicate" then
+            local twin = player("Another", "MAGE", 0, 16)
+            twin.playerGUID = vote.playerGUID
+            prior.rollInfos[2] = twin
+        end
+        prior.winner = winner
+        emit("LOOT_HISTORY_UPDATE_DROP", 77, 17)
+        advance()
+        local row = expect(live, 602)
+        local result, participant = row.winner, row.rolls[1]
+        if evidence == "matched" then
+            assert(result.name == full and participant.name == full, "both displays must keep the proven full name")
+            assert(result.isSelf and participant.isSelf and result.roll == 98 and result.class == "MAGE")
+        else
+            assert(result.name == winnerName and participant.name == voteName and not result.roll,
+                "abbreviated names alone cannot authorize a merge")
+            if evidence == "masked" then assert(result.guid == false) end
+        end
+        assert(winner.playerName == winnerName and vote.playerName == voteName
+            and winner.isSelf ~= vote.isSelf and not winner.roll, "the native rows must remain untouched")
+    end
+end
+
 for _, timing in ipairs({"disabled", "just enabled", "replacement"}) do
     reset()
     popup(601, 1, link)
@@ -372,6 +410,184 @@ for _, scenario in ipairs({"vote", "early cancel", "cancel", "hidden", "masked",
     else
         assert(not lookup(live, id), "must not invent a retained card for " .. scenario)
     end
+end
+
+-- Two truly concurrent copies have no individual history binding. When the
+-- last prompt goes, their placeholder must not block the next roll or demo.
+for _, scenario in ipairs({"none", "masked", "pending", "listed", "hidden"}) do
+    reset()
+    local live = newSource()
+    positionedPopup(6020)
+    popup(6021, 2, link)
+    local first, second = drop(62, clock, link, {waiting}), drop(63, clock, link, {waiting})
+    drops[77] = {first, second}
+    emit("START_LOOT_ROLL", 6020, 60000)
+    emit("START_LOOT_ROLL", 6021, 60000)
+    advance()
+    assert(expect(live, 6020).ambiguous and expect(live, 6021).ambiguous)
+    choiceHooks.RollOnLoot(6020, 0)
+    if scenario == "hidden" then GroupLootContainer.rollFrames[1]:Hide()
+    else GroupLootContainer.rollFrames[1] = nil end
+    rolls[6020] = nil
+    first.allPassed = true
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, 62)
+    emit("CANCEL_LOOT_ROLL", 6020)
+    advance()
+    assert(expect(live, 6020).detached)
+    if scenario == "hidden" then GroupLootContainer.rollFrames[2]:Hide()
+    else GroupLootContainer.rollFrames[2] = nil end
+    rolls[6021] = nil
+    emit("CANCEL_LOOT_ROLL", 6021)
+    local ids = GetActiveLootRollIDs
+    if scenario == "masked" then GetActiveLootRollIDs = function() return secret end end
+    if scenario == "listed" then GetActiveLootRollIDs = function() return {6020} end end
+    if scenario == "pending" then GroupLootContainer.waitingRolls = {{rollID = 6022}} end
+    advance(3)
+    if scenario ~= "none" and scenario ~= "hidden" then assert(expect(live, 6020).ambiguous, scenario) end
+    GetActiveLootRollIDs = ids
+    GroupLootContainer.waitingRolls = {}
+    advance()
+    assert(not live:HasActiveRolls(), "an unbound overlap should retire after all prompts disappear: " .. scenario)
+    popup(6023, 1, separate)
+    emit("START_LOOT_ROLL", 6023, 60000)
+    advance()
+    assert(not lookup(live, 6020) and expect(live, 6023).anchor)
+end
+
+-- History updates and a second prompt can arrive in either order before the same redraw.
+local function checkSelectedReplacement(scenario, cancel, delayed, interruption)
+    reset()
+    local live = newSource()
+    local prompt = positionedPopup(6010)
+    local prior = drop(6011, clock, link, {need})
+    drops[77] = {prior}
+    emit("START_LOOT_ROLL", 6010, 60000)
+    advance()
+    assert(#expect(live, 6010).rolls == 1)
+    prompt:Hide()
+    GroupLootContainer.rollFrames[1], rolls[6010] = nil, nil
+    choiceHooks.RollOnLoot(6010, 1)
+    if cancel == "before" or cancel == "after masked" then emit("CANCEL_LOOT_ROLL", 6010) end
+    if scenario ~= "before detachment" then
+        advance(0.15)
+        if scenario == "late start" or cancel == "after" then advance(3) end
+        assert(expect(live, 6010).detached)
+    end
+    local nextLink = scenario == "different item" and separate or link
+    local function nextPrompt()
+        if delayed == "disabled" then live:SetEnabled(false) end
+        if cancel == "before" then emit("CANCEL_LOOT_ROLL", 6010) end
+        local timer, historyClock = GetLootRollTimeLeft, C_LootHistory.GetLootHistoryTime
+        if delayed == "hidden first" then GroupLootContainer.rollFrames[1] = prompt end
+        if delayed == "hidden last" then GroupLootContainer.rollFrames[2] = prompt end
+        local maskedLink = delayed == "item" or delayed == "toggle"
+        popup(6013, delayed == "hidden first" and 2 or 1, maskedLink and secret or nextLink)
+        if delayed == "timer" then GetLootRollTimeLeft = function() return secret end end
+        if delayed == "clock" or delayed == "toggle clock" then C_LootHistory.GetLootHistoryTime = function() return secret end end
+        emit("START_LOOT_ROLL", 6013, 60000)
+        if cancel == "after" or cancel == "after masked" then emit("CANCEL_LOOT_ROLL", 6010) end
+        if delayed == "toggle" or delayed == "toggle clock" then live:SetEnabled(false) end
+        if not live.enabled then live:SetEnabled(true) end
+        if delayed == "timer" then advance() end
+        rolls[6013].link = nextLink
+        GetLootRollTimeLeft, C_LootHistory.GetLootHistoryTime = timer, historyClock
+    end
+    local activeIDs = GetActiveLootRollIDs
+    if scenario == "masked IDs" then GetActiveLootRollIDs = function() return secret end end
+    if scenario == "both active" then GetActiveLootRollIDs = function() return {6010, 6013} end end
+    if scenario == "unlisted new" then GetActiveLootRollIDs = function() return {} end end
+    if scenario == "start first" then nextPrompt() end
+    if scenario == "wrong key" then prior.lootListKey = 6014 end
+    if scenario == "wrong start" then prior.startTime = prior.startTime + 0.25 end
+    if scenario == "wrong item" then prior.itemHyperlink = different end
+    if scenario == "winner flag" then
+        prior.rollInfos[1] = player("Mage", "MAGE", 0, 98)
+        prior.rollInfos[1].isWinner = true
+    elseif scenario == "all passed" then prior.allPassed = true
+    elseif scenario ~= "overlap" and scenario ~= "old votes only" and scenario ~= "different item" then prior.winner = need end
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, 6011)
+    if scenario ~= "start first" then nextPrompt() end
+    if scenario == "old votes only" then
+        advance()
+        assert(#expect(live, 6013).rolls == 0, "old votes leaked after " .. delayed .. " / " .. cancel)
+        return
+    end
+    drops[77][2] = drop(6012, rolls[6013].finish - 60, nextLink, {offspec})
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, 6012)
+    advance()
+    if interruption == "wait" then
+        advance(3)
+    elseif interruption == "brief toggles" then
+        for _ = 1, 5 do
+            live:SetEnabled(false)
+            live:SetEnabled(true)
+            advance(0.2)
+        end
+    elseif interruption == "toggle repeatedly" then
+        for _ = 1, 7 do
+            advance(0.8)
+            live:SetEnabled(false)
+            live:SetEnabled(true)
+        end
+        advance()
+    elseif interruption == "both listed" or interruption == "none listed" then
+        GetActiveLootRollIDs = function() return interruption == "both listed" and {6010, 6013} or {} end
+        advance(0.2)
+    end
+    GetActiveLootRollIDs = activeIDs
+    local nextRoll = expect(live, 6013)
+    if scenario == "winner" or scenario == "start first" or scenario == "all passed" or scenario == "different item"
+        or scenario == "winner flag" or scenario == "late start" or scenario == "before detachment" then
+        assert(not lookup(live, 6010) and not nextRoll.ambiguous and #nextRoll.rolls == 1
+            and nextRoll.rolls[1].name == "Paladin", "a settled selected roll must not suppress the next popup: "
+                .. scenario .. " / " .. tostring(delayed))
+    else
+        assert(nextRoll.ambiguous and #nextRoll.rolls == 0, "an unproven overlap must remain unresolved: " .. scenario)
+        if scenario == "masked IDs" then
+            advance(interruption == "frame gap" and 3 or 0.5)
+            nextRoll = expect(live, 6013)
+            if interruption and interruption ~= "brief toggles" then
+                assert(nextRoll.ambiguous and #nextRoll.rolls == 0,
+                    "do not reopen an expired or contradicted roll: " .. interruption .. " / " .. tostring(cancel))
+                return
+            end
+            assert(not nextRoll.ambiguous and #nextRoll.rolls == 1 and nextRoll.rolls[1].name == "Paladin",
+                "recheck transiently masked IDs after the previous result is confirmed")
+        elseif not delayed and (scenario == "both active" or scenario == "unlisted new") then
+            advance(0.5)
+            assert(expect(live, 6013).ambiguous, "an explicit conflict is stronger than a later snapshot")
+        end
+    end
+end
+
+for _, order in ipairs({"hidden first", "hidden last", "timer", "toggle", "toggle clock"}) do
+    checkSelectedReplacement("winner", nil, order)
+    checkSelectedReplacement("all passed", nil, order)
+    checkSelectedReplacement("winner flag", nil, order)
+    checkSelectedReplacement("start first", nil, order)
+    checkSelectedReplacement("overlap", nil, order)
+    checkSelectedReplacement("both active", nil, order)
+end
+for _, delayed in ipairs({"item", "timer", "clock", "toggle", "toggle clock", "disabled"}) do
+    for _, cancel in ipairs({"before", "after masked"}) do
+        checkSelectedReplacement("old votes only", cancel, delayed)
+        checkSelectedReplacement("winner", cancel, delayed)
+        checkSelectedReplacement("different item", cancel, delayed)
+    end
+end
+checkSelectedReplacement("masked IDs", "after masked", "clock")
+for _, interruption in ipairs({"wait", "frame gap", "toggle repeatedly", "both listed", "none listed", "brief toggles"}) do
+    checkSelectedReplacement("masked IDs", nil, nil, interruption)
+    checkSelectedReplacement("masked IDs", "after", nil, interruption)
+    checkSelectedReplacement("masked IDs", "before", nil, interruption)
+    checkSelectedReplacement("masked IDs", "after masked", "clock", interruption)
+end
+
+for _, scenario in ipairs({"winner", "start first", "all passed", "winner flag", "late start", "before detachment",
+    "overlap", "wrong key", "wrong start", "wrong item", "masked IDs", "both active", "unlisted new"}) do
+    checkSelectedReplacement(scenario)
+    checkSelectedReplacement(scenario, "after")
+    checkSelectedReplacement(scenario, "before")
 end
 
 do

@@ -55,11 +55,11 @@ function display.FormatDate(year, month, day)
 end
 
 display.Choices = {
-    need = { text = "Need", ru = "Нужда", native = NEED, color = "ffff5050", order = 1, atlas = "lootroll-icon-need" },
-    greed = { text = "Greed", ru = "Алчность", native = GREED, color = "ff50ff50", order = 2, atlas = "lootroll-icon-greed" },
-    disenchant = { text = "Disenchant", ru = "Распыление", native = ROLL_DISENCHANT, color = "ff9d6bff", order = 3 },
-    transmog = { text = "Transmog", ru = "Облик", native = TRANSMOGRIFY, color = "ff7dbbff", order = 4, atlas = "lootroll-icon-transmog" },
-    pass = { text = "Pass", ru = "Отказ", native = PASS, color = "ff909090", order = 5, atlas = "lootroll-icon-pass" },
+    need = { text = "Need", ru = "Нужда", native = _G.NEED, color = "ffff5050", order = 1, atlas = "lootroll-icon-need" },
+    greed = { text = "Greed", ru = "Алчность", native = _G.GREED, color = "ff50ff50", order = 2, atlas = "lootroll-icon-greed" },
+    disenchant = { text = "Disenchant", ru = "Распыление", native = _G.ROLL_DISENCHANT, color = "ff9d6bff", order = 3 },
+    transmog = { text = "Transmog", ru = "Облик", native = _G.TRANSMOGRIFY, color = "ff7dbbff", order = 4, atlas = "lootroll-icon-transmog" },
+    pass = { text = "Pass", ru = "Отказ", native = _G.PASS, color = "ff909090", order = 5, atlas = "lootroll-icon-pass" },
     offspec = { text = "Off spec", ru = "Доп. роль", color = "ffffae63", atlas = "lootroll-icon-need" },
     waiting = { text = "Waiting", ru = "Ожидает", color = "ffadadad" },
 }

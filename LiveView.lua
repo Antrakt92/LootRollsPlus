@@ -232,12 +232,12 @@ end
 local finite = ns.IsFiniteNumber
 local read = ns.ReadAPI
 
-local function isFrame(frame)
-    return not isSecret(frame) and (type(frame) == "table" or type(frame) == "userdata")
+local function asFrame(frame)
+    if not isSecret(frame) and (type(frame) == "table" or type(frame) == "userdata") then return frame end
 end
 
 local function scalePosition(frame, method)
-    if not isFrame(frame) then return end
+    if not asFrame(frame) then return end
     local value = read(frame[method], frame)
     local scale, parentScale = read(frame.GetEffectiveScale, frame), read(UIParent.GetEffectiveScale, UIParent)
     if not finite(value) or not finite(scale) or scale <= 0 or not finite(parentScale) or parentScale <= 0 then return end
@@ -267,7 +267,7 @@ local function frameRect(frame, reserveUnknownHeight)
 end
 
 local function addVisibleRect(rectangles, frame, seen)
-    if not isFrame(frame) or (seen and seen[frame]) then return end
+    if not asFrame(frame) or (seen and seen[frame]) then return end
     if seen then seen[frame] = true end
     if read(frame.IsVisible, frame) ~= true then return end
     local bounds = frameRect(frame, true)
@@ -394,13 +394,13 @@ local function fitCard(card, anchor, entry, raid, height, rect)
             if bounds then placement = "vertical" end
         end
     end
-    if not placement then return false end
+    if not placement or not bounds then return false end
     -- Reserve the whole lane for other rolls until Y recovers. Only the card's
     -- own roster can still attach to it without knowing the absolute position.
     if not anchorRect then bounds.reservedFor = card end
     layoutObstacles[#layoutObstacles + 1] = bounds
     if card.anchor ~= anchor or card.placement ~= placement or card:GetWidth() ~= width
-        or (placement == "vertical" and (card.bounds.left ~= bounds.left or card.bounds.bottom ~= bounds.bottom)) then
+        or (placement == "vertical" and (not card.bounds or card.bounds.left ~= bounds.left or card.bounds.bottom ~= bounds.bottom)) then
         card.placement = placement
         card.onRight = placement == "right"
         card.anchor = anchor
@@ -549,8 +549,8 @@ local function positionDetails(frame, card)
     local function canAlign(leftEdge, top)
         if not leftEdge then return #layoutObstacles == 0 end
         -- The roster clamps on both axes, including when it anchors to a narrower card.
-        local left = math.max(0, math.min(leftEdge, screenWidth - width))
-        local bounds = clampedBounds(left, top and top - height, width, height, screenHeight)
+        local clampedLeft = math.max(0, math.min(leftEdge, screenWidth - width))
+        local bounds = clampedBounds(clampedLeft, top and top - height, width, height, screenHeight)
         return not view.RectOverlaps(bounds, layoutObstacles, card)
     end
     local function tryVertical(anchor, above)
@@ -912,13 +912,15 @@ local function render(entries, raid, demo, pawnRects, promptRects)
         byAnchor[obstacle.anchor] = obstacle
     end
     for i, entry in ipairs(entries) do
-        local anchor = demo and demoAnchor(i, entry) or entry.anchor or (entry.detached and detachedAnchor(i, entry.detached))
-        if (demo or not entry.anchor) and isFrame(anchor) and read(anchor.IsVisible, anchor) == true then
-            local bounds = frameRect(anchor, true)
-            byAnchor[anchor] = bounds
-            if demo and bounds then layoutObstacles[#layoutObstacles + 1] = bounds end
+        local anchor = asFrame(demo and demoAnchor(i, entry) or entry.anchor or (entry.detached and detachedAnchor(i, entry.detached)))
+        if anchor then
+            if (demo or not entry.anchor) and read(anchor.IsVisible, anchor) == true then
+                local bounds = frameRect(anchor, true)
+                byAnchor[anchor] = bounds
+                if demo and bounds then layoutObstacles[#layoutObstacles + 1] = bounds end
+            end
+            if byAnchor[anchor] then anchors[i] = anchor end
         end
-        if isFrame(anchor) and byAnchor[anchor] then anchors[i] = anchor end
     end
 
     local expanded
