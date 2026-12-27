@@ -24,10 +24,7 @@ local isSecret = issecretvalue or function() return false end
 local pendingItems = { active = 0, count = 0, deferred = {}, deferredCount = 0 }
 local MAIN_WIDTH, HISTORY_WIDTH = 305, 430
 local STATUS_WIDTH = 137
-local ALERT_MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
-local ALERT_SIZE, ALERT_GAP = 8, 3
-local ALERT_STATUS_GAP = 5
-local ALERT_COLORS = display.WarningColors
+local ALERT = { size = 8, itemGap = 3, rollGap = 5, mask = "Interface\\CharacterFrame\\TempPortraitAlphaMask" }
 local MAX_PENDING_ITEMS = 100
 local Label = display.Label
 local SHORT_CHOICES = ns.Locale.Labels({
@@ -154,14 +151,12 @@ local function HasRoll(entry)
     return false
 end
 
-local NewFrame = display.NewPanel
-
-local function ClearItemRequest(link)
-    local request = pendingItems[link]
+function pendingItems:Clear(link)
+    local request = self[link]
     if not request then return end
-    pendingItems[link] = nil
-    pendingItems.count = pendingItems.count - 1
-    if not request.loaded then pendingItems.active = pendingItems.active - 1 end
+    self[link] = nil
+    self.count = self.count - 1
+    if not request.loaded then self.active = self.active - 1 end
 end
 
 function pendingItems:HasRoom()
@@ -238,11 +233,11 @@ local function RequestItemData(link, warningClass)
                 end
             end)
             if not ok then
-                ClearItemRequest(link)
+                pendingItems:Clear(link)
             else
                 C_Timer.After(15, function()
                     if pendingItems[link] ~= request then return end
-                    ClearItemRequest(link)
+                    pendingItems:Clear(link)
                     pendingItems:ResumeWaitingRequests(link, request)
                 end)
             end
@@ -384,10 +379,10 @@ local function MakeRow(parent, width, compact)
     b.classIcon:Hide()
     b.classUnknown:Hide()
     b.alert = b:CreateTexture(nil, "ARTWORK")
-    b.alert:SetSize(ALERT_SIZE, ALERT_SIZE)
+    b.alert:SetSize(ALERT.size, ALERT.size)
     b.alert:SetTexture("Interface\\Buttons\\WHITE8X8")
     local mask = b:CreateMaskTexture()
-    mask:SetTexture(ALERT_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    mask:SetTexture(ALERT.mask, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
     mask:SetAllPoints(b.alert)
     b.alert:AddMaskTexture(mask)
     b.alert:Hide()
@@ -520,7 +515,7 @@ local function FillRow(row, e, caption, participant)
     local status, warning, name, class = ResultFor(e, participant)
     row.displayedPlayer, row.displayedClass = name, class
     row.displayedGUID = name and capture:GetParticipantGUID(e, name)
-    local alertColor = ALERT_COLORS[warning]
+    local alertColor = display.WarningColors[warning]
     row.right:SetText(status)
     local measuredWidth
     if name or alertColor then
@@ -530,7 +525,7 @@ local function FillRow(row, e, caption, participant)
     if alertColor then
         local available = row.right:GetWidth()
         local offset = (finite(measuredWidth) and measuredWidth > 0 and math.min(math.ceil(measuredWidth), available) or available)
-            + ALERT_STATUS_GAP
+            + ALERT.rollGap
         if row.alertOffset ~= offset then
             row.alertOffset = offset
             row.alert:ClearAllPoints()
@@ -546,25 +541,15 @@ local function FillRow(row, e, caption, participant)
         if itemInset then
             row.left:SetPoint("RIGHT", row, "RIGHT", -itemInset, 0)
         else
-            row.left:SetPoint("RIGHT", row.alert, "LEFT", -ALERT_GAP, 0)
+            row.left:SetPoint("RIGHT", row.alert, "LEFT", -ALERT.itemGap, 0)
         end
         row.alert:SetShown(alertColor ~= nil)
     end
     row:Show()
 end
 
-local function CreateResizeGrip(frame, name)
-    local grip = CreateFrame("Button", name, frame)
-    grip:SetPoint("BOTTOMRIGHT", -2, 2)
-    grip:SetSize(15, 15)
-    grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
-    grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
-    grip:EnableMouse(true)
-    return grip
-end
-
 -- Ventana principal --------------------------------------------------------
-local main = NewFrame("LootRollsPlusFrame", nil, MAIN_WIDTH, WINDOW_PADDING + ROW_H)
+local main = display.NewPanel("LootRollsPlusFrame", nil, MAIN_WIDTH, WINDOW_PADDING + ROW_H)
 main:SetMovable(true)
 main:SetResizable(true)
 main:SetResizeBounds(MAIN_WIDTH, MIN_WINDOW_HEIGHT, MAIN_WIDTH, MAX_WINDOW_HEIGHT)
@@ -633,9 +618,11 @@ main:SetScript("OnDragStop", function(self)
     SaveMainPosition()
 end)
 
-local title = ns.Appearance.Text(main, nil, "OVERLAY", "GameFontNormalSmall")
-title:SetPoint("TOPLEFT", 6, -5)
-title:SetText("|cff80c0ffLoot Rolls Plus|r")
+do
+    local title = ns.Appearance.Text(main, nil, "OVERLAY", "GameFontNormalSmall")
+    title:SetPoint("TOPLEFT", 6, -5)
+    title:SetText("|cff80c0ffLoot Rolls Plus|r")
+end
 
 local function PaintButton(button)
     local colors = display.ControlColors
@@ -683,8 +670,16 @@ histBtn:SetPoint("TOPRIGHT", -4, -3)
 local optBtn = TextButton(function() return L.options end, main, "LootRollsPlusOptionsTab")
 optBtn:SetPoint("RIGHT", histBtn, "LEFT", -4, 0)
 
-local mainRows = {}
-local sizing, dragRows
+local mainRows, histRows = {}, {}
+
+local function ReleaseRows(rows, first)
+    for i = first, #rows do
+        local row = rows[i]
+        row.entry, row.participant, row.displayedGUID = nil, nil, nil
+        if row.leftPress then row.leftPress.cancelled, row.leftPress.target = true, nil end
+        row:Hide()
+    end
+end
 
 local function FitRows(height)
     return math.max(1, math.min(MAX_VISIBLE, math.floor((height - WINDOW_PADDING) / ROW_H)))
@@ -704,10 +699,10 @@ end
 
 local function DrawMain()
     if main.options and main.options:IsShown() or main.history and main.history:IsShown() then return end
-    local latest = not sizing and ApplyWindowHeight()
+    local latest = not main.dragRows and ApplyWindowHeight()
     if not main:IsShown() then return end
     pendingItems:KeepLiveWarnings()
-    local limit = sizing and dragRows or FitRows(main:GetHeight())
+    local limit = main.dragRows or FitRows(main:GetHeight())
     latest = latest or Latest(limit)
     local visible = math.min(limit, #latest)
     for i = 1, visible do
@@ -720,10 +715,58 @@ local function DrawMain()
         end
         FillRow(row, entry)
     end
-    for i = visible + 1, #mainRows do
-        mainRows[i].entry = nil
-        mainRows[i]:Hide()
+    ReleaseRows(mainRows, visible + 1)
+end
+
+-- Both tabs resize the same window and share its saved height.
+local function CreateResizeGrip(panel, name, fitHistory)
+    local handle = CreateFrame("Button", name, panel)
+    handle:SetPoint("BOTTOMRIGHT", -2, 2)
+    handle:SetSize(15, 15)
+    handle:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    handle:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+    handle:EnableMouse(true)
+    handle:SetScript("OnMouseDown", function(self, button)
+        if button ~= "LeftButton" or not db then return end
+        self.dragging = true
+        if not fitHistory then main.dragRows = FitRows(main:GetHeight()) end
+        main:StartSizing("BOTTOM")
+    end)
+    function handle:StopHeightDrag()
+        if not self.dragging then return end
+        self.dragging = nil
+        main:StopMovingOrSizing()
+        if fitHistory and panel:IsVisible() then KeepMainTopRight() end
+        db.windowHeight = main:GetHeight()
+        if not fitHistory then
+            main.dragRows = nil
+            refresh()
+        end
+        SaveMainPosition()
     end
+    handle:SetScript("OnMouseUp", function(self, button)
+        if button == "LeftButton" then
+            self:StopHeightDrag()
+        elseif button == "RightButton" and db and not self.dragging then
+            db.windowHeight = nil
+            ApplyWindowHeight()
+            if fitHistory then fitHistory() else refresh() end
+        end
+    end)
+    handle:SetScript("OnHide", function(self)
+        self:StopHeightDrag()
+        ReleaseTooltip(self)
+    end)
+    handle:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine(fitHistory and Label("Drag to adjust History height", "Перетащи, чтобы изменить высоту истории")
+            or Label("Drag to change height", "Перетащи, чтобы изменить высоту"))
+        GameTooltip:AddLine(Label("Right-click for automatic height", "ПКМ возвращает автоматическую высоту"))
+        ns.Appearance.StyleTooltip(GameTooltip, 1)
+        GameTooltip:Show()
+    end)
+    handle:SetScript("OnLeave", ReleaseTooltip)
+    return handle
 end
 
 local grip = CreateResizeGrip(main, "LootRollsPlusResizeGrip")
@@ -738,37 +781,6 @@ local function DismissOutside(panel, keepOpen)
     end) then panel:Hide() end
 end
 
-grip:SetScript("OnMouseDown", function(_, button)
-    if button ~= "LeftButton" or not db then return end
-    sizing, dragRows = true, FitRows(main:GetHeight())
-    main:StartSizing("BOTTOM")
-end)
-local function StopSizing()
-    if not sizing then return end
-    main:StopMovingOrSizing()
-    db.windowHeight = main:GetHeight()
-    sizing, dragRows = nil, nil
-    refresh()
-    SaveMainPosition()
-end
-grip:SetScript("OnMouseUp", function(_, button)
-    if button == "LeftButton" then
-        StopSizing()
-    elseif button == "RightButton" and db and not sizing then
-        db.windowHeight = nil
-        ApplyWindowHeight()
-        refresh()
-    end
-end)
-grip:SetScript("OnHide", StopSizing)
-grip:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_TOP")
-    GameTooltip:AddLine(Label("Drag to change height", "Перетащи, чтобы изменить высоту"))
-    GameTooltip:AddLine(Label("Right-click for automatic height", "ПКМ возвращает автоматическую высоту"))
-    ns.Appearance.StyleTooltip(GameTooltip, 1)
-    GameTooltip:Show()
-end)
-grip:SetScript("OnLeave", ReleaseTooltip)
 main:SetScript("OnSizeChanged", function(_, _, height)
     if main.history and main.history:IsShown() then
         main.history:SetHeight(height)
@@ -777,10 +789,10 @@ main:SetScript("OnSizeChanged", function(_, _, height)
     local picker = main.options and main.options.appearancePicker
     if picker then picker:Relayout() end
     if PlaceComparison then PlaceComparison(main) end
-    if not sizing then return end
+    if not main.dragRows then return end
     local rows = FitRows(height)
-    if rows == dragRows then return end
-    dragRows = rows
+    if rows == main.dragRows then return end
+    main.dragRows = rows
     DrawMain()
 end)
 
@@ -798,6 +810,8 @@ StaticPopupDialogs["LOOTROLLSPLUS_CLEAR"] = {
         wipe(days)
         wipe(dayKeys)
         wipe(activeEntries)
+        ReleaseRows(mainRows, 1)
+        ReleaseRows(histRows, 1)
         ResetDropInspections()
         if capture then capture:Reset() end
         charDB.importedInspector = true
@@ -832,7 +846,7 @@ content:SetSize(HISTORY_WIDTH - DAY_W - 24, 1)
 scroll:SetScrollChild(content)
 
 local selectedDay
-local dayButtons, histRows, visitHeaders = {}, {}, {}
+local dayButtons, visitHeaders = {}, {}
 do
     local function rowsShowItem(rows, link)
         for _, row in ipairs(rows) do
@@ -893,38 +907,7 @@ local function ApplyHistorySize()
     main:SetWidth(HISTORY_WIDTH)
     hist:SetWidth(HISTORY_WIDTH)
 end
-local historyGrip = CreateResizeGrip(hist, "LootRollsPlusHistoryResizeGrip")
-historyGrip:SetScript("OnMouseDown", function(_, button)
-    if button ~= "LeftButton" or not db then return end
-    hist.sizing = true
-    main:StartSizing("BOTTOM")
-end)
-local function StopHistorySizing()
-    if not hist.sizing then return end
-    main:StopMovingOrSizing()
-    if hist:IsVisible() then KeepMainTopRight() end
-    hist.sizing = nil
-    db.windowHeight = main:GetHeight()
-    SaveMainPosition()
-end
-historyGrip:SetScript("OnMouseUp", function(_, button)
-    if button == "LeftButton" then
-        StopHistorySizing()
-    elseif button == "RightButton" and db and not hist.sizing then
-        db.windowHeight = nil
-        ApplyWindowHeight()
-        FitHistory()
-    end
-end)
-historyGrip:SetScript("OnHide", StopHistorySizing)
-historyGrip:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_TOP")
-    GameTooltip:AddLine(Label("Drag to adjust History height", "Перетащи, чтобы изменить высоту истории"))
-    GameTooltip:AddLine(Label("Right-click for automatic height", "ПКМ возвращает автоматическую высоту"))
-    ns.Appearance.StyleTooltip(GameTooltip, 1)
-    GameTooltip:Show()
-end)
-historyGrip:SetScript("OnLeave", ReleaseTooltip)
+local historyGrip = CreateResizeGrip(hist, "LootRollsPlusHistoryResizeGrip", FitHistory)
 
 local function DayText(key, color)
     return DayLabel(key) .. (color and " |cff808080(" or " (") .. #days[key] .. (color and ")|r" or ")")
@@ -1187,10 +1170,7 @@ local function BuildEntries(presentationOnly)
             offset = offset + ROW_H
         end
     end
-    for index = rowIndex + 1, #histRows do
-        histRows[index].entry, histRows[index].participant = nil, nil
-        histRows[index]:Hide()
-    end
+    ReleaseRows(histRows, rowIndex + 1)
     if not hist.summary:IsShown() then hist.expandedVisit = nil end
     for index = headerIndex + 1, #visitHeaders do visitHeaders[index]:Hide() end
     local empty = hist.searchTerms and Label("No matching rolls", "Ничего не найдено")
@@ -2268,7 +2248,7 @@ end)
 hist:SetScript("OnHide", function(self)
     if self:IsShown() then self:Hide() end
     self:UnregisterEvent("GLOBAL_MOUSE_DOWN")
-    StopHistorySizing()
+    historyGrip:StopHeightDrag()
     HideAttachedDetails(self)
     self.closeSearch()
     self.expandedVisit = nil
@@ -3227,14 +3207,14 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, ...)
         elseif event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then
             if liveDemo then C_Timer.After(0, RenderLiveRolls) end
             if hist:IsShown() then
-                StopHistorySizing()
+                historyGrip:StopHeightDrag()
                 ApplyHistorySize()
                 ApplyWindowHeight()
                 FitHistory()
                 KeepMainTopRight(nil, true)
                 if detailAnchor == hist then PlaceComparison() end
             else
-                StopSizing()
+                grip:StopHeightDrag()
                 main:SetResizeBounds(MAIN_WIDTH, MIN_WINDOW_HEIGHT, MAIN_WIDTH, WindowHeightLimit())
                 if main.options:IsShown() then ApplyWindowHeight() else DrawMain() end
                 KeepMainTopRight(nil, true)

@@ -2220,7 +2220,10 @@ for i = 2, 24 do
     LootRollsPlusCharDB.days[date("%Y-%m-%d", timestamp)] = {historyEntry(timestamp)}
 end
 loadAddon(true)
+LootRollsPlusResizeGrip:GetScript("OnEnter")(LootRollsPlusResizeGrip)
+assert(GameTooltip:IsOwned(LootRollsPlusResizeGrip))
 history, dateScroll, itemScroll = openHistory()
+assert(not GameTooltip:IsOwned(LootRollsPlusResizeGrip), "opening History must dismiss the main grip tooltip without OnLeave")
 assert(dateScroll.ScrollBar:IsShown() and not itemScroll.ScrollBar:IsShown())
 assert(itemScroll.lastPoint[2] == 8 + dateScroll:GetWidth() + 23 + 4,
     "reserve the date scrollbar gutter only when it is visible")
@@ -2250,7 +2253,12 @@ historyGrip = LootRollsPlusHistoryResizeGrip
 historyGrip:GetScript("OnMouseUp")(historyGrip, "RightButton")
 assert(not LootRollsPlusDB.windowHeight and history:GetHeight() == longHeight)
 
+historyGrip:GetScript("OnEnter")(historyGrip)
+assert(GameTooltip:IsOwned(historyGrip))
 SlashCmdList.LOOTROLLSPLUS("config")
+-- The mock does not propagate a parent's OnHide to its children.
+historyGrip:GetScript("OnHide")(historyGrip)
+assert(not GameTooltip:IsOwned(historyGrip), "opening Options must dismiss the History grip tooltip without OnLeave")
 local clearHistory = assert(LootRollsPlusClearHistory)
 assert(clearHistory.parent == LootRollsPlusOptions and clearHistory:IsVisible())
 assert(not history:IsShown() and LootRollsPlusFrame:GetWidth() == 305)
@@ -2264,6 +2272,11 @@ assert(next(LootRollsPlusCharDB.days), "cancelling confirmation cleared history"
 clearHistory:GetScript("OnClick")(clearHistory)
 clearDialog.OnAccept()
 assert(not next(LootRollsPlusCharDB.days))
+for _, parent in ipairs({itemScroll.scrollChild, LootRollsPlusFrame}) do
+    for _, child in ipairs(parent.children) do
+        assert(not child.entry and not child.participant, "hidden rows must release cleared history")
+    end
+end
 history, dateScroll, itemScroll = openHistory()
 assert(not LootRollsPlusOptions:IsShown() and not dateScroll:IsShown() and itemScroll.lastPoint[2] == 8)
 assert(not dateScroll.ScrollBar:IsShown() and not itemScroll.ScrollBar:IsShown())
