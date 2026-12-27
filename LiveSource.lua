@@ -4,6 +4,8 @@ local Source = {}
 ns.LiveSource = Source
 
 local REFRESH_INTERVAL = 0.12
+local PROMPT_WAIT_WINDOW = 2
+local MAX_PROMPT_WAITS = 40
 local START_TOLERANCE = 2
 local START_ROUNDING = 0.001
 local MAX_RECENT_RETIREMENTS = 40
@@ -48,10 +50,50 @@ local function readActiveRollSet()
     local active = {}
     for _, value in pairs(ids) do
         local id = key(value)
-        if not id then return end
+        if not id then return nil, ids end
         active[id] = true
     end
-    return active
+    return active, ids
+end
+
+-- Active IDs may precede Blizzard's frames. A new ID gets its own deadline,
+-- but repeated wake events and alternating IDs must not renew old waits.
+local function waitingForPrompts(source, now, reportedCancelled, advertised, prompted)
+    local waits = source.promptWaits or {}
+    local count, waiting = 0, false
+    for id, deadline in pairs(waits) do
+        if prompted[id] then
+            waits[id] = nil
+        else
+            count = count + 1
+            if now and now < deadline then
+                if source.cancelled[id] then
+                    -- A cancelled frame can still arrive after a transient empty list.
+                    reportedCancelled[id] = true
+                elseif not advertised or advertised[id] then
+                    waiting = true
+                end
+            end
+        end
+    end
+    -- A restricted list cannot start a wait or clear a cancellation.
+    for id in pairs(advertised or source.cancelled) do
+        if source.cancelled[id] then
+            reportedCancelled[id] = true
+        elseif now and not waits[id] and not source.observations[id] and count < MAX_PROMPT_WAITS then
+            waits[id] = now + PROMPT_WAIT_WINDOW
+            count, waiting = count + 1, true
+        end
+    end
+    -- Remember exhausted IDs through alternating reports. Once idle, an
+    -- empty list or a full budget lets us release IDs no longer present.
+    if not waiting and advertised and (not next(advertised) or count == MAX_PROMPT_WAITS) then
+        for id in pairs(waits) do
+            if not advertised[id] and not reportedCancelled[id] then waits[id] = nil end
+        end
+    end
+    source.promptWaits = next(waits) and waits or nil
+    return waiting
 end
 
 local function visitReportedRollIDs(visit)
@@ -671,14 +713,15 @@ function Source:Refresh(scanHistory)
     local queue = container and clean(container.waitingRolls, "table") or {}
     local api = clean(_G.C_LootHistory, "table") or {}
     local historyTime = number(read(api.GetLootHistoryTime))
-    local now = number(read(_G.GetTime)) or 0
+    local clock = number(read(_G.GetTime))
+    local now = clock or 0
     local recheckLinks = self.recheckLinks
     self.recheckLinks = nil
     local slots, ids, interests, owners, reportedCancelled = {}, {}, {}, {}, {}
     local provisionalOverlaps, resumeOverlaps = {}, {}
     local missingIdentity = false
 
-    local function observe(id, anchor, duration)
+    local function observe(id, anchor, duration, fromIDs)
         if not id then
             missingIdentity = true
             return
@@ -694,9 +737,15 @@ function Source:Refresh(scanHistory)
         ids[id] = true
         observation = observation or { discoverRetirements = true }
         self.observations[id] = observation
+        -- The ID list can precede both the frame and the correct item link.
+        -- Keep overlap evidence, but verify the item on its first real prompt.
+        if not fromIDs and self.promptWaits and self.promptWaits[id] and observation.identity then
+            observation.link, observation.linkUnconfirmed = nil, true
+        end
         local recheckUntil = observation.recheckLinkUntil
         local recheckDetached = observation.recheckStart == "detached"
-        if not observation.identity or recheckDetached or (recheckUntil and (now <= recheckUntil or recheckLinks)) then
+        if not observation.identity or observation.linkUnconfirmed or recheckDetached
+            or (recheckUntil and (now <= recheckUntil or recheckLinks)) then
             local link = clean(read(_G.GetLootRollItemLink, id), "string")
             local identity = itemLink(link)
             if identity then
@@ -917,16 +966,27 @@ function Source:Refresh(scanHistory)
     for _, queued in ipairs(queue) do
         if clean(queued, "table") then observe(key(queued.rollID), nil, number(queued.rollTime)) end
     end
-    local noPrompts
-    if next(active) or next(self.observations) or next(self.cancelled) then
-        local rollIDs = clean(read(_G.GetActiveLootRollIDs), "table")
-        noPrompts = rollIDs and not next(rollIDs) and not next(anchored) and not next(queue) and not missingIdentity
-        for _, id in ipairs(rollIDs or {}) do observe(key(id)) end
+    local advertised, rollIDs = readActiveRollSet()
+    local waiting = waitingForPrompts(self, clock, reportedCancelled, advertised, ids)
+    local noPrompts = advertised and not next(advertised) and not next(anchored) and not next(queue) and not missingIdentity
+    if next(self.observations) then
+        -- An advertised sibling can make a real popup ambiguous, but is not
+        -- proof of a second prompt until a frame, a queue entry or START.
+        for _, raw in ipairs(rollIDs or {}) do
+            local id = key(raw)
+            if id and not self.cancelled[id] and not self.observations[id]
+                and not (self.promptWaits and self.promptWaits[id]) then
+                missingIdentity = true
+            else
+                observe(id, nil, nil, true)
+            end
+        end
         for id, observation in pairs(self.observations) do
             if not ids[id] then
-                if keepAfterChoice(observation, now)
+                if (not advertised and waiting and self.promptWaits[id])
+                    or keepAfterChoice(observation, now)
                     or (observation.seenAt and now - observation.seenAt < 1 and not self.cancelled[id]) then
-                    observe(id)
+                    observe(id, nil, nil, true)
                 else
                     preserveUnresolvedOverlap(self.observations, observation)
                     retirePopup(self.retired, popupEvidence(id, observation), now)
@@ -1093,13 +1153,16 @@ function Source:Refresh(scanHistory)
     local force = self.forceRefresh or layoutChanged
     self.forceRefresh = false
     self:Publish(snapshot, force)
-    return hasRollFrame or next(self.observations) ~= nil, reportedCancelled
+    if not waiting and not hasRollFrame and self.promptWaits then
+        for id in pairs(self.promptWaits) do self.observations[id] = nil end
+    end
+    return waiting or hasRollFrame or next(self.observations) ~= nil, reportedCancelled
 end
 
 function Source:Reset()
     self.observations, self.cancelled, self.history, self.updates = {}, {}, {}, {}
     self.forceRefresh, self.warmupUntil, self.warmupAt, self.historyRetries, self.retired = false, nil, nil, {}, {}
-    self.recheckLinks, self.promptPending = nil, nil
+    self.recheckLinks, self.promptPending, self.promptWaits = nil, nil, nil
 end
 
 function Source:Wake(scanHistory)
@@ -1232,6 +1295,7 @@ function Source:OnEvent(event, first, second, replay)
         local id = key(first)
         if id then
             -- Capture the prompt on its first frame, before a quick vote can hide it.
+            if self.promptWaits then self.promptWaits[id] = nil end
             self.promptPending = true
             local api = clean(_G.C_LootHistory, "table") or {}
             local link = clean(read(_G.GetLootRollItemLink, id), "string")
@@ -1390,17 +1454,18 @@ function Source:OnEvent(event, first, second, replay)
             end
         end
     elseif event == "CANCEL_ALL_LOOT_ROLLS" then
-        local previous, cancelled = self.observations, self.cancelled
+        local previous, cancelled, waits = self.observations, self.cancelled, self.promptWaits
         local retired, now = self.retired, number(read(_G.GetTime))
         self:Reset()
         for id in pairs(cancelled) do cancelled[id] = true end
+        for id in pairs(waits or {}) do cancelled[id] = true end
         for id, observation in pairs(previous) do
             cancelled[id] = true
             retirePopup(retired, popupEvidence(id, observation), now, true)
         end
         for id in pairs(readActiveRollSet() or {}) do cancelled[id] = true end
         visitReportedRollIDs(function(id) cancelled[id] = true end)
-        self.cancelled, self.retired = cancelled, retired
+        self.cancelled, self.retired, self.promptWaits = cancelled, retired, waits
         self:Publish({})
     elseif event == "LOOT_HISTORY_CLEAR_HISTORY" then
         self.history, self.updates, self.historyRetries, self.retired = {}, {}, {}, {}
@@ -1486,6 +1551,9 @@ function Source:SetEnabled(enabled)
         for id in pairs(previous) do rememberDisabledCancel(self, id) end
         local hints = self.disabledRollHints or {}
         local known = {}
+        for id in pairs(self.promptWaits or {}) do
+            if not previous[id] then known[id] = true end
+        end
         local now = number(read(_G.GetTime))
         for id, observation in pairs(self.observations) do
             local evidence = popupEvidence(id, observation)

@@ -185,6 +185,222 @@ local need = player("Mage", "MAGE", 0)
 local offspec = player("Paladin", "PALADIN", 1, 94)
 local waiting = player("Waiting", "DRUID", 4)
 
+-- A roll can already be active on entry, before Blizzard installs its frame.
+-- No duplicate START or history update is guaranteed after that first redraw.
+for _, mode in ipairs({"enter", "enable", "roster", "drop", "encounter", "queue", "replaced", "masked once"}) do
+    reset()
+    local live, notices = newSource()
+    if mode == "enter" then emit("PLAYER_LEAVING_WORLD") end
+    if mode == "enable" then live:SetEnabled(false) end
+    local frame = popup(6030, 1, link)
+    GroupLootContainer.rollFrames = {}
+    drops[77] = {drop(6031, clock, link, {need})}
+    if mode == "enter" then emit("PLAYER_ENTERING_WORLD")
+    elseif mode == "enable" then live:SetEnabled(true)
+    elseif mode == "drop" then emit("LOOT_HISTORY_UPDATE_DROP", 77, 6031)
+    elseif mode == "encounter" then emit("LOOT_HISTORY_UPDATE_ENCOUNTER", 77)
+    else emit("GROUP_ROSTER_UPDATE") end
+    advance()
+    assert(not lookup(live, 6030))
+    if mode == "queue" then
+        GroupLootContainer.waitingRolls = {{rollID = 6030, rollTime = 60000}}
+        advance()
+        advance(3)
+        assert(not lookup(live, 6030))
+        GroupLootContainer.waitingRolls = {}
+    elseif mode == "replaced" then
+        rolls[6030] = {link = separate, finish = clock + 60}
+        drops[77][2] = drop(6032, clock, separate, {offspec})
+    elseif mode == "masked once" then
+        local getIDs = GetActiveLootRollIDs
+        GetActiveLootRollIDs = function() return secret end
+        advance()
+        GetActiveLootRollIDs = getIDs
+    else
+        advance(1.75)
+    end
+    local before = notices.count
+    GroupLootContainer.rollFrames[1] = frame
+    advance(0.25)
+    advance()
+    local row = expect(live, 6030)
+    assert(row.anchor == frame and #row.rolls == 1 and row.rolls[1].name == (mode == "replaced" and "Paladin" or "Mage"), mode)
+    assert(notices.count == before + 1 and #live:GetRolls() == 1, "publish the recovered roll exactly once")
+end
+
+for _, mode in ipairs({"timeout", "gone", "cancel", "cancel twin", "all", "leave", "disable", "masked", "mixed", "empty"}) do
+    reset()
+    local live = newSource()
+    local getIDs, reads = GetActiveLootRollIDs, 0
+    GetActiveLootRollIDs = function()
+        reads = reads + 1
+        if mode == "masked" then return secret end
+        if mode == "mixed" then return {6033, secret} end
+        if mode == "cancel twin" then return {6033, 6034} end
+        if mode == "empty" or (mode == "gone" and reads > 1) then return {} end
+        return {6033}
+    end
+    emit("GROUP_ROSTER_UPDATE")
+    advance()
+    if mode == "timeout" or mode == "cancel twin" then
+        if mode == "cancel twin" then emit("CANCEL_LOOT_ROLL", 6033) end
+        for _ = 1, 4 do
+            emit("GROUP_ROSTER_UPDATE")
+            advance(0.5)
+        end
+    elseif mode == "leave" then emit("PLAYER_LEAVING_WORLD")
+    elseif mode == "disable" then live:SetEnabled(false)
+    elseif mode == "cancel" then emit("CANCEL_LOOT_ROLL", 6033)
+    elseif mode == "all" then emit("CANCEL_ALL_LOOT_ROLLS")
+    elseif mode == "masked" or mode == "mixed" or mode == "empty" then
+        assert(not live.frame:IsShown(), "no wait without a clean active ID")
+    end
+    advance()
+    local before = reads
+    for _ = 1, 10 do advance(0.2) end
+    assert(not live.frame:IsShown() and reads == before and not next(live.observations), mode)
+    GetActiveLootRollIDs = getIDs
+end
+
+-- The new roll can be advertised just as another roll's frame wait expires.
+for _, replace in ipairs({false, true}) do
+    reset()
+    local live = newSource()
+    rolls[6035] = {link = link, finish = clock + 60}
+    emit("GROUP_ROSTER_UPDATE")
+    advance()
+    advance(1.8)
+    if replace then rolls[6035] = nil end
+    local frame = popup(6036, 1, separate)
+    GroupLootContainer.rollFrames = {}
+    drops[77] = {drop(6037, clock, separate, {offspec})}
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, 6037)
+    advance(0.25)
+    assert(live.frame:IsShown() and not next(live.observations), "give a fresh ID its own frame wait")
+    GroupLootContainer.rollFrames[1] = frame
+    advance()
+    assert(expect(live, 6036).rolls[1].name == "Paladin" and not lookup(live, 6035))
+end
+
+-- An ID announced beside a real popup has the same limited time to get
+-- its own frame, even when the first popup disappears in the meantime.
+for _, mode in ipairs({"visible", "masked", "timeout", "single", "all", "disabled",
+    "queue", "start", "twin", "replacement", "masked link", "masked start"}) do
+    reset()
+    local live = newSource()
+    popup(6040, 1, link)
+    local second = popup(6041, 2, mode == "twin" and equivalent or separate)
+    GroupLootContainer.rollFrames[2] = nil
+    drops[77] = {drop(6042, clock, link, {need}), drop(6043, clock, separate, {offspec})}
+    emit("LOOT_HISTORY_UPDATE_ENCOUNTER", 77)
+    advance()
+    local first = expect(live, 6040)
+    assert((mode == "twin") == first.ambiguous, "an unanchored copy must still prevent guessing")
+    GroupLootContainer.rollFrames[1], rolls[6040] = nil, nil
+    local getIDs, reads = GetActiveLootRollIDs, 0
+    local masked = mode == "masked" or mode == "single" or mode == "all" or mode == "disabled"
+    GetActiveLootRollIDs = function()
+        reads = reads + 1
+        if masked then return secret end
+        return getIDs()
+    end
+    if mode == "disabled" then live:SetEnabled(false) end
+    if mode == "single" then emit("CANCEL_LOOT_ROLL", 6041)
+    elseif mode == "all" or mode == "disabled" then emit("CANCEL_ALL_LOOT_ROLLS") end
+    if mode == "disabled" then live:SetEnabled(true) end
+    local changed = mode == "replacement" or mode == "masked link" or mode == "masked start"
+    if changed then
+        rolls[6041].link = mode == "replacement" and different or secret
+        drops[77][3] = drop(6044, clock, different, {need})
+    end
+    local started = mode == "start" or mode == "masked start"
+    if started then emit("START_LOOT_ROLL", 6041, 60000) end
+    if mode == "queue" then GroupLootContainer.waitingRolls = {{rollID = 6041, rollTime = 60000}} end
+    advance()
+    masked = false
+    if mode == "timeout" then
+        for _ = 1, 20 do advance(0.15) end
+        assert(not live.frame:IsShown() and not next(live.observations), "an ID alone cannot keep the ticker running")
+        local before = reads
+        advance()
+        assert(reads == before)
+    else
+        if started or mode == "queue" then advance(3); GroupLootContainer.waitingRolls = {} end
+        GroupLootContainer.rollFrames[1] = second
+        local cancelled = mode == "single" or mode == "all" or mode == "disabled"
+        if cancelled then emit("GROUP_ROSTER_UPDATE") end
+        advance()
+        if mode == "masked link" or mode == "masked start" then
+            assert(not lookup(live, 6041), "the preliminary item must not survive an unreadable first prompt")
+            rolls[6041].link = different
+            advance()
+        end
+        if cancelled then
+            assert(not lookup(live, 6041) and not live.frame:IsShown(), "cancelled next popup: " .. mode)
+            emit("START_LOOT_ROLL", 6041, 60000)
+            advance()
+        end
+        local row = expect(live, 6041)
+        assert(row.anchor == second and not lookup(live, 6040))
+        if mode == "twin" then assert(row.ambiguous and #row.rolls == 0)
+        elseif changed then assert(row.link == different and row.rolls[1].name == "Mage", mode)
+        elseif not cancelled then assert(row.rolls[1].name == "Paladin", mode) end
+    end
+    GetActiveLootRollIDs = getIDs
+end
+
+-- A cancellation can precede both the frame and the next readable active-ID list.
+for _, mode in ipairs({"masked", "mixed", "empty", "single", "disabled"}) do
+    reset()
+    local live = newSource()
+    local frame = popup(6038, 1, link)
+    GroupLootContainer.rollFrames = {}
+    emit("GROUP_ROSTER_UPDATE")
+    advance()
+    local getIDs = GetActiveLootRollIDs
+    GetActiveLootRollIDs = function()
+        if mode == "masked" or mode == "disabled" then return secret end
+        if mode == "mixed" then return {6038, secret} end
+        return {}
+    end
+    if mode == "disabled" then live:SetEnabled(false) end
+    if mode == "single" then emit("CANCEL_LOOT_ROLL", 6038) else emit("CANCEL_ALL_LOOT_ROLLS") end
+    advance()
+    GetActiveLootRollIDs = getIDs
+    if mode == "disabled" then live:SetEnabled(true) end
+    emit("GROUP_ROSTER_UPDATE")
+    advance()
+    GroupLootContainer.rollFrames[1] = frame
+    advance()
+    assert(not lookup(live, 6038) and not live.frame:IsShown(), "cancelled late frame: " .. mode)
+    emit("START_LOOT_ROLL", 6038, 60000)
+    advance()
+    assert(expect(live, 6038).anchor == frame, "a new START can reuse a cancelled waiting ID")
+end
+
+for _, mode in ipairs({"same", "alternating", "churn"}) do
+    reset()
+    local live = newSource()
+    local getIDs, reads = GetActiveLootRollIDs, 0
+    GetActiveLootRollIDs = function()
+        reads = reads + 1
+        if mode == "alternating" then return {reads % 2} end
+        return {mode == "churn" and reads or 6039}
+    end
+    emit("GROUP_ROSTER_UPDATE")
+    for _ = 1, 100 do advance(0.15) end
+    assert(not live.frame:IsShown() and not next(live.observations), mode)
+    assert(reads <= (mode == "churn" and 42 or 18), "bound polling despite ID churn")
+    if mode ~= "churn" then
+        for _ = 1, 4 do
+            emit("GROUP_ROSTER_UPDATE")
+            advance()
+            assert(not live.frame:IsShown(), "a wake for the same IDs cannot renew their elapsed waits")
+        end
+    end
+    GetActiveLootRollIDs = getIDs
+end
+
 for _, winnerShort in ipairs({true, false}) do
     for _, evidence in ipairs({"matched", "masked", "duplicate", "mismatch"}) do
         reset()
