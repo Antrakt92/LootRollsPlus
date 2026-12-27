@@ -3519,6 +3519,17 @@ do
         raidEntry.counts = {greed = 40}
     end
 
+    -- The lowest popup in a stack can leave the roster partly below the screen.
+    secondPrompt:Hide()
+    for _, top in ipairs({175, 70, 315}) do
+        firstPrompt.mockBottom, firstPrompt.mockTop = top - 65, top + 25
+        first.mockBottom, first.mockTop = top - 40, top
+        auditView:Render({raidEntry}, true, false)
+        assert(roster:IsVisible() and roster.lastPoint[1] == "TOPRIGHT" and roster.lastPoint[2] == first)
+        assert(roster.lastPoint[5] == math.max(0, roster:GetHeight() - top),
+            "the roster must use the same visible height that passed the overlap check")
+    end
+    secondPrompt:Show()
     UIParent:SetSize(1000, 280)
     firstPrompt.mockBottom, firstPrompt.mockTop = 107, 197
     secondPrompt.mockBottom, secondPrompt.mockTop = 0, 280

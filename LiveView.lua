@@ -553,7 +553,18 @@ local function positionDetails(frame, card)
         -- The roster clamps on both axes, including when it anchors to a narrower card.
         local clampedLeft = math.max(0, math.min(leftEdge, screenWidth - width))
         local bounds = clampedBounds(clampedLeft, top and top - height, width, height, screenHeight)
-        return not view.RectOverlaps(bounds, layoutObstacles, card)
+        return not view.RectOverlaps(bounds, layoutObstacles, card), top and bounds.top - top or 0
+    end
+    local function trySide(anchor, leftEdge, top, onRight)
+        local fits, offset = canAlign(leftEdge, top)
+        if not fits then return false end
+        -- Use the same position we checked, even before the client clamps the frame.
+        if onRight then
+            frame:SetPoint("TOPLEFT", anchor, "TOPRIGHT", GAP, offset)
+        else
+            frame:SetPoint("TOPRIGHT", anchor, "TOPLEFT", -GAP, offset)
+        end
+        return true
     end
     local function tryVertical(anchor, above)
         local bounds = frameRect(anchor) or anchor.bounds
@@ -576,13 +587,15 @@ local function positionDetails(frame, card)
             return true
         end
     end
-    if card.onRight and right and screenWidth - right >= width + 2 * GAP and canAlign(right + GAP, cardRect and cardRect.top) then
-        frame:SetPoint("TOPLEFT", card, "TOPRIGHT", GAP, 0)
-    elseif not card.onRight and left and left >= width + 2 * GAP and canAlign(left - width - GAP, cardRect and cardRect.top) then
-        frame:SetPoint("TOPRIGHT", card, "TOPLEFT", -GAP, 0)
+    if card.onRight and right and screenWidth - right >= width + 2 * GAP
+        and trySide(card, right + GAP, cardRect and cardRect.top, true) then
+        return true
+    elseif not card.onRight and left and left >= width + 2 * GAP
+        and trySide(card, left - width - GAP, cardRect and cardRect.top) then
+        return true
     elseif popupLeft and popupLeft >= width + 2 * GAP
-        and canAlign(popupLeft - width - GAP, scalePosition(card.anchor, "GetTop")) then
-        frame:SetPoint("TOPRIGHT", card.anchor, "TOPLEFT", -GAP, 0)
+        and trySide(card.anchor, popupLeft - width - GAP, scalePosition(card.anchor, "GetTop")) then
+        return true
     else
         -- Keep the disclosure clear of the native buttons when both horizontal options are full.
         local below = scalePosition(card, "GetBottom")
