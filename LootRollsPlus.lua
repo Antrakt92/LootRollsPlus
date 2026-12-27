@@ -1435,8 +1435,8 @@ local function ComparisonTooltip(name)
             -- Dungeon Assistant appends a spacer, the reward, and sometimes a dungeon name.
             if label:match("^Reward from .") then
                 local count = self:NumLines()
-                local previous = count > 0 and self:GetLeftLine(count)
-                if TooltipText(previous) == " " then previous:SetText("") end
+                local previous = finite(count) and count > 0 and self:GetLeftLine(count)
+                if previous and TooltipText(previous) == " " then previous:SetText("") end
                 suppressRewardLocation = label ~= text
                 return
             end
@@ -1541,12 +1541,15 @@ local function ShowComparisonTooltip(tooltip, link, status, disenchant)
     tooltip.shownLink, tooltip.shownStatus, tooltip.shownDisenchant = link, status, disenchant
     tooltip:SetOwner(details, "ANCHOR_NONE")
     tooltip:ClearLines()
-    local loaded
+    local loaded, vendorPending
     if link and (status or tooltip == droppedTooltip) then
         local vendor
         if tooltip == droppedTooltip and C_Item and C_Item.GetItemInfo then
             local ok, _, _, _, _, _, _, _, _, _, _, sellPrice = pcall(C_Item.GetItemInfo, link)
-            if ok then vendor = CoinPrice(sellPrice) end
+            if ok and not isSecret(sellPrice) then
+                vendorPending = sellPrice == nil
+                vendor = CoinPrice(sellPrice)
+            end
         end
         local sellPrice = Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.SellPrice
         loaded = tooltip:ProcessInfo({
@@ -1584,9 +1587,16 @@ local function ShowComparisonTooltip(tooltip, link, status, disenchant)
     end
     ns.Appearance.StyleTooltip(tooltip, 1)
     tooltip:Show()
+    return vendorPending
 end
 
 local detailEntry, detailDisenchant, detailPriceRetry, liveComparison
+local function RequestPrices(link)
+    local request, full = RequestItemData(link)
+    detailPriceRetry = full and "uncached" or request
+    if request and request.loaded then queueRefresh(nil, nil, true) end
+end
+
 local inspector = ns.NewInspect()
 local selectedPlayer, selectedClass, inspectionState, inspectionAttempt
 comparisonNeedsItem = function(link, request)
@@ -1597,6 +1607,8 @@ comparisonNeedsItem = function(link, request)
             or (inspectionAttempt and inspectionAttempt.waitingForCapacity)
     end
     return (request and detailPriceRetry == request)
+        or (not request and type(detailPriceRetry) == "table" and not detailPriceRetry.loaded
+            and detailEntry and detailEntry.link == link)
         or droppedTooltip.requestedLink == link or equippedTooltip.requestedLink == link
         or (inspectionState == "itemPending" and detailEntry and detailEntry.link == link)
 end
@@ -1913,7 +1925,7 @@ end
 
 local function SnapshotSlot(snapshot, slot)
     local link = snapshot.links and snapshot.links[slot]
-    if link then return link end
+    if link then return ns.GetItemLinkIdentity(link) end
     if snapshot.empty and snapshot.empty[slot] then return false end
 end
 
@@ -2016,21 +2028,33 @@ local function DrawComparison()
             status = inspectionMessages[class == "ambiguous" and "ambiguous" or "unavailable"]
         end
     end
-    if type(detailPriceRetry) == "table" and detailPriceRetry.loaded and not GameTooltip:IsShown() then
+    if type(detailPriceRetry) == "table" and detailPriceRetry.loaded then
+        -- Vendor and auction prices need no access to the shared tooltip.
+        droppedTooltip.shownLink = nil
+        detailPriceRetry = not detailDisenchant and "tooltip" or nil
+    end
+    if detailPriceRetry == "tooltip" and not GameTooltip:IsShown() then
         detailPriceRetry = nil
         detailDisenchant = ReadMastercraftDisenchant(details, detailEntry.link)
         ReleaseTooltip(details)
     end
-    ShowComparisonTooltip(droppedTooltip, detailEntry.link, nil, detailDisenchant)
-    if detailPriceRetry == "unpriced" and not droppedTooltip.waitingForCapacity then
-        detailPriceRetry = droppedTooltip.requestedLink and pendingItems[droppedTooltip.requestedLink] or nil
+    local vendorPending = ShowComparisonTooltip(droppedTooltip, detailEntry.link, nil, detailDisenchant)
+    -- Check once per click, even when a saved inspection made the right card
+    -- ready before the drop's item metadata loaded. Zero is a valid price.
+    if detailPriceRetry == "initial" or detailPriceRetry == "unpriced" then
+        if vendorPending or (detailPriceRetry == "unpriced" and (inspectionState == "itemPending"
+            or droppedTooltip.requestedLink or pendingItems[detailEntry.link])) then
+            RequestPrices(detailEntry.link)
+        else
+            detailPriceRetry = nil
+        end
     end
     DrawEquipped(snapshot, status, inspectionState, true)
     PlaceComparison()
 end
 
 GameTooltip:HookScript("OnHide", function()
-    if type(detailPriceRetry) == "table" and detailPriceRetry.loaded then queueRefresh(nil, nil, true) end
+    if detailPriceRetry == "tooltip" then queueRefresh(nil, nil, true) end
 end)
 
 equippedTooltip:SetScript("OnMouseUp", function(self, button)
@@ -2063,16 +2087,17 @@ local function ComparePlayer(name, class, attempt)
         inspectionState = currentClass == "ambiguous" and "ambiguous" or "unavailable"
     elseif saved and saved.atDrop then
         inspectionState = "ready"
-    elseif details.participant then
-        -- A search result for a past vote should never start a fresh group inspection.
-        local slot, pending = ns.HasInspectSlot(entry.link)
-        inspectionState = (slot or pending) and "notRecorded" or "unsupported"
     else
-        local _, pending = ns.HasInspectSlot(entry.link)
+        local slot, pending = ns.HasInspectSlot(entry.link)
         if pending then
             inspectionState = "itemPending"
             local _, full = RequestItemData(entry.link)
             attempt.waitingForCapacity = full
+            DrawComparison()
+            return
+        elseif details.participant then
+            -- A past vote can wait for item data, but must never trigger a new inspection.
+            inspectionState = slot and "notRecorded" or "unsupported"
             DrawComparison()
             return
         end
@@ -2119,14 +2144,14 @@ toggleDetails = function(entry, fromMain, owner, target)
         details.participant = owner.participant
         detailAnchor = anchor
         detailEntry, selectedPlayer, selectedClass, inspectionState = entry, nil, nil, nil
+        droppedTooltip.shownLink = nil
         inspectionAttempt = nil
         local priceState
         detailDisenchant, priceState = ReadMastercraftDisenchant(owner, entry.link)
         if priceState == "uncached" then
-            local request, full = RequestItemData(entry.link)
-            detailPriceRetry = full and "uncached" or request
+            RequestPrices(entry.link)
         else
-            detailPriceRetry = priceState
+            detailPriceRetry = priceState or "initial"
         end
         ReleaseTooltip(owner)
         details:Show()
@@ -2276,11 +2301,7 @@ refresh = function(key, presentationOnly)
             local _, full = RequestItemData(detailEntry.link)
             inspectionAttempt.waitingForCapacity = full
         end
-        if detailPriceRetry == "uncached"
-            or (detailPriceRetry == "unpriced" and droppedTooltip.waitingForCapacity) then
-            local request, full = RequestItemData(detailEntry.link)
-            if not full then detailPriceRetry = request end
-        end
+        if detailPriceRetry == "uncached" then RequestPrices(detailEntry.link) end
         if droppedTooltip.waitingForCapacity then RequestItemData(droppedTooltip.requestedLink) end
         if equippedTooltip.waitingForCapacity then RequestItemData(equippedTooltip.requestedLink) end
     end
@@ -2311,27 +2332,30 @@ refresh = function(key, presentationOnly)
     if inspectionState == "itemPending" and detailEntry then
         local _, pending = ns.HasInspectSlot(detailEntry.link)
         if not pending then
+            droppedTooltip.shownLink = nil
             if inspectionAttempt then inspectionAttempt.expires = GetTime() + 6 end
             ComparePlayer(selectedPlayer, selectedClass, inspectionAttempt)
         end
     end
 end
 
-local refreshQueued, dirtyDay, dirtyLive, dirtyHistory
-queueRefresh = function(key, withLive, presentationOnly)
-    dirtyLive = dirtyLive or withLive
-    dirtyHistory = dirtyHistory or not presentationOnly
-    if refreshQueued then
-        if dirtyDay ~= key then dirtyDay = nil end
-        return
+do
+    local refreshQueued, dirtyDay, dirtyLive, dirtyHistory
+    queueRefresh = function(key, withLive, presentationOnly)
+        dirtyLive = dirtyLive or withLive
+        dirtyHistory = dirtyHistory or not presentationOnly
+        if refreshQueued then
+            if dirtyDay ~= key then dirtyDay = nil end
+            return
+        end
+        dirtyDay, refreshQueued = key, true
+        C_Timer.After(0, function()
+            local day, live, historyChanged = dirtyDay, dirtyLive, dirtyHistory
+            dirtyDay, dirtyLive, dirtyHistory, refreshQueued = nil, nil, nil, false
+            refresh(day, not historyChanged)
+            if live and RenderLiveRolls then RenderLiveRolls() end
+        end)
     end
-    dirtyDay, refreshQueued = key, true
-    C_Timer.After(0, function()
-        local day, live, historyChanged = dirtyDay, dirtyLive, dirtyHistory
-        dirtyDay, dirtyLive, dirtyHistory, refreshQueued = nil, nil, nil, false
-        refresh(day, not historyChanged)
-        if live and RenderLiveRolls then RenderLiveRolls() end
-    end)
 end
 
 -- Visibilidad ---------------------------------------------------------------

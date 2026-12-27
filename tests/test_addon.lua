@@ -1528,6 +1528,59 @@ end
 assert(#LootRollsPlusDetails.children == 2, "the comparison should only have two tooltip frames")
 assert(comparisonRow.entry.inspections.Self.links[1] == equipped, "opening the roll should inspect its winner")
 comparisonRow:GetScript("OnClick")(comparisonRow)
+do
+    local saved = comparisonRow.entry.inspections.Self
+    saved.atDrop, saved.guid = true, "Player-Test"
+    local instant, originalItem = C_Item.GetItemInfoInstant, Item
+    for _, withMastercraft in ipairs({true, false}) do
+        timerNow = timerNow + 16
+        flushTimers()
+        mastercraftEnabled = withMastercraft
+        if withMastercraft then C_Item.GetItemInfoInstant = function() return nil end end
+        local callback, requests = nil, 0
+        Item = {CreateFromItemLink = function(_, link)
+            return {ContinueOnItemLoad = function(_, ready)
+                if link == cloth then callback, requests = ready, requests + 1 end
+            end}
+        end}
+        vendorPrice, auctionPrice, mastercraftValue = nil, nil, "no price"
+        comparisonRow:GetScript("OnClick")(comparisonRow)
+        assert(#leftCard.doubleLines == 0 and rightCard.tooltipLink == equipped)
+        if not withMastercraft then
+            local other
+            for _, row in ipairs(frame.children) do
+                if row.entry and row.entry.link == cloth and row ~= comparisonRow and row:IsVisible() then
+                    other = row
+                    break
+                end
+            end
+            assert(other and other.entry ~= comparisonRow.entry)
+            other:GetScript("OnClick")(other)
+        else
+            timerNow = timerNow + 16
+            flushTimers()
+            latestNS.Appearance.Refresh()
+            assert(requests == 1, "an inspection at drop must not let a Need warning rearm the price request")
+        end
+        C_Item.GetItemInfoInstant = instant
+        vendorPrice, auctionPrice, mastercraftValue = 1976, 7500, "~14s 97c"
+        if not withMastercraft then GameTooltip:SetOwner(foreignOwner, "ANCHOR_RIGHT") end
+        assert(callback, "an uncached vendor price needs a single item request even with a saved slot")()
+        flushTimers()
+        assert(#leftCard.doubleLines == (withMastercraft and 3 or 2) and leftCard.doubleLines[1][2] == "1976c",
+            "saved equipment must not prevent late price updates")
+        if not withMastercraft then
+            assert(GameTooltip:IsOwned(foreignOwner), "vendor and auction prices need no access to the shared tooltip")
+            GameTooltip:Hide()
+            flushTimers()
+        end
+        timerNow = timerNow + 16
+        flushTimers()
+        assert(requests == 1 and (not withMastercraft or rightCard.tooltipLink == equipped))
+        mouseDown("LeftButton", UIParent)
+    end
+    saved.atDrop, saved.guid, Item, mastercraftEnabled = nil, nil, originalItem, true
+end
 timerNow = timerNow + 16
 flushTimers()
 mastercraftValue = "|cff5c6373no price|r"
@@ -1566,8 +1619,10 @@ Item = {CreateFromItemLink = function()
     return {ContinueOnItemLoad = function(_, callback) coldSlotReady = callback end}
 end}
 comparisonRow.entry.inspections.Self = nil
+vendorPrice, auctionPrice, mastercraftValue = nil, nil, "no price"
 comparisonRow:GetScript("OnClick")(comparisonRow)
 contains(rightCard.value, "Loading item")
+assert(leftCard.tooltipLink == cloth and #leftCard.doubleLines == 0)
 do
     local request = assert(coldSlotReady)
     for i = 1, 3 do
@@ -1579,11 +1634,14 @@ do
     end
 end
 C_Item.GetItemInfoInstant = itemMetadata
+vendorPrice, auctionPrice, mastercraftValue = 1976, 7500, "~14s 97c"
 -- The earlier cold tooltip can own the same bounded item request.
 local finishColdSlot = assert(coldSlotReady or loadedItem)
 finishColdSlot()
 flushTimers()
 assert(rightCard.tooltipLink == equipped, "loaded slot metadata must resume the selected inspection")
+assert(#leftCard.doubleLines == 3 and leftCard.doubleLines[3][2] == mastercraftValue,
+    "late slot data must also refresh the prices of an already visible item")
 Item = nil
 mastercraftLoadingOnly = true
 comparisonRow:GetScript("OnClick")(comparisonRow)
@@ -2185,6 +2243,25 @@ do
         lost.inspections["Ёж"].atDrop = nil
         click(match)
         contains(visibleText(LootRollsPlusEquippedTooltip), "Gear not recorded")
+        do
+            click(match)
+            local instant, originalItem, callback = C_Item.GetItemInfoInstant, Item
+            C_Item.GetItemInfoInstant = function(link)
+                if link ~= jewel then return instant(link) end
+            end
+            Item = {CreateFromItemLink = function(_, link)
+                return {ContinueOnItemLoad = function(_, ready) if link == jewel then callback = ready end end}
+            end}
+            lost.link = jewel
+            query("Ёж")
+            click(nextVisibleRow(itemScroll.scrollChild))
+            contains(visibleText(LootRollsPlusEquippedTooltip), "Loading item")
+            C_Item.GetItemInfoInstant, Item = instant, originalItem
+            assert(callback, "an uncached participant result must request item metadata")()
+            flushTimers()
+            contains(visibleText(LootRollsPlusEquippedTooltip), "No equipment slot for this drop")
+            lost.link = cloth
+        end
         click(filter)
         assert(not LootRollsPlusDetails:IsShown() and not results()[lost])
         click(filter)
@@ -4370,6 +4447,9 @@ do
         { finalized = false, changed = true },
         { finalized = true, changed = false },
         { finalized = true, changed = true },
+        { finalized = true, alternate = firstRing:gsub("|cnIQ2:", "|cff00ff00") },
+        { finalized = false, alternate = firstRing:gsub("Earlier ring", "Localized ring") },
+        { finalized = true, alternate = firstRing:gsub("2002:", "2002:1"), changed = true },
         { finalized = true, remainsPartial = true },
     }) do
         LootRollsPlusCharDB.days = {}
@@ -4386,7 +4466,7 @@ do
         local entry = nextVisibleRow(LootRollsPlusFrame).entry
         local snapshot = assert(entry.inspections and entry.inspections["Other Mage"])
         assert(snapshot.atDrop and snapshot.links[1] == firstRing and not snapshot.links[2])
-        first = scenario.changed and replacementRing or firstRing
+        first = scenario.alternate or (scenario.changed and replacementRing or firstRing)
         second = not scenario.remainsPartial and secondRing or nil
         inspectedUnit = nil
         if not scenario.finalized then
@@ -4397,7 +4477,8 @@ do
         assert(inspectedUnit == "party1", "a winner with a partial snapshot should be inspected again")
         fire("INSPECT_READY", "Player-Mage")
         local saved = entry.inspections["Other Mage"]
-        assert(saved.links[1] == firstRing and saved.links[2] == (not scenario.changed and second or nil),
+        assert(saved.links[1] == (scenario.changed and firstRing or first)
+            and saved.links[2] == (not scenario.changed and second or nil),
             "fill a partial snapshot only while the previously known equipment still agrees")
         if scenario.finalized then
             inspectedUnit = nil
@@ -4406,9 +4487,9 @@ do
         end
     end
 end
-for _, scenario in ipairs({"cold", "cold-price", "cached-price", "warm", "warm-fast"}) do
-    local warmTooltip = scenario == "warm" or scenario == "warm-fast"
-    local priceUnlisted = scenario == "cold-price" or scenario == "cached-price"
+for _, scenario in ipairs({"cold", "cold-price", "cached-price", "warm", "warm-fast", "warm-unpriced"}) do
+    local warmTooltip = scenario == "warm" or scenario == "warm-fast" or scenario == "warm-unpriced"
+    local priceUnlisted = scenario == "cold-price" or scenario == "cached-price" or scenario == "warm-unpriced"
     local when = wallTime
     local entries = {}
     for id = 20001, 20100 do
