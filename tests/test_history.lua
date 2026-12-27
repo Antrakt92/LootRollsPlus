@@ -87,6 +87,102 @@ do
         "a confirmed winner's corrected vote supersedes a stale Pass")
 end
 
+do
+    local run = {id = 4, name = "Library", startedAt = 1}
+    local function vote(name, guid, class)
+        return {name = name, class = class or "MAGE", type = "need", id = guid}
+    end
+    local function drop(voter, other)
+        return {done = true, visit = run, winner = voter.name, rolls = {voter, other}}
+    end
+    local function stats(...)
+        return History.VisitStats({[day] = {...}}, {day}, run, day, function(entry, name)
+            for _, voter in ipairs(entry.rolls) do
+                if voter.name == name then return voter.id end
+            end
+        end)
+    end
+    local short = drop(vote("Mage", "A"))
+    for _, name in ipairs({"Mage Frost", "Mage-Realm"}) do
+        local full = drop(vote(name, "A"))
+        full.rolls[1].type = "greed"
+        for _, order in ipairs({{short, full}, {full, short}}) do
+            local rows, index = stats(unpack(order))
+            local player = rows[1]
+            assert(#rows == 1 and player.name == name and index.Mage == player and index[name] == player,
+                "one verified player needs one summary row and both name lookups")
+            assert(player.need == 1 and player.greed == 1 and player.won == 2
+                and player.needWon == 1 and player.greedWon == 1)
+            assert(short.rolls[1].name == "Mage" and short.winner == "Mage" and full.winner == name)
+        end
+        local rows = stats(drop(vote(name, "A"), vote("Mage", "A")))
+        assert(#rows == 1 and rows[1].won == 1 and rows[1].need == 1,
+            "two spellings on one drop do not count as two votes")
+        for _, order in ipairs({{short, full}, {full, short}}) do
+            local both = drop(order[1].rolls[1], order[2].rolls[1])
+            rows = stats(both)
+            local choice = order[1].rolls[1].type
+            assert(rows[1][choice] == 1 and rows[1].need + rows[1].greed == 1 and rows[1][choice .. "Won"] == 1)
+            rows = stats(both, both)
+            assert(rows[1][choice] == 2 and rows[1].need + rows[1].greed == 2 and rows[1].won == 2,
+                "reusing a record must not subtract a vote from a different position in the history")
+            local unknown = drop(vote(order[2].winner))
+            for _, sequence in ipairs({{both, unknown}, {unknown, both}}) do
+                local separate, index = stats(unpack(sequence))
+                assert(#separate == 2 and index[both.winner][choice .. "Won"] == 1
+                    and index[unknown.winner].need == 1 and index[unknown.winner].greed == 0,
+                    "an unconfirmed vote on a different drop must not turn a verified vote into two")
+            end
+            rows = stats(both, drop(vote(both.winner)))
+            assert(#rows == 1 and rows[1].won == 2, "a duplicate spelling alone must not leave an empty row")
+            for _, other in ipairs({"disenchant", "transmog"}) do
+                local alias = vote(order[2].winner, "A")
+                alias.type = other
+                local withAlias = drop(order[1].rolls[1], alias)
+                local result, index = stats(withAlias, drop(vote(withAlias.winner)))
+                assert(#result == 1 and not index[alias.name] and result[1].won == 2,
+                    "a discarded special choice must not create a second player with zero votes")
+                local separate = vote(alias.name)
+                separate.type = other
+                local independent = drop(vote("Another"), separate)
+                for _, entries in ipairs({{both, independent}, {independent, both}}) do
+                    result, index = stats(unpack(entries))
+                    assert(#result == 3 and index[alias.name] and index[alias.name].won == 0,
+                        "another player's separate special vote must survive an alias correction")
+                end
+            end
+        end
+        for _, separate in ipairs({vote("Mage"), vote("Mage", "B"), vote("Mage", "A", "PRIEST")}) do
+            assert(#stats(full, drop(separate)) == 2, "never merge without compatible identity evidence")
+        end
+        assert(#stats(full, drop(vote("Mage", false))) == 1, "masked choices cannot create aliases")
+        assert(#stats(full, short, drop(vote("Mage"))) == 2, "one identified vote cannot prove the rest")
+        local _, index = stats(full, short, drop(vote("Mage", "B")))
+        assert(not index.Mage and index[name].won == 1, "conflicting short identities cannot affect full names")
+    end
+    assert(#stats(short, drop(vote("Mage Frost", "A")), drop(vote("Mage Fire", "A"))) == 3,
+        "two different full names for one GUID do not establish a unique alias")
+    local frost, fire, other = drop(vote("Mage Frost", "A")), drop(vote("Mage Fire", "A")), drop(vote("Mage Fire", "B"))
+    for _, order in ipairs({{fire, other}, {other, fire}}) do
+        local rows, index = stats(short, frost, unpack(order))
+        assert(#rows == 2 and not index["Mage Fire"] and index.Mage.won == 1 and index["Mage Frost"].won == 1,
+            "a disputed spelling still rules out a unique alias, regardless of which GUID appeared first")
+    end
+    local rows, index = stats(short, drop(vote("Mage Frost", "A")), drop(vote("Mage Fire", "B")))
+    assert(#rows == 2 and index.Mage == index["Mage Frost"] and index["Mage Fire"].won == 1)
+    local saved = drop(vote("Mage Frost"))
+    saved.inspections = {["Mage Frost"] = {atDrop = true, guid = "A"}}
+    assert(#stats(short, saved) == 1, "a saved at-drop inspection can confirm a spelling after reload")
+    saved.inspections["Mage Frost"].atDrop = nil
+    assert(#stats(short, saved) == 2)
+    local separate = drop(vote("Mage", "A"))
+    separate.winner = "Mage Frost"
+    separate.inspections = {["Mage Frost"] = {atDrop = true, guid = "A"}}
+    rows = stats(separate)
+    assert(#rows == 1 and rows[1].need == 1 and rows[1].needWon == 1,
+        "a separate winner without a choice still has the same player's recorded vote")
+end
+
 local function dateKey(timestamp)
     assert(timestamp < 1000)
     return day
@@ -157,6 +253,11 @@ do
     assert(#result == 1 and result[1].entry == localized,
         "search folds Cyrillic across player, item, dungeon and drop source")
     assert(#search("іжак-галич") == 0, "Cyrillic case folding must preserve distinct letters")
+    localized.link = "|Hitem:998|h[Große Axt]|h"
+    localized.winner = "WEIẞ"
+    assert(#search("GROẞE weiß підземелля") == 1 and #search("große WEIẞ") == 1,
+        "German sharp S matches in both directions alongside other alphabets")
+    assert(#search("grosse") == 0 and #search("weiss") == 0, "sharp S remains distinct from ss")
 end
 
 local live = {link = link, t = 20, rolls = {}, done = false}

@@ -398,9 +398,57 @@ local function voteType(entry, roll, won)
     if not entry.allpassed or roll.type == "pass" then return roll.type end
 end
 
+local visitTotals = {"need", "greed", "pass", "won", "needWon", "greedWon"}
+
+local function countChoice(row, choice, won, delta)
+    if choice == "need" or choice == "greed" or choice == "pass" then
+        row[choice] = (row[choice] or 0) + delta
+        if won and choice ~= "pass" then
+            local key = choice .. "Won"
+            row[key] = (row[key] or 0) + delta
+        end
+    elseif choice == "disenchant" or choice == "transmog" then
+        -- These choices establish participation but have no summary column.
+        row.other = (row.other or 0) + delta
+    end
+end
+
+-- A later drop can disprove a name match. Keep exact totals until the
+-- whole run has been checked and apply corrections only for confirmed pairs.
+local function noteSpelling(pair, dropIndex, name, choice, won)
+    if pair.ambiguous then return end
+    if pair.short ~= name and pair.full ~= name then
+        local key = firstName(name) == name and "short" or "full"
+        if pair[key] then
+            pair.ambiguous = true
+            return
+        end
+        pair[key] = name
+    end
+    if pair.dropIndex == dropIndex and pair.name ~= name then
+        local preferred, other = pair.choice, choice
+        local keep, discard = pair.name, name
+        if won or (not pair.wasWinner and name == pair.full) then
+            preferred, other = choice, pair.choice
+            keep, discard = name, pair.name
+        end
+        pair.changes = pair.changes or {[keep] = {}, [discard] = {}}
+        countChoice(pair.changes[discard], other, false, -1)
+        if (won or pair.wasWinner) and (not preferred or preferred == "undecided")
+            and (other == "need" or other == "greed") then
+            -- The separate winner supplied no choice. Keep the roster vote.
+            countChoice(pair.changes[keep], other, true, 1)
+        elseif not won and not pair.wasWinner and preferred ~= other then
+            countChoice(pair.changes[keep], preferred, false, -1)
+        end
+    end
+    pair.dropIndex, pair.name, pair.choice, pair.wasWinner = dropIndex, name, choice, won
+end
+
 function History.VisitStats(days, keys, visit, firstDay, participantGUID)
     local rows, players = {}, {}
     if not visit then return rows, players end
+    local pairsByGUID, unconfirmed, dropIndex = {}, {}, 0
     local function record(entry, name, roll, won)
         local choice = voteType(entry, roll, won)
         if not won and not rollTypes[choice] and choice ~= "transmog" then return end
@@ -408,6 +456,15 @@ function History.VisitStats(days, keys, visit, firstDay, participantGUID)
         local guid = participantIdentity(entry, name, participantGUID)
         -- A temporarily unreadable drop says nothing about earlier votes.
         if guid == false then return end
+        -- Even a disputed name is evidence against another alias for this GUID.
+        if guid then
+            local pair = pairsByGUID[guid]
+            if not pair then
+                pair = {}
+                pairsByGUID[guid] = pair
+            end
+            noteSpelling(pair, dropIndex, name, choice, won)
+        end
         local row = players[name]
         if row == false then return end
         if not row then
@@ -420,18 +477,16 @@ function History.VisitStats(days, keys, visit, firstDay, participantGUID)
             return
         end
         row.guid, row.class = guid or row.guid, class or row.class
-        if choice == "need" or choice == "greed" or choice == "pass" then row[choice] = row[choice] + 1 end
-        if won then
-            row.won = row.won + 1
-            if choice == "need" then row.needWon = row.needWon + 1
-            elseif choice == "greed" then row.greedWon = row.greedWon + 1 end
-        end
+        if not guid then unconfirmed[row] = true end
+        countChoice(row, choice, won, 1)
+        if won then row.won = row.won + 1 end
     end
     for i = #keys, 1, -1 do
         if keys[i] < firstDay then break end
         for _, entry in ipairs(days[keys[i]]) do
             local run = entry.visit
             if run and run.id == visit.id and run.startedAt == visit.startedAt then
+                dropIndex = dropIndex + 1
                 local roster, winner = votes(entry)
                 for name, roll in pairs(roster or {}) do
                     if roll then record(entry, name, roll, name == winner) end
@@ -439,8 +494,33 @@ function History.VisitStats(days, keys, visit, firstDay, participantGUID)
             end
         end
     end
-    for _, row in pairs(players) do
-        if row then rows[#rows + 1] = row end
+    for _, pair in pairs(pairsByGUID) do
+        local short, full = players[pair.short], players[pair.full]
+        if short and full and not pair.ambiguous and firstName(full.name) == short.name
+            and not (short.class and full.class and short.class ~= full.class) then
+            -- One verified vote stays one even when an unrelated drop has no GUID.
+            local merge = not unconfirmed[short] and not unconfirmed[full]
+            if pair.changes then
+                for name, changes in pairs(pair.changes) do
+                    local row = players[name]
+                    for key, delta in pairs(changes) do row[key] = row[key] + delta end
+                    if not merge and row.need + row.greed + row.pass + row.won + (row.other or 0) == 0 then
+                        players[name] = nil
+                    end
+                end
+            end
+            if merge then
+                for _, key in ipairs(visitTotals) do full[key] = full[key] + short[key] end
+                full.class = full.class or short.class
+                players[short.name] = full
+            end
+        end
+    end
+    for name, row in pairs(players) do
+        if row and row.name == name then
+            row.other = nil
+            rows[#rows + 1] = row
+        end
     end
     table.sort(rows, function(a, b)
         if a.need ~= b.need then return a.need > b.need end
@@ -484,6 +564,8 @@ end
 
 local function foldSearchText(text)
     text = text:lower()
+    -- Capital sharp S is encoded in three bytes, outside the two-byte lookup.
+    if text:find("ẞ", 1, true) then text = text:gsub("ẞ", "ß") end
     if text:find("[\194-\223]") then
         return (text:gsub("[\194-\223][\128-\191]", searchLower))
     end
