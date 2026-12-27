@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.7.1 — 27-Dec-2026 — Live rolls, History and equipment checks
+
+### Live rolls
+
+- The panel now picks up rolls already in progress after a reload or when you turn it back on, even if the loot prompt appears late.
+- Fixed cases where back-to-back rolls for the same item shared votes or a cancelled roll came back. A missing prompt no longer keeps the panel checking indefinitely.
+- The expanded raid list stays on screen when the loot prompt is near the bottom edge.
+
+### History and equipment
+
+- A partial update no longer erases a confirmed winner. **My wins** follows winner corrections, and late updates no longer bring back cleared drops.
+- Run summaries count a vote once when the game confirms that a short name and a full name belong to the same player. History search also matches **ẞ** and **ß**.
+- Equipment checks stay with the player you clicked, even if the group changes before the inspection finishes. Saved gear stays with that player when the game adds their surname.
+- Comparisons recognize the same item even if its link text changes. Vendor, auction and disenchant prices update when item data arrives late, including when you're viewing saved gear.
+- The history limit now says it counts days with rolls. Days without rolls don't count toward the limit.
+
+### Fonts and layout
+
+- If a font stops loading between preview and selection, Loot Rolls Plus keeps your previous settings. Labels and tooltips retry temporary font failures on the next refresh.
+- Fixed lingering tooltips when switching views or resizing the window. Hidden rows now release cleared history entries.
+
 ## 1.7.0 — 26-Dec-2026 — Run summaries, player search and First Need
 
 ### Live rolls
