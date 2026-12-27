@@ -52,7 +52,7 @@ local L = ns.Locale.Labels({
     activeOnly = {"Active rolls only", "Активные роллы"},
     showMinimap = {"Show minimap button", "Показывать кнопку на миникарте"},
     soloHidden = {"The window is hidden because you are not in a group (see /lrplus config).", "Окно скрыто вне группы. Настройки открываются командой /lrplus config."},
-    daysSet = {"History keeps up to %d days.", "История хранится до %d дней."},
+    daysSet = {"History limit (days with rolls) — %d", "Лимит истории (дни с розыгрышами) — %d"},
 })
 
 local TYPE_INFO = display.Choices

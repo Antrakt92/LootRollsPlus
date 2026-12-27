@@ -2389,6 +2389,44 @@ assert(not dateScroll.ScrollBar:IsShown() and not itemScroll.ScrollBar:IsShown()
 assert(history:GetHeight() == LootRollsPlusFrame:GetHeight())
 contains(visibleText(history), "No rolls recorded")
 
+do
+    local old = wallTime - 40 * 86400
+    local oldDate = date("%Y-%m-%d", old)
+    LootRollsPlusCharDB.days = {
+        [oldDate] = {historyEntry(old)},
+        [shortDate] = {historyEntry(shortTimestamp - 1), historyEntry(shortTimestamp)},
+    }
+    loadAddon(true)
+    local previousPrint, message = print
+    print = function(text) message = text end
+    local command = SlashCmdList.LOOTROLLSPLUS
+    local days = LootRollsPlusCharDB.days
+    command("days 2")
+    assert(days[oldDate] and #days[shortDate] == 2, "days counts dates with rolls, including gaps")
+    for _, input in ipairs({"0", "3651", "-1", "1.5", "1x", string.rep("9", 80)}) do
+        command("days " .. input)
+        assert(days[oldDate] and LootRollsPlusDB.maxDays == 2, "invalid retention must not prune recorded rolls")
+    end
+    command("days 001")
+    assert(not days[oldDate] and #days[shortDate] == 2 and LootRollsPlusDB.maxDays == 1)
+    latestNS.Locale.Set("enUS")
+    command("days")
+    local english = message
+    for _, locale in ipairs(latestNS.Locale.Languages) do
+        latestNS.Locale.Set(locale[1])
+        command("days")
+        contains(message, "1")
+        assert(locale[1] == "enUS" or message ~= english, "missing retention translation for " .. locale[1])
+        assert(not message:find("1 days", 1, true) and not message:find("1 дней", 1, true),
+            "retention should read naturally for one recorded day")
+    end
+    latestNS.Locale.Set(nil)
+    command("days 3650")
+    assert(LootRollsPlusDB.maxDays == 3650)
+    command("days 365")
+    print = previousPrint
+end
+
 LootRollsPlusDB.historyHeight = math.huge
 LootRollsPlusDB.maxDays = "invalid"
 LootRollsPlusDB.pos = {"wrong point", "CENTER", math.huge, 0}

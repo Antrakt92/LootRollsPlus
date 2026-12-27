@@ -57,7 +57,7 @@ No rolls recorded|Keine Würfe aufgezeichnet|Sin tiradas registradas|Aucun jet e
 winner|Gewinner|ganador|gagnant|vincitore|vencedor|획득자|获胜者|獲勝者|獲得者
 Winner|Gewinner|Ganador|Gagnant|Vincitore|Vencedor|획득자|获胜者|獲勝者|獲得者
 Clear all recorded rolls for this character? This cannot be undone.|Alle Würfe dieses Charakters löschen? Das lässt sich nicht rückgängig machen.|¿Borrar todas las tiradas de este personaje? La acción no se puede deshacer.|Effacer tous les jets de ce personnage ? Cette action est irréversible.|Cancellare tutti i tiri del personaggio? L’azione è irreversibile.|Apagar todas as rolagens deste personagem? Esta ação é irreversível.|이 캐릭터의 모든 주사위 기록을 삭제할까요? 되돌릴 수 없습니다.|清空此角色的所有掷骰记录？此操作无法撤销。|清除這個角色的所有擲骰記錄？此操作無法復原。|このキャラクターの全ロール記録を消去しますか？この操作は取り消せません。
-History keeps up to %d days.|Der Verlauf speichert bis zu %d Tage.|El historial guarda hasta %d días.|L’historique conserve jusqu’à %d jours.|La cronologia conserva fino a %d giorni.|O histórico guarda até %d dias.|기록을 최대 %d일간 보관합니다.|最多保留 %d 天的记录。|最多保留 %d 天的記錄。|履歴を最大%d日間保存します。
+History limit (days with rolls) — %d|Verlaufslimit (Tage mit Würfen) — %d|Límite del historial (días con tiradas) — %d|Limite de l’historique (jours avec des jets) — %d|Limite della cronologia (giorni con tiri) — %d|Limite do histórico (dias com rolagens) — %d|기록 보관 한도(주사위를 굴린 날 기준) — %d일|最多保留 %d 个有掷骰记录的日期。|最多保留 %d 個有擲骰記錄的日期。|履歴の保存上限（ロールがあった日）— %d日
 Roll window display|Würfelfenster anzeigen|Ventana de tiradas|Affichage de la fenêtre|Finestra dei tiri|Janela de rolagens|주사위 창 표시|掷骰窗口显示|擲骰視窗顯示|ロールウィンドウの表示
 Always|Immer|Siempre|Toujours|Sempre|Sempre|항상|始终|一律顯示|常に
 In a group|In Gruppen|En grupo|En groupe|In gruppo|Em grupo|파티 또는 공격대|组队时|組隊時|グループ時
