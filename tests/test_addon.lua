@@ -661,6 +661,13 @@ do
         fire("ADDON_LOADED", "AntraktFonts")
     end
     local function click(button) button:GetScript("OnClick")(button) end
+    local function clickWithoutFont(button)
+        widget.SetFont = function(self, path, size, flags)
+            if path ~= fontPath then return originalSetFont(self, path, size, flags) end
+        end
+        click(button)
+        widget.SetFont = originalSetFont
+    end
     local function options()
         if not LootRollsPlusOptions:IsShown() then SlashCmdList.LOOTROLLSPLUS("config") end
     end
@@ -756,6 +763,11 @@ do
         "a press recorded before switching menus must not commit a different row")
     click(language)
     local japanese = assert(pickerRow(picker, "jaJP"))
+    clickWithoutFont(japanese)
+    assert(not LootRollsPlusDB.uiLocale and latestNS.Locale.Current() == "enUS",
+        "a language must still have a loadable font when selected")
+    click(language)
+    japanese = assert(pickerRow(picker, "jaJP"))
     japanese:GetScript("OnEnter")(japanese)
     assert(latestNS.RollDisplay.FormatDate(2026, 12, 10) == "10-12月-2026")
     assert(language.label:GetFont() == fontPath and language.text:GetText() == "English" and LootRollsPlusDB.uiLocale == nil)
@@ -804,6 +816,16 @@ do
     assert(LootRollsPlusDB.fontID == "test-jp" and font.text:GetFont() == fontPath)
     local playerText = latestNS.Appearance.Text(LootRollsPlusFrame, nil, "OVERLAY", "GameFontHighlightSmall")
     local render = latestNS.Appearance.SetText
+    render(playerText, "Привет")
+    widget.SetFont = function(self, path, size, flags)
+        if self == playerText and path == fontPath then return false end
+        return originalSetFont(self, path, size, flags)
+    end
+    render(playerText, "東京")
+    assert(playerText:GetFont() ~= fontPath)
+    widget.SetFont = originalSetFont
+    render(playerText, "東京")
+    assert(playerText:GetFont() == fontPath, "retry a temporarily unavailable dynamic font on the next redraw")
     render(playerText, "|cfff58cbaТрупосвет|r")
     assert(playerText:GetFont() == "Fonts\\ARIALN.TTF" and playerText:GetText():find("Трупосвет", 1, true),
         "Cyrillic names need their own readable font even when the UI font lacks Cyrillic")
@@ -820,6 +842,7 @@ do
         AntraktFonts.SupportsText = function(id, value)
             probes = probes + 1
             if id == "test-jp" and value == "東京★" then return false end
+            if id == "test-jp" and (value == "東京β" or value == "𬣙") then return true end
         end
         font:GetScript("OnEnter")(font)
         assert(tooltipOwner == font and tooltip[2] == "jaJP Shift")
@@ -842,9 +865,16 @@ do
         render(playerText, "|cfff58cba東京★|r")
         assert(playerText:GetFont() ~= fontPath and LootRollsPlusDB.fontID == "test-jp",
             "an exact missing glyph keeps the saved selection and changes only the affected label")
+        for _, name in ipairs({ "|cfff58cba東京β|r", "𬣙" }) do
+            render(playerText, name)
+            assert(playerText:GetFont() == fontPath, "keep a provider face with confirmed mixed or extended glyphs")
+        end
+        render(playerText, "東京γ")
+        assert(playerText:GetFont() == "Fonts\\FRIZQT__.TTF", "unclassified scripts require explicit coverage")
         local before = probes
+        render(playerText, "東京β" .. string.char(240, 128))
         render(playerText, secretText)
-        assert(probes == before, "protected labels never enter glyph checks")
+        assert(probes == before, "protected and malformed labels never enter glyph checks")
         AntraktFonts.OpenPicker = function() error("unavailable") end
         click(font)
         assert(picker:IsShown(), "a failing shared picker falls back to native choices")
@@ -877,8 +907,18 @@ do
     latestNS.Appearance.StyleTooltip(tooltip, 2)
     assert(styled:GetText() == secretText and styled:GetFont() == "Fonts\\FRIZQT__.TTF",
         "a protected tooltip line keeps its native font")
+    styled:SetText("東京")
+    latestNS.Appearance.StyleTooltip(tooltip, 2)
+    widget.SetFont = function(self, path, size, flags)
+        if self == styled and path == "Fonts\\FRIZQT__.TTF" then return false end
+        return originalSetFont(self, path, size, flags)
+    end
     tooltip:Hide()
-    assert(styled:GetFont() == "Fonts\\FRIZQT__.TTF", "tooltip fonts must be restored before reuse")
+    assert(styled:GetFont() == fontPath)
+    widget.SetFont = originalSetFont
+    tooltip:Show()
+    tooltip:Hide()
+    assert(styled:GetFont() == "Fonts\\FRIZQT__.TTF", "retry restoring the native tooltip font after a temporary failure")
     useFontProvider("Interface\\AddOns\\Other\\Test-JP.ttf")
     assert(latestNS.Locale.Current() == "enUS" and font.text:GetFont() == "Fonts\\FRIZQT__.TTF")
     render(playerText, "Лилия")
@@ -889,9 +929,56 @@ do
     end
     useFontProvider(fontPath)
     assert(latestNS.Locale.Current() == "enUS", "a catalog record is insufficient when the client cannot load its font")
+    for _, effect in ipairs({ "MONOCHROME", "HIDDEN", "OUTLINE,,", secretText }) do
+        widget.SetFont = function(self, path, size, flags)
+            return originalSetFont(self, path, size, path == fontPath and effect or flags)
+        end
+        useFontProvider(fontPath)
+        assert(latestNS.Locale.Current() == "enUS", "reject mismatched or unreadable font effects")
+    end
+    widget.SetFont = function(self, path, size, flags)
+        if self == font.label and path == fontPath then return end
+        return originalSetFont(self, path, size + (path == fontPath and .001 or 0), flags)
+    end
+    useFontProvider(fontPath)
+    assert(latestNS.Locale.Current() == "jaJP" and font.label:GetFont() ~= fontPath,
+        "minor rounding must not reject the entire face if just one label could not switch")
     widget.SetFont = originalSetFont
     useFontProvider(fontPath)
+    assert(font.label:GetFont() == fontPath, "refresh must retry a failed label even when the path did not change")
     assert(latestNS.Locale.Current() == "jaJP" and font.text:GetFont() == fontPath)
+    do
+        local native = "Fonts\\FRIZQT__.TTF"
+        local get = widget.GetFont
+        widget.GetFont = function() return nil, 12, "" end
+        local delayed = latestNS.Appearance.Text(window, nil, "OVERLAY", "GameFontHighlightSmall")
+        widget.GetFont = get
+        render(delayed, "Маг")
+        assert(delayed:GetFont() == "Fonts\\ARIALN.TTF", "retry an initially unreadable FontString")
+        local outlined = window:CreateFontString()
+        outlined:SetFont(native, 12, "THICKOUTLINE,MONOCHROME")
+        widget.SetFont = function(self, path, size, flags)
+            if self == outlined and path == fontPath then flags = "monochrome, OUTLINE , thickoutline" end
+            if self == font.label and path == native then return false end
+            return originalSetFont(self, path, size, flags)
+        end
+        latestNS.Appearance.Track(outlined)
+        assert(outlined:GetFont() == fontPath, "thick outline includes outline even when token order changes")
+        AntraktFonts = nil
+        latestNS.Appearance.Refresh()
+        assert(font.label:GetFont() == fontPath)
+        widget.SetFont = originalSetFont
+        latestNS.Appearance.Refresh()
+        assert(font.label:GetFont() == native, "retry a failed restore to the game font")
+        widget.SetFont = function(self, path, size, flags)
+            originalSetFont(self, path, size, flags)
+            return path ~= fontPath
+        end
+        useFontProvider(fontPath)
+        assert(latestNS.Locale.Current() == "enUS", "an explicit native rejection overrides a stale readback")
+        widget.SetFont = originalSetFont
+        useFontProvider(fontPath)
+    end
     click(font)
     click(assert(pickerRow(picker, nil)))
     assert(LootRollsPlusDB.fontID == nil and font.text:GetFont() == fontPath,
@@ -908,6 +995,10 @@ do
     assert(latestNS.Locale.Separator() == " / " and latestNS.Locale.Text("Inspecting…") == "Inspecting...")
     limited:GetScript("OnLeave")(limited)
     assert(latestNS.Locale.Separator() == " · " and latestNS.Locale.Text("Inspecting…") == "Inspecting…")
+    clickWithoutFont(limited)
+    assert(not LootRollsPlusDB.fontID and latestNS.Locale.Current() == "enUS",
+        "a font that stops loading between preview and click cannot replace the saved face")
+    click(font)
     do
         local page = settingsCategory.panel
         page:SetSize(300, 220)

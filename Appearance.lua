@@ -24,7 +24,8 @@ local prefix = "Interface\\AddOns\\AntraktFonts\\fonts\\"
 local textRegions = setmetatable({}, { __mode = "k" })
 local tooltipFonts = setmetatable({}, { __mode = "k" })
 local bindings = {}
-local catalog, byID, usablePaths, provider = {}, {}, {}
+local catalog, byID, usablePaths = {}, {}, {}
+local provider
 local db, changed, effectivePath, effectiveFace, probe, probeFont, activePicker
 local isSecret = issecretvalue or function() return false end
 local fontForText
@@ -41,9 +42,9 @@ end
 
 -- The provider owns the font files and coverage data. Keep only detached display records.
 local function readCatalog()
-    local provider = _G.AntraktFonts
-    if type(provider) ~= "table" or type(provider.GetCatalog) ~= "function" then return end
-    local data = provider.GetCatalog()
+    local source = _G.AntraktFonts
+    if type(source) ~= "table" or type(source.GetCatalog) ~= "function" then return end
+    local data = source.GetCatalog()
     if type(data) ~= "table" or data.formatMajor ~= 1 or type(data.fonts) ~= "table" or #data.fonts > 256 then return end
     local records, ids = {}, {}
     for _, font in ipairs(data.fonts) do
@@ -65,7 +66,7 @@ local function readCatalog()
         end
         records[#records + 1], ids[copy.id] = copy, copy
     end
-    return records, ids, provider
+    return records, ids, source
 end
 
 local function sharedMethod(name)
@@ -88,25 +89,58 @@ local function pathKey(path)
     return path:lower():gsub("/", "\\")
 end
 
-local function effectiveFont(region, path, size)
-    local actual, actualSize = region:GetFont()
-    return type(actual) == "string" and pathKey(actual) == pathKey(path) and actualSize == size
+local function fontEffects(flags)
+    if isSecret(flags) then return end
+    if flags == nil or flags == "" then return 0 end
+    if type(flags) ~= "string" then return end
+    local outline, mono = 0, 0
+    for token in (flags:upper() .. ","):gmatch("([^,]*),") do
+        token = token:match("^%s*(%a+)%s*$")
+        if token == "THICKOUTLINE" then outline = 2
+        elseif token == "OUTLINE" then outline = math.max(outline, 1)
+        elseif token == "MONOCHROME" then mono = 4
+        else return end
+    end
+    return outline + mono
+end
+
+local function readFont(region)
+    local ok, path, size, flags = pcall(region.GetFont, region)
+    if ok and ns.CleanValue(path, "string") and path ~= "" and ns.IsFiniteNumber(size)
+        and size > 0 and fontEffects(flags) then
+        return path, size, flags
+    end
+end
+
+local function setFont(region, path, size, flags)
+    local ok, accepted = pcall(region.SetFont, region, path, size, flags)
+    if not ok or isSecret(accepted) or accepted == false then return false end
+    local actual, actualSize, actualFlags = readFont(region)
+    return actual and pathKey(actual) == pathKey(path) and math.abs(actualSize - size) <= 0.01
+        and fontEffects(actualFlags) == fontEffects(flags)
+end
+
+local function ensureOriginal(region, original)
+    if not original[1] then
+        original[1], original[2], original[3] = readFont(region)
+        original.applied = original[1]
+    end
+    return original[1]
 end
 
 local function applyFont(region, original, path)
-    path = path or original[1]
-    local ok = pcall(region.SetFont, region, path, original[2], original[3])
-    return ok and effectiveFont(region, path, original[2])
+    if not ensureOriginal(region, original) then return end
+    if path and path ~= original[1] and setFont(region, path, original[2], original[3]) then return path end
+    if setFont(region, original[1], original[2], original[3]) then return original[1] end
 end
 
 function appearance.Track(region)
     if not region or not region.GetFont or not region.SetFont then return region end
     if not textRegions[region] then
-        local path, size, flags = region:GetFont()
-        if type(path) == "string" and type(size) == "number" then
-            local original = { path, size, flags }
-            textRegions[region] = original
-            if effectivePath then applyFont(region, original, effectivePath) end
+        local original = {}
+        textRegions[region] = original
+        if ensureOriginal(region, original) and effectivePath then
+            original.applied = applyFont(region, original, effectivePath)
         end
     end
     return region
@@ -117,14 +151,11 @@ function appearance.Text(parent, ...)
 end
 
 local function applyTextFont(region, original)
+    if not ensureOriginal(region, original) then return end
     local path = original.unknown and original[1] or fontForText(original[1], original.text)
     if original.applied == path then return end
-    if applyFont(region, original, path) then
-        original.applied = path
-    else
-        applyFont(region, original)
-        original.applied = original[1]
-    end
+    local applied = applyFont(region, original, path)
+    original.applied = applied == path and applied or nil
 end
 
 function appearance.StyleText(region, text)
@@ -133,7 +164,7 @@ function appearance.StyleText(region, text)
         local unknown = isSecret(text)
         local readable
         if not unknown then readable = text end
-        if not original.dynamic or original.unknown ~= unknown or original.text ~= readable then
+        if not original.dynamic or not original.applied or original.unknown ~= unknown or original.text ~= readable then
             original.dynamic, original.unknown, original.text = true, unknown, readable
             applyTextFont(region, original)
         end
@@ -148,8 +179,7 @@ end
 local function restoreTooltip(tooltip)
     local originals = tooltipFonts[tooltip]
     for region, font in pairs(originals) do
-        applyFont(region, font)
-        originals[region] = nil
+        if applyFont(region, font) then originals[region] = nil end
     end
 end
 
@@ -161,8 +191,8 @@ function appearance.StyleTooltip(tooltip, firstLine)
             local original = originals and originals[region]
             local path, size, flags
             if original then path, size, flags = unpack(original)
-            else path, size, flags = region:GetFont() end
-            if type(path) == "string" and type(size) == "number" then
+            else path, size, flags = readFont(region) end
+            if path then
                 local face = fontForText(path, region:GetText())
                 if face ~= path or original then
                     if not originals then
@@ -194,11 +224,11 @@ local function canLoad(path)
         local frame = CreateFrame("Frame", nil, UIParent)
         frame:Hide()
         probe = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        probeFont = { probe:GetFont() }
+        probeFont = {}
     end
-    local ok = pcall(probe.SetFont, probe, path, 12, "")
-    local loaded = ok and effectiveFont(probe, path, 12)
-    if probeFont[1] then applyFont(probe, probeFont) end
+    if not ensureOriginal(probe, probeFont) then return false end
+    local loaded = setFont(probe, path, 12, "")
+    applyFont(probe, probeFont)
     if loaded then usablePaths[path] = true end
     return loaded
 end
@@ -211,6 +241,7 @@ local function textScripts(text)
     text = text:gsub("|H[^|]*|h(.-)|h", "%1"):gsub("|T.-|t", ""):gsub("|A.-|a", "")
         :gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[%w_]+:", ""):gsub("|r", "")
     local needs = {}
+    local unclassified
     local i = text:find("[\128-\255]")
     while i do
         local lead = text:byte(i)
@@ -234,10 +265,11 @@ local function textScripts(text)
         elseif code >= 0xC0 and code <= 0x24F or code >= 0x300 and code <= 0x36F
             or code >= 0x1E00 and code <= 0x1EFF then needs.latin = true
         elseif code >= 0x370 and code <= 0x3FF or code >= 0x530 and code < 0x1100 or code >= 0x10000 then
-            return nil, true
+            unclassified = true
         end
         i = text:find("[\128-\255]", i + width)
     end
+    if unclassified then return nil, true, text end
     if needs.han then
         -- Kana or Bopomofo already disambiguates Han. The game language is a
         -- better hint for item names; on non-Han clients use the selected UI.
@@ -279,7 +311,7 @@ end
 
 fontForText = function(originalPath, text)
     local needs, unknown, visible = textScripts(text)
-    if unknown then return originalPath end
+    if unknown then return exactCoverage(effectiveFace, visible) and effectivePath or originalPath end
     if not needs then
         if exactCoverage(effectiveFace, visible) == false then return originalPath end
         return effectivePath or originalPath
@@ -321,12 +353,17 @@ local function resolve(code, id)
     return false
 end
 
-local function apply(code, id, updateCaption)
+local function resolveOrClient(code, id)
     local readable, path, font = resolve(code, id)
     if not readable then
         code = locale.Client()
         readable, path, font = resolve(code, id)
     end
+    return code, path, font
+end
+
+local function apply(requested, id, updateCaption)
+    local code, path, font = resolveOrClient(requested, id)
     -- Faces with only partial Latin coverage omit punctuation such as the middle dot.
     local basic = font and not font.latin and font.latinLocales and font.latinLocales.enUS or nil
     if code == locale.Current() and path == effectivePath and basic == locale.basicPunctuation and not updateCaption then return end
@@ -339,8 +376,8 @@ local function apply(code, id, updateCaption)
     for region, original in pairs(textRegions) do
         if original.dynamic then
             applyTextFont(region, original)
-        elseif pathChanged and not applyFont(region, original, path) then
-            applyFont(region, original)
+        elseif pathChanged or (updateCaption and original.applied ~= (path or original[1])) then
+            original.applied = applyFont(region, original, path)
         end
     end
     for _, update in ipairs(bindings) do update() end
@@ -435,16 +472,6 @@ local function fieldState(field)
     field.arrowRight:SetRotation(-angle)
 end
 
-local function committed()
-    local code = db and db.uiLocale or locale.Client()
-    local readable, path, font = resolve(code, db and db.fontID)
-    if not readable then
-        code = locale.Client()
-        readable, path, font = resolve(code, db and db.fontID)
-    end
-    return code, path, font
-end
-
 local function comparisonHint()
     local hint = sharedMethod("PickerHint")
     if hint and sharedMethod("OpenPicker") then
@@ -464,7 +491,8 @@ local function compareFonts(owner)
         end
     end
     if #items == 0 then return false end
-    local _, size, flags = owner.text:GetFont()
+    local _, size, flags = readFont(owner.text)
+    if not size then return false end
     local active
     local ok, opened = pcall(open, {
         owner = owner, locale = code, choices = items, selected = db.fontID, size = size, flags = flags,
@@ -510,9 +538,9 @@ function appearance.CreateField(parent, field, width)
     value:SetWordWrap(false)
     value:SetMaxLines(1)
     button.text, button.label = value, label
-    local original = { value:GetFont() }
+    local original = { readFont(value) }
     local function caption()
-        local code, path, font = committed()
+        local code, path, font = resolveOrClient(db and db.uiLocale or locale.Client(), db and db.fontID)
         if language then
             for _, entry in ipairs(locale.Languages) do
                 if entry[1] == code then return entry[2], path end
@@ -523,7 +551,7 @@ function appearance.CreateField(parent, field, width)
     appearance.Bind(function()
         local text, path = caption()
         value:SetText(text)
-        if original[1] then applyFont(value, original, path) end
+        applyFont(value, original, path)
         label:SetText(language and locale.Text("Language", "Язык") or locale.Text("Font", "Шрифт"))
     end)
     button:SetScript("OnEnter", function(self)
@@ -669,7 +697,7 @@ function appearance.CreatePicker(parent, resizeGrip)
         row.text:SetJustifyH("LEFT")
         row.text:SetWordWrap(false)
         row.text:SetMaxLines(1)
-        row.original = { row.text:GetFont() }
+        row.original = { readFont(row.text) }
 
         row.star = CreateFrame("Button", nil, row)
         row.star:SetPoint("RIGHT")
@@ -729,7 +757,12 @@ function appearance.CreatePicker(parent, resizeGrip)
         row.star:SetScript("OnLeave", starLeave)
         row.star:SetScript("OnHide", starLeave)
         handleRelease(row, row, function(option)
-            db[kind] = option.key
+            -- A face that loaded when the menu opened can fail by mouse-up.
+            usablePaths = {}
+            local readable, _, face = resolve(option.code, fontFor(option))
+            if readable and (kind ~= "fontID" or not option.key or (face and face.id == option.key)) then
+                db[kind] = option.key
+            end
             previewed = nil
             panel:Hide()
             restore(true)
@@ -854,7 +887,7 @@ function appearance.CreatePicker(parent, resizeGrip)
             row.text:SetPoint("RIGHT", hasStar and -25 or -5, 0)
             row.text:SetText(option.label)
             local _, path = resolve(option.labelCode or option.code, fontFor(option))
-            if row.original[1] then applyFont(row.text, row.original, path) end
+            applyFont(row.text, row.original, path)
             row.star:SetShown(hasStar)
             paint(row)
         end

@@ -2591,8 +2591,8 @@ function main:CreateAppearanceControls(parent, anchor, inline)
         language.label:SetPoint("RIGHT", language, "LEFT", -10, 0)
         font.label:SetPoint("RIGHT", font, "LEFT", -10, 0)
     end
-    language:SetScript("OnClick", function(self) picker:Toggle(self, "uiLocale") end)
-    font:SetScript("OnClick", function(self) picker:Toggle(self, "fontID") end)
+    language:SetScript("OnClick", function(button) picker:Toggle(button, "uiLocale") end)
+    font:SetScript("OnClick", function(button) picker:Toggle(button, "fontID") end)
     parent.appearancePicker = picker
 end
 
