@@ -7,7 +7,7 @@ local DEFAULT_MAX_DAYS = 365
 local MAX_RETENTION_DAYS = 3650
 local ROW_H = 17
 local WINDOW_PADDING = 34
-local MIN_WINDOW_HEIGHT, MAX_WINDOW_HEIGHT = 153, WINDOW_PADDING + MAX_VISIBLE * ROW_H
+local MIN_WINDOW_HEIGHT, MAX_WINDOW_HEIGHT = WINDOW_PADDING + ROW_H, WINDOW_PADDING + MAX_VISIBLE * ROW_H
 
 local db    -- LootRollsPlusDB: ajustes de la cuenta (posicion, opciones)
 local days  -- LootRollsPlusCharDB.days: historial de este personaje
@@ -84,6 +84,7 @@ local function RebuildDayKeys()
 end
 
 local function PruneDays()
+    if #dayKeys > db.maxDays then ns.groups:Prune(dayKeys[#dayKeys - db.maxDays + 1], DayKey) end
     while #dayKeys > db.maxDays do
         local key = dayKeys[1]
         for _, entry in ipairs(days[key]) do activeEntries[entry] = nil end
@@ -110,15 +111,18 @@ end
 
 local function Latest(n)
     local out = {}
-    for entry in pairs(activeEntries) do out[#out + 1] = entry end
+    local group = db and db.freshGroup == true and ns.groups and ns.groups.id
+    for entry in pairs(activeEntries) do
+        if not group or entry.groupID == group then out[#out + 1] = entry end
+    end
     table.sort(out, function(a, b)
         if a.t ~= b.t then return a.t > b.t end
         return activeEntries[a] > activeEntries[b]
     end)
     while #out > n do out[#out] = nil end
     if #out == n then return out end
-    for k = #dayKeys, 1, -1 do
-        local list = days[dayKeys[k]]
+    for k = group and 1 or #dayKeys, 1, -1 do
+        local list = group and ns.groups.rows or days[dayKeys[k]]
         for i = #list, 1, -1 do
             local entry = list[i]
             if not activeEntries[entry] then
@@ -351,9 +355,9 @@ local function ReleaseTooltip(owner)
     if GameTooltip:IsOwned(owner) then GameTooltip:Hide() end
 end
 
-local function MakeRow(parent, width, compact)
+local function MakeRow(parent, width, fromMain)
     local b = CreateFrame("Button", nil, parent)
-    b.compact = compact
+    b.fromMain = fromMain
     b:SetSize(width, ROW_H)
     b.icon = b:CreateTexture(nil, "ARTWORK")
     b.icon:SetSize(ROW_H - 4, ROW_H - 4)
@@ -417,7 +421,7 @@ local function MakeRow(parent, width, compact)
             ChatEdit_InsertLink(self.entry.link)
         else
             if target and (self.displayedPlayer ~= target.player or self.displayedClass ~= target.class) then return end
-            toggleDetails(self.entry, self.compact, self, target)
+            toggleDetails(self.entry, self.fromMain, self, target)
         end
     end)
     return b
@@ -476,11 +480,16 @@ local function SetResult(row, name, class, measuredWidth)
     if name then
         row.right:SetPoint("RIGHT", row.classIcon, "LEFT", -4, 0)
         local minimum = STATUS_WIDTH - 81
-        width = finite(measuredWidth) and math.max(minimum, math.min(STATUS_WIDTH, math.ceil(measuredWidth))) or minimum
+        width = finite(measuredWidth) and math.max(minimum, math.ceil(measuredWidth)) or minimum
+        if not row.fromMain then width = math.min(STATUS_WIDTH, width) end
         itemInset = itemInset + width - minimum
         ns.Appearance.SetText(row.player, display.ColoredName(display.ShortName(name), class))
     else
         row.right:SetPoint("RIGHT", -2, 0)
+        if row.fromMain and finite(measuredWidth) and measuredWidth > 0 then
+            width = math.ceil(measuredWidth)
+            itemInset = width + 5
+        end
     end
     row.right:SetWidth(width)
     display.SetClassIcon(row.classIcon, row.classUnknown, name, class)
@@ -512,17 +521,24 @@ local function FillRow(row, e, caption, participant)
     local icon = ItemIcon(e.link)
     row.icon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
     row.icon:Show()
-    ns.Appearance.SetText(row.left, caption or e.link)
+    local iconsOnly = row.fromMain and db.compactItems
+    row.left:SetShown(not iconsOnly)
+    if not iconsOnly then ns.Appearance.SetText(row.left, caption or e.link) end
     local status, warning, name, class = ResultFor(e, participant)
     row.displayedPlayer, row.displayedClass = name, class
     row.displayedGUID = name and capture:GetParticipantGUID(e, name)
     local alertColor = display.WarningColors[warning]
     row.right:SetText(status)
     local measuredWidth
-    if name or alertColor then
+    if row.fromMain or name or alertColor then
         measuredWidth = display.MeasureText(row.right, status) or ns.ReadAPI(row.right.GetStringWidth, row.right)
     end
     local itemInset = SetResult(row, name, class, measuredWidth)
+    if row.fromMain then
+        -- Frame padding, item icon and gap, then optional warning, result and class/name.
+        row.requiredWidth = 8 + 19 + (iconsOnly and 0 or 60) + itemInset
+            + (alertColor and (ALERT.rollGap + ALERT.size + ALERT.itemGap) or 0)
+    end
     if alertColor then
         local available = row.right:GetWidth()
         local offset = (finite(measuredWidth) and measuredWidth > 0 and math.min(math.ceil(measuredWidth), available) or available)
@@ -558,12 +574,14 @@ main:EnableMouse(true)
 main:RegisterForDrag("LeftButton")
 main:SetClampedToScreen(true)
 function main:ResetPosition()
+    self.listAnchor = nil
     local width = ns.ReadAPI(UIParent.GetWidth, UIParent)
-    local offset = finite(width) and math.min(400, math.max(0, (width - MAIN_WIDTH) / 2 - 8)) or 0
+    local listWidth = self.listWidth or MAIN_WIDTH
+    local offset = finite(width) and math.min(400, math.max(0, (width - listWidth) / 2 - 8)) or 0
     self:ClearAllPoints()
-    if self.history and self.history:IsShown() then
-        local right = offset + MAIN_WIDTH / 2
-        if finite(width) then right = math.max(right, HISTORY_WIDTH - width / 2) end
+    if self.auxWidth then
+        local right = offset + listWidth / 2
+        if finite(width) then right = math.max(right, self.auxWidth - width / 2) end
         self:SetPoint("TOPRIGHT", UIParent, "CENTER", right, self:GetHeight() / 2)
     else
         self:SetPoint("CENTER", UIParent, "CENTER", offset, 0)
@@ -594,13 +612,13 @@ local function RestoreMainPosition()
     main:SetUserPlaced(true)
 end
 
-local function KeepMainTopRight(targetWidth, onlyIfOutside)
+local function KeepMainTopRight(targetWidth, onlyIfOutside, targetHeight)
     local right, top = ns.ReadAPI(main.GetRight, main), ns.ReadAPI(main.GetTop, main)
     if not finite(right) or not finite(top) then return end
     local width, height = ns.ReadAPI(UIParent.GetWidth, UIParent), ns.ReadAPI(UIParent.GetHeight, UIParent)
     if not finite(width) or not finite(height) or width <= 0 or height <= 0 then return end
     local x = math.min(width, math.max(targetWidth or main:GetWidth(), right))
-    local y = math.min(height, math.max(main:GetHeight(), top))
+    local y = math.min(height, math.max(targetHeight or main:GetHeight(), top))
     if onlyIfOutside and x == right and y == top then return end
     main:ClearAllPoints()
     if targetWidth and right < targetWidth and width >= targetWidth then
@@ -614,6 +632,7 @@ end
 
 main:SetScript("OnDragStop", function(self)
     self:StopMovingOrSizing()
+    self.listAnchor = nil
     if self.history:IsShown() or self.options:IsShown() then KeepMainTopRight() end
     if self.options:IsShown() then self.options.appearancePicker:Relayout() end
     SaveMainPosition()
@@ -621,6 +640,7 @@ end)
 
 do
     local title = ns.Appearance.Text(main, nil, "OVERLAY", "GameFontNormalSmall")
+    main.title = title
     title:SetPoint("TOPLEFT", 6, -5)
     title:SetText("|cff80c0ffLoot Rolls Plus|r")
 end
@@ -649,10 +669,11 @@ local function TextButton(label, parent, name, destructive)
     b.bg:SetPoint("BOTTOMRIGHT", -1, 1)
     b.text = ns.Appearance.Text(b, nil, "OVERLAY", "GameFontNormalSmall")
     b.text:SetPoint("CENTER")
-    ns.Appearance.Bind(function()
+    function b.RefreshLabel()
         b.text:SetText(label())
         b:SetWidth(display.LabelWidth(b.text) + 14)
-    end)
+    end
+    ns.Appearance.Bind(b.RefreshLabel)
     b:SetScript("OnEnter", function(self)
         self.hovered = true
         PaintButton(self)
@@ -688,20 +709,73 @@ end
 
 local function WindowHeightLimit()
     local screen = UIParent:GetHeight()
-    return finite(screen) and math.max(MIN_WINDOW_HEIGHT, math.min(screen - 16, MAX_WINDOW_HEIGHT)) or MAX_WINDOW_HEIGHT
+    return finite(screen) and math.max(main.auxMin or MIN_WINDOW_HEIGHT, math.min(screen - 16, MAX_WINDOW_HEIGHT)) or MAX_WINDOW_HEIGHT
 end
 
 local function ApplyWindowHeight()
     local latest = not db.windowHeight and Latest(DEFAULT_VISIBLE)
     local height = db.windowHeight or WINDOW_PADDING + math.max(1, #latest) * ROW_H
-    main:SetHeight(math.max(MIN_WINDOW_HEIGHT, math.min(height, WindowHeightLimit())))
+    local minimum = db.windowHeight and MIN_WINDOW_HEIGHT or (db.compactItems and 85 or 153)
+    main:SetHeight(math.min(WindowHeightLimit(), math.max(main.auxMin or minimum, height)))
     return latest
 end
 
+function main:EnterAuxiliary(width, minHeight)
+    if not self.auxWidth then
+        local right, top = ns.ReadAPI(self.GetRight, self), ns.ReadAPI(self.GetTop, self)
+        if finite(right) and finite(top) then self.listAnchor = {right, top} end
+        KeepMainTopRight(width, false, math.max(minHeight, self:GetHeight()))
+    end
+    self.auxWidth, self.auxMin, self.minWidth = width, minHeight, nil
+    self:ApplyListStyle()
+    self:SetResizeBounds(width, minHeight, width, WindowHeightLimit())
+    self:SetWidth(width)
+    ApplyWindowHeight()
+    self.title:SetShown(not self.options:IsShown())
+end
+
+function main:LeaveAuxiliary()
+    self.auxWidth, self.auxMin = nil, nil
+    self:ApplyListStyle()
+    self:RefreshListLayout()
+    if self.listAnchor then
+        self:ClearAllPoints()
+        self:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", unpack(self.listAnchor))
+        self.listAnchor = nil
+    end
+end
+
+function main:SaveListPosition()
+    if self.listAnchor then
+        db.pos = {"TOPRIGHT", "BOTTOMLEFT", unpack(self.listAnchor)}
+    else
+        SaveMainPosition()
+    end
+end
+
+function main:FitListWidth(visible)
+    local buttons = histBtn:GetWidth() + optBtn:GetWidth() + 16
+    local minimum = math.max(buttons, db.compactItems and 190 or 245)
+    for i = 1, visible do minimum = math.max(minimum, mainRows[i].requiredWidth) end
+    local screen = ns.ReadAPI(UIParent.GetWidth, UIParent)
+    local maximum = math.max(minimum, math.min(600, finite(screen) and screen - 16 or 600))
+    local preferred = db.compactItems and (db.compactWidth or 190) or db.windowWidth or MAIN_WIDTH
+    local width = math.max(minimum, math.min(maximum, self.dragRows and self:GetWidth() or preferred))
+    local limit = WindowHeightLimit()
+    if self.minWidth ~= minimum or self.maxWidth ~= maximum or self.heightLimit ~= limit then
+        self.minWidth, self.maxWidth, self.heightLimit = minimum, maximum, limit
+        self:SetResizeBounds(minimum, MIN_WINDOW_HEIGHT, maximum, limit)
+    end
+    if math.abs(self:GetWidth() - width) > 0.01 then self:SetWidth(width) end
+    self.listWidth = width
+    self.title:SetShown(width >= buttons + display.LabelWidth(self.title) + 4)
+    for i = 1, visible do mainRows[i]:SetWidth(width - 8) end
+end
+
 local function DrawMain()
-    if main.options and main.options:IsShown() or main.history and main.history:IsShown() then return end
+    if main.auxWidth or main.options and main.options:IsShown() or main.history and main.history:IsShown() then return end
     local latest = not main.dragRows and ApplyWindowHeight()
-    if not main:IsShown() then return end
+    if not main:IsShown() then main:FitListWidth(0) return end
     pendingItems:KeepLiveWarnings()
     local limit = main.dragRows or FitRows(main:GetHeight())
     latest = latest or Latest(limit)
@@ -710,13 +784,18 @@ local function DrawMain()
         local entry = latest[i]
         local row = mainRows[i]
         if not row then
-            row = MakeRow(main, MAIN_WIDTH - 8, true)
+            row = MakeRow(main, main:GetWidth() - 8, true)
             row:SetPoint("TOPLEFT", 4, -20 - (i - 1) * ROW_H)
             mainRows[i] = row
         end
         FillRow(row, entry)
     end
     ReleaseRows(mainRows, visible + 1)
+    main:FitListWidth(visible)
+end
+
+function main:RefreshListLayout()
+    if db and not self.auxWidth then DrawMain() end
 end
 
 -- Both tabs resize the same window and share its saved height.
@@ -730,20 +809,25 @@ local function CreateResizeGrip(panel, name, fitHistory)
     handle:SetScript("OnMouseDown", function(self, button)
         if button ~= "LeftButton" or not db then return end
         self.dragging = true
-        if not fitHistory then main.dragRows = FitRows(main:GetHeight()) end
-        main:StartSizing("BOTTOM")
+        self.startHeight, self.startWidth = main:GetHeight(), main:GetWidth()
+        self.listDrag = not main.auxWidth and not fitHistory
+        if self.listDrag then main.dragRows = FitRows(self.startHeight) end
+        main:StartSizing(self.listDrag and "BOTTOMRIGHT" or "BOTTOM")
     end)
     function handle:StopHeightDrag()
         if not self.dragging then return end
         self.dragging = nil
         main:StopMovingOrSizing()
         if fitHistory and panel:IsVisible() then KeepMainTopRight() end
-        db.windowHeight = main:GetHeight()
-        if not fitHistory then
+        if math.abs(main:GetHeight() - self.startHeight) > 0.5 then db.windowHeight = main:GetHeight() end
+        if self.listDrag then
+            if math.abs(main:GetWidth() - self.startWidth) > 0.5 then
+                db[db.compactItems and "compactWidth" or "windowWidth"] = main:GetWidth()
+            end
             main.dragRows = nil
             refresh()
         end
-        SaveMainPosition()
+        main:SaveListPosition()
     end
     handle:SetScript("OnMouseUp", function(self, button)
         if button == "LeftButton" then
@@ -760,8 +844,8 @@ local function CreateResizeGrip(panel, name, fitHistory)
     end)
     handle:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:AddLine(fitHistory and Label("Drag to adjust History height", "Перетащи, чтобы изменить высоту истории")
-            or Label("Drag to change height", "Перетащи, чтобы изменить высоту"))
+        GameTooltip:AddLine(main.auxWidth and Label("Drag to change height", "Перетащи, чтобы изменить высоту")
+            or Label("Drag to resize", "Перетащи, чтобы изменить размер"))
         GameTooltip:AddLine(Label("Right-click for automatic height", "ПКМ возвращает автоматическую высоту"))
         ns.Appearance.StyleTooltip(GameTooltip, 1)
         GameTooltip:Show()
@@ -792,7 +876,12 @@ main:SetScript("OnSizeChanged", function(_, _, height)
     if PlaceComparison then PlaceComparison(main) end
     if not main.dragRows then return end
     local rows = FitRows(height)
-    if rows == main.dragRows then return end
+    if rows == main.dragRows then
+        local visible = 0
+        while mainRows[visible + 1] and mainRows[visible + 1]:IsShown() do visible = visible + 1 end
+        main:FitListWidth(visible)
+        return
+    end
     main.dragRows = rows
     DrawMain()
 end)
@@ -802,7 +891,7 @@ local SEARCH_PAGE_SIZE = 60
 local hist = CreateFrame("Frame", "LootRollsPlusHistory", main)
 main.history = hist
 hist:SetPoint("TOPLEFT")
-hist:SetSize(HISTORY_WIDTH, MIN_WINDOW_HEIGHT)
+hist:SetSize(HISTORY_WIDTH, 153)
 hist:Hide()
 tinsert(UISpecialFrames, "LootRollsPlusHistory")
 
@@ -904,8 +993,7 @@ local function FitHistory()
 end
 
 local function ApplyHistorySize()
-    main:SetResizeBounds(HISTORY_WIDTH, MIN_WINDOW_HEIGHT, HISTORY_WIDTH, WindowHeightLimit())
-    main:SetWidth(HISTORY_WIDTH)
+    main:EnterAuxiliary(HISTORY_WIDTH, 153)
     hist:SetWidth(HISTORY_WIDTH)
 end
 local historyGrip = CreateResizeGrip(hist, "LootRollsPlusHistoryResizeGrip", FitHistory)
@@ -1399,7 +1487,6 @@ function hist.Toggle()
         hist:Hide()
     else
         main:Show()
-        KeepMainTopRight(HISTORY_WIDTH)
         hist:Show()
         ApplyHistorySize()
         EnsureSelected()
@@ -2315,11 +2402,9 @@ hist:SetScript("OnHide", function(self)
     self.expandedVisit = nil
     histBtn.active = nil
     PaintButton(histBtn)
-    main:SetResizeBounds(MAIN_WIDTH, MIN_WINDOW_HEIGHT, MAIN_WIDTH, WindowHeightLimit())
-    main:SetWidth(MAIN_WIDTH)
+    main:LeaveAuxiliary()
     grip:Show()
     if main:IsShown() then UpdateVisibility() end
-    DrawMain()
 end)
 hist:SetScript("OnEvent", function(self)
     DismissOutside(self, function(focus) return detailAnchor == self and focus == details end)
@@ -2526,6 +2611,7 @@ function main:SetWindowMode(mode)
 end
 
 function main:CreateDisplayControls(parent, anchor, point, x, y)
+    local prefix = parent.controlPrefix or parent:GetName()
     local heading = ns.Appearance.Text(parent, nil, "OVERLAY", "GameFontNormalSmall")
     heading:SetPoint("TOPLEFT", anchor, point, x, y)
     ns.Appearance.Bind(function() heading:SetText(L.windowDisplay) end)
@@ -2538,7 +2624,7 @@ function main:CreateDisplayControls(parent, anchor, point, x, y)
     local previousLabel
     for _, option in ipairs(modes) do
         local mode, text = option[1], option[2]
-        local button = CreateFrame("CheckButton", parent:GetName() .. "Mode_" .. mode, parent, "UIRadioButtonTemplate")
+        local button = CreateFrame("CheckButton", prefix .. "Mode_" .. mode, parent, "UIRadioButtonTemplate")
         button:SetSize(18, 18)
         if previousLabel then
             button:SetPoint("LEFT", previousLabel, "RIGHT", 12, 0)
@@ -2557,7 +2643,7 @@ function main:CreateDisplayControls(parent, anchor, point, x, y)
         previousLabel = label
     end
 
-    local minimap = CreateFrame("CheckButton", parent:GetName() .. "Minimap", parent, "UICheckButtonTemplate")
+    local minimap = CreateFrame("CheckButton", prefix .. "Minimap", parent, "UICheckButtonTemplate")
     minimap:SetSize(20, 20)
     minimap:SetPoint("TOPLEFT", controls.modes.always, "BOTTOMLEFT", -2, -2)
     local label = ns.Appearance.Text(minimap, nil, "OVERLAY", "GameFontHighlightSmall")
@@ -2570,7 +2656,7 @@ function main:CreateDisplayControls(parent, anchor, point, x, y)
     end)
     controls.minimap = minimap
 
-    local alert = CreateFrame("CheckButton", parent:GetName() .. "FirstNeed", parent, "UICheckButtonTemplate")
+    local alert = CreateFrame("CheckButton", prefix .. "FirstNeed", parent, "UICheckButtonTemplate")
     controls.alert = alert
     alert:SetSize(20, 20)
     alert:SetPoint("LEFT", minimap, "LEFT", 169, 0)
@@ -2617,7 +2703,8 @@ function main:CreateDisplayControls(parent, anchor, point, x, y)
 end
 
 function main:CreateAppearanceControls(parent, anchor, inline)
-    local picker = ns.Appearance.CreatePicker(parent, inline and grip)
+    local owner = inline and self.options or parent
+    local picker = ns.Appearance.CreatePicker(owner, inline and grip)
     local language = ns.Appearance.CreateField(parent, "uiLocale", inline and 84 or 180)
     local font = ns.Appearance.CreateField(parent, "fontID", inline and 84 or 180)
     if inline then
@@ -2633,7 +2720,170 @@ function main:CreateAppearanceControls(parent, anchor, inline)
     end
     language:SetScript("OnClick", function(button) picker:Toggle(button, "uiLocale") end)
     font:SetScript("OnClick", function(button) picker:Toggle(button, "fontID") end)
-    parent.appearancePicker = picker
+    owner.appearancePicker = picker
+end
+
+do
+    local palette = {
+        {0, 0, 0}, {0.11, 0.15, 0.21}, {0.16, 0.24, 0.29}, {0.12, 0.29, 0.25},
+        {0.28, 0.18, 0.32}, {0.37, 0.18, 0.14}, {0.68, 0.51, 0.24}, {0.65, 0.72, 0.78},
+    }
+    local borders = { [0] = {"None", "Нет"}, {"Thin", "Тонкая"}, {"Thick", "Толстая"} }
+
+    local function paint(panel, auxiliary)
+        local bg = palette[not auxiliary and db.listBackground] or palette[1]
+        local edge = palette[not auxiliary and db.listEdge] or palette[1]
+        local size = not auxiliary and db.listBorder or 1
+        display.SetPanelBorder(panel, size == 2 and 2 or 1)
+        panel:SetBackdropColor(bg[1], bg[2], bg[3], auxiliary and 0.7 or db.listOpacity / 100)
+        panel:SetBackdropBorderColor(edge[1], edge[2], edge[3], size == 0 and 0 or 1)
+    end
+
+    function main:ApplyListStyle()
+        if db then paint(self, self.auxWidth ~= nil) end
+    end
+
+    function main:InitListStyle()
+        db.freshGroup = db.freshGroup == true
+        if not borders[db.listBorder] then db.listBorder = 1 end
+        if not palette[db.listBackground] then db.listBackground = 1 end
+        if not palette[db.listEdge] then db.listEdge = 1 end
+        db.listOpacity = finite(db.listOpacity) and math.max(0, math.min(100, math.floor(db.listOpacity))) or 70
+        self:ApplyListStyle()
+    end
+
+    function main:CreateListSettings(opts, general)
+        local page = CreateFrame("Frame", nil, opts)
+        page:SetAllPoints()
+        page:Hide()
+        local back = TextButton(function()
+            return page:IsShown() and Label("Back", "Назад") or Label("List settings", "Вид списка")
+        end, opts, "LootRollsPlusListSettings")
+        back:SetPoint("TOPLEFT", main, "TOPLEFT", 4, -3)
+
+        local function check(name, key, en, ru, y)
+            local button = CreateFrame("CheckButton", name, page, "UICheckButtonTemplate")
+            button:SetSize(20, 20)
+            button:SetPoint("TOPLEFT", 5, y)
+            local caption = ns.Appearance.Text(button, nil, "OVERLAY", "GameFontHighlightSmall")
+            caption:SetPoint("LEFT", button, "RIGHT", 3, 0)
+            ns.Appearance.Bind(function()
+                caption:SetText(Label(en, ru))
+                button:SetHitRectInsets(0, -display.LabelWidth(caption) - 3, 0, 0)
+            end)
+            button:SetScript("OnClick", function(self)
+                db[key] = self:GetChecked() == true
+            end)
+            return button
+        end
+        local fresh = check("LootRollsPlusFreshGroup", "freshGroup", "Start fresh with each group", "Новый список для каждой группы", 0)
+        local compact = check("LootRollsPlusCompactItems", "compactItems", "Hide item names", "Скрывать названия предметов", -20)
+        fresh:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine(Label("Previous rolls stay in History.", "Прошлые броски остаются в истории."))
+            ns.Appearance.StyleTooltip(GameTooltip, 1)
+            GameTooltip:Show()
+        end)
+        fresh:SetScript("OnLeave", ReleaseTooltip)
+        fresh:SetScript("OnHide", ReleaseTooltip)
+
+        local function label(en, ru, y)
+            local text = ns.Appearance.Text(page, nil, "OVERLAY", "GameFontNormalSmall")
+            text:SetPoint("LEFT", page, "TOPLEFT", 9, y)
+            ns.Appearance.Bind(function() text:SetText(Label(en, ru)) end)
+        end
+        label("Background", "Фон", -51)
+        label("Opacity", "Непрозрачность", -71)
+        label("Border", "Рамка", -91)
+        local marks = {}
+        local function swatches(key, y)
+            local buttons = {}
+            marks[key] = buttons
+            for i, color in ipairs(palette) do
+                local b = CreateFrame("Button", nil, page)
+                b:SetPoint("TOPLEFT", 151 + 17 * (i - 1), y)
+                b:SetSize(15, 15)
+                local rim = b:CreateTexture(nil, "BACKGROUND")
+                rim:SetAllPoints()
+                buttons[i] = rim
+                local chip = b:CreateTexture(nil, "ARTWORK")
+                chip:SetPoint("TOPLEFT", 2, -2)
+                chip:SetPoint("BOTTOMRIGHT", -2, 2)
+                chip:SetColorTexture(unpack(color))
+                b:SetScript("OnClick", function()
+                    db[key] = i
+                    if key == "listEdge" and db.listBorder == 0 then db.listBorder = 1 end
+                    page:Refresh()
+                end)
+            end
+        end
+        swatches("listBackground", -44)
+        swatches("listEdge", -84)
+        local border = TextButton(function() return Label(unpack(borders[db and db.listBorder or 1] or borders[1])) end,
+            page, "LootRollsPlusBorder")
+        border:SetPoint("RIGHT", page, "TOPLEFT", 145, -91)
+        border:SetScript("OnClick", function()
+            db.listBorder = (db.listBorder + 1) % 3
+            page:Refresh()
+        end)
+        local slider = CreateFrame("Slider", "LootRollsPlusOpacity", page)
+        slider:SetOrientation("HORIZONTAL")
+        slider:SetSize(135, 14)
+        slider:SetPoint("TOPLEFT", 151, -64)
+        slider:SetMinMaxValues(0, 100)
+        slider:SetValueStep(1)
+        slider:SetObeyStepOnDrag(true)
+        slider:EnableMouse(true)
+        local track = slider:CreateTexture(nil, "BACKGROUND")
+        track:SetPoint("LEFT")
+        track:SetPoint("RIGHT")
+        track:SetHeight(4)
+        track:SetColorTexture(unpack(display.ControlColors.edge))
+        slider:SetThumbTexture("Interface\\Buttons\\UI-ScrollBar-Knob")
+        slider:GetThumbTexture():SetSize(12, 14)
+        local percent = ns.Appearance.Text(slider, nil, "OVERLAY", "GameFontHighlightSmall")
+        percent:SetPoint("RIGHT", slider, "LEFT", -6, 0)
+        local preview = display.NewPanel(nil, page, 135, 17)
+        preview:SetPoint("TOPLEFT", 151, -104)
+        local sample = ns.Appearance.Text(preview, nil, "OVERLAY", "GameFontHighlightSmall")
+        sample:SetPoint("CENTER")
+        sample:SetText("|cff80c0ffLoot Rolls Plus|r")
+        slider:SetScript("OnValueChanged", function(_, value)
+            if db and finite(value) then
+                db.listOpacity = math.floor(value + 0.5)
+                percent:SetText(db.listOpacity .. "%")
+                paint(preview)
+            end
+        end)
+        local reset = TextButton(function() return Label("Reset appearance", "Сбросить вид") end, page, "LootRollsPlusResetList")
+        reset:SetPoint("TOPLEFT", 8, -104)
+        reset:SetScript("OnClick", function()
+            db.listBackground, db.listEdge, db.listOpacity, db.listBorder = 1, 1, 70, 1
+            db.compactItems, db.windowWidth, db.compactWidth, db.windowHeight = false, nil, nil, nil
+            page:Refresh()
+        end)
+        function page:Refresh()
+            compact:SetChecked(db.compactItems)
+            fresh:SetChecked(db.freshGroup)
+            slider:SetValue(db.listOpacity)
+            percent:SetText(db.listOpacity .. "%")
+            border.RefreshLabel()
+            for key, buttons in pairs(marks) do
+                for i, rim in ipairs(buttons) do
+                    rim:SetColorTexture(unpack(i == db[key] and display.ControlColors.gold or display.ControlColors.edge))
+                end
+            end
+            paint(preview)
+        end
+        function opts:ShowListSettings(show)
+            self.appearancePicker:Hide()
+            general:SetShown(not show)
+            page:SetShown(show)
+            if show then page:Refresh() end
+            back.RefreshLabel()
+        end
+        back:SetScript("OnClick", function() opts:ShowListSettings(not page:IsShown()) end)
+    end
 end
 
 do
@@ -2644,14 +2894,18 @@ do
     opts:Hide()
     tinsert(UISpecialFrames, "LootRollsPlusOptions")
 
-    local section = opts:CreateTexture(nil, "BACKGROUND")
+    local general = CreateFrame("Frame", nil, opts)
+    general:SetAllPoints()
+    general.controlPrefix = opts:GetName()
+    local section = general:CreateTexture(nil, "BACKGROUND")
     section:SetPoint("TOPLEFT", 2, -72)
     section:SetPoint("TOPRIGHT", -2, -72)
     section:SetHeight(20)
     section:SetColorTexture(0.09, 0.13, 0.18, 0.85)
 
-    local controls = main:CreateDisplayControls(opts, opts, "TOPLEFT", 7, -4)
-    local liveCheck = CreateFrame("CheckButton", "LootRollsPlusShowLiveRolls", opts, "UICheckButtonTemplate")
+    local controls = main:CreateDisplayControls(general, general, "TOPLEFT", 7, -4)
+    opts.displayControls = controls
+    local liveCheck = CreateFrame("CheckButton", "LootRollsPlusShowLiveRolls", general, "UICheckButtonTemplate")
     controls.live = liveCheck
     liveCheck:SetSize(20, 20)
     liveCheck:SetPoint("TOPLEFT", controls.minimap, "BOTTOMLEFT", 0, 0)
@@ -2670,7 +2924,7 @@ do
         RenderLiveRolls()
     end)
 
-    local positionHeading = ns.Appearance.Text(opts, nil, "OVERLAY", "GameFontNormalSmall")
+    local positionHeading = ns.Appearance.Text(general, nil, "OVERLAY", "GameFontNormalSmall")
     positionHeading:SetPoint("TOPLEFT", liveCheck, "BOTTOMLEFT", 4, -2)
     ns.Appearance.Bind(function()
         positionHeading:SetText(Label("Comparison", "Сравнение"))
@@ -2686,7 +2940,7 @@ do
     end
     local previousPosition
     for _, choice in ipairs(positionChoices) do
-        local button = CreateFrame("CheckButton", nil, opts, "UIRadioButtonTemplate")
+        local button = CreateFrame("CheckButton", nil, general, "UIRadioButtonTemplate")
         button:SetSize(18, 18)
         button:SetPoint("LEFT", previousPosition or positionHeading, "RIGHT", 7, 0)
         local label = ns.Appearance.Text(button, nil, "OVERLAY", "GameFontHighlightSmall")
@@ -2706,7 +2960,7 @@ do
     end
 
     local clearHistory = TextButton(function() return Label("Clear History...", "Очистить историю...") end,
-        opts, "LootRollsPlusClearHistory", true)
+        general, "LootRollsPlusClearHistory", true)
     clearHistory:SetPoint("TOPLEFT", 5, -106)
     clearHistory.text:ClearAllPoints()
     clearHistory.text:SetPoint("LEFT", 5, 0)
@@ -2716,14 +2970,16 @@ do
     clearHistory:SetScript("OnClick", function()
         StaticPopup_Show("LOOTROLLSPLUS_CLEAR")
     end)
-    main:CreateAppearanceControls(opts, nil, true)
+    main:CreateAppearanceControls(general, nil, true)
+    main:CreateListSettings(opts, general)
     opts:SetScript("OnShow", function(self)
         self:RegisterEvent("GLOBAL_MOUSE_DOWN")
         optBtn.active = true
         PaintButton(optBtn)
         HideMainList()
         grip:Show()
-        KeepMainTopRight()
+        main:EnterAuxiliary(305, 153)
+        self:ShowListSettings(false)
         main:RefreshDisplayControls()
         UpdatePositionOptions()
     end)
@@ -2735,9 +2991,9 @@ do
         self:UnregisterEvent("GLOBAL_MOUSE_DOWN")
         optBtn.active = nil
         PaintButton(optBtn)
+        main:LeaveAuxiliary()
         grip:Show()
         if main:IsShown() then UpdateVisibility() end
-        DrawMain()
     end)
 
     opts:SetScript("OnEvent", function(self) DismissOutside(self) end)
@@ -2818,7 +3074,18 @@ if Settings and type(Settings.RegisterCanvasLayoutCategory) == "function"
         CloseSettings()
     end)
 
-    main:CreateAppearanceControls(page, restore, false)
+    local listButton = CreateFrame("Button", "LootRollsPlusOpenListSettings", page, "UIPanelButtonTemplate")
+    listButton:SetSize(180, 26)
+    listButton:SetPoint("TOPLEFT", restore, "BOTTOMLEFT", 0, -6)
+    ns.Appearance.Track(listButton:GetFontString())
+    ns.Appearance.Bind(function() listButton:SetText(Label("List settings", "Вид списка")) end)
+    listButton:SetScript("OnClick", function()
+        if not db then return end
+        CloseSettings()
+        if not main.options:IsShown() then ToggleOptions() end
+        main.options:ShowListSettings(true)
+    end)
+    main:CreateAppearanceControls(page, listButton, false)
     page:SetScript("OnShow", function() main:RefreshDisplayControls() end)
     page:SetScript("OnHide", function(self) self.appearancePicker:Hide() end)
     Settings.RegisterAddOnCategory(Settings.RegisterCanvasLayoutCategory(page, "Loot Rolls Plus"))
@@ -3101,6 +3368,7 @@ local function RecordDrop(entry, isNew, skipInspection)
             index = index - 1
         end
         list[index] = entry
+        ns.groups:Add(entry)
     end
     if IsActive(entry) and (isNew or HasRoll(entry)) then
         if not activeEntries[entry] then
@@ -3148,6 +3416,7 @@ end
 
 local function RemoveDrop(entry, replacement)
     activeEntries[entry] = nil
+    ns.groups:Remove(entry)
     local key = DayKey(entry.t)
     local list = days[key]
     if not list then return end
@@ -3212,14 +3481,44 @@ end
 local function MarkPendingHistoryStale()
     for _, key in ipairs(dayKeys) do
         for _, entry in ipairs(days[key]) do
+            ns.groups:Add(entry)
             if not entry.done then entry.stale = true end
         end
     end
 end
 
 local ev = CreateFrame("Frame")
+function ev:ConfirmGroup()
+    local request = ns.groups.pending
+    if not request or not worldReady then return end
+    local categories = ns.ReadAPI(C_PartyInfo and C_PartyInfo.GetActiveCategories)
+    local clock = request.clock or ns.ReadAPI(C_LootHistory and C_LootHistory.GetLootHistoryTime)
+    if ns.groups:Join(request.category, request.guid, categories, clock) then
+        request.confirmed = ns.groups.id
+        for _, entry in ipairs(request.entries or {}) do
+            if HasRoll(entry) then
+                entry.groupID = request.confirmed
+                ns.groups:Add(entry)
+            end
+        end
+        request.entries = nil
+        if db.freshGroup == true then refresh() end
+    end
+    -- GROUP_JOINED can precede a readable roster. Never treat a later unrelated
+    -- roster update as confirmation of an old join.
+    if ns.groups.pending == request and not request.scheduled then
+        request.scheduled = true
+        C_Timer.After(1, function()
+            if ns.groups.pending ~= request then return end
+            self:ConfirmGroup()
+            ns.groups.pending = nil
+        end)
+    end
+end
 ev:RegisterEvent("ADDON_LOADED")
 ev:RegisterEvent("GROUP_ROSTER_UPDATE")
+ev:RegisterEvent("GROUP_JOINED")
+ev:RegisterEvent("GROUP_LEFT")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 ev:RegisterEvent("PLAYER_LEAVING_WORLD")
 ev:RegisterEvent("PLAYER_LOGOUT")
@@ -3247,6 +3546,10 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, ...)
             if type(maxDays) ~= "number" or not (maxDays >= 1 and maxDays <= MAX_RETENTION_DAYS and maxDays % 1 == 0) then
                 db.maxDays = DEFAULT_MAX_DAYS
             end
+            db.compactItems = db.compactItems == true
+            for _, key in ipairs({"windowWidth", "compactWidth"}) do
+                if not finite(db[key]) or db[key] < 190 or db[key] > 600 then db[key] = nil end
+            end
             if not finite(db.windowHeight) or db.windowHeight < MIN_WINDOW_HEIGHT or db.windowHeight > MAX_WINDOW_HEIGHT then
                 local rows = db.visibleRows
                 db.windowHeight = finite(rows) and rows >= 1 and rows <= MAX_VISIBLE
@@ -3255,14 +3558,18 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, ...)
             db.visibleRows, db.historyHeight = nil, nil
             if type(charDB.days) ~= "table" then charDB.days = {} end
             days = charDB.days
-            visits = ns.History.NewVisits(charDB, ns.History.NormalizeDays(days, DayKey))
-            capture = ns.NewCapture({ onDrop = RecordDrop, onRemove = RemoveDrop, getExisting = FindSavedDrop })
+            local maxVisit, maxGroup = ns.History.NormalizeDays(days, DayKey)
+            visits = ns.History.NewVisits(charDB, maxVisit)
+            ns.groups = ns.History.NewGroups(charDB, maxGroup)
+            capture = ns.NewCapture({ onDrop = RecordDrop, onRemove = RemoveDrop, getExisting = FindSavedDrop,
+                groups = ns.groups })
             ns.Appearance.Init(db, function()
                 if worldReady then
                     refresh(nil, true)
                     RenderLiveRolls()
                 end
             end)
+            main:InitListStyle()
             RebuildDayKeys()
             TryImport()
             PruneDays()
@@ -3280,6 +3587,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, ...)
                 ns.LiveSource:Start(RenderLiveRolls, main:ShowsLiveRolls())
             end
             worldReady = true
+            ev:ConfirmGroup()
             capture:Start()
             UpdateVisibility()
             refresh()
@@ -3292,26 +3600,30 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, ...)
             ResetDropInspections()
             details:Hide()
         elseif event == "PLAYER_LOGOUT" then
-            SaveMainPosition()
+            main:SaveListPosition()
         elseif event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then
             if liveDemo then C_Timer.After(0, RenderLiveRolls) end
             if hist:IsShown() then
                 historyGrip:StopHeightDrag()
                 ApplyHistorySize()
-                ApplyWindowHeight()
                 FitHistory()
                 KeepMainTopRight(nil, true)
                 if detailAnchor == hist then PlaceComparison() end
             else
                 grip:StopHeightDrag()
-                main:SetResizeBounds(MAIN_WIDTH, MIN_WINDOW_HEIGHT, MAIN_WIDTH, WindowHeightLimit())
-                if main.options:IsShown() then ApplyWindowHeight() else DrawMain() end
+                if main.auxWidth then main:EnterAuxiliary(main.auxWidth, main.auxMin) else DrawMain() end
                 KeepMainTopRight(nil, true)
                 PlaceComparison(main)
             end
         elseif event == "ZONE_CHANGED_NEW_AREA" then
             if worldReady then UpdateVisit(false) end
+        elseif event == "GROUP_JOINED" then
+            local clock = worldReady and ns.ReadAPI(C_LootHistory and C_LootHistory.GetLootHistoryTime)
+            if ns.groups:Request(a1, a2, clock) then ev:ConfirmGroup() end
+        elseif event == "GROUP_LEFT" then
+            ns.groups:Leave(a1, a2)
         elseif event == "GROUP_ROSTER_UPDATE" then
+            ev:ConfirmGroup()
             UpdateVisibility()
         elseif event == "INSPECT_READY" then
             inspector:Ready(a1)

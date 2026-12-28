@@ -13,11 +13,21 @@ display.ControlColors = {
 }
 
 local CLASS_TEXTURE = "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes"
-local BACKDROP = {
-    bgFile = "Interface\\Buttons\\WHITE8X8",
-    edgeFile = "Interface\\Buttons\\WHITE8X8",
-    edgeSize = 1,
-}
+local backdrops = {}
+for size = 1, 2 do
+    backdrops[size] = {
+        bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Buttons\\WHITE8X8",
+        edgeSize = size,
+    }
+end
+
+function display.SetPanelBorder(frame, size)
+    if frame.panelBorderSize ~= size then
+        frame:SetBackdrop(backdrops[size])
+        frame.panelBorderSize = size
+    end
+end
 
 display.Label = ns.Locale.Text
 
@@ -184,7 +194,7 @@ end
 function display.NewPanel(name, parent, width, height, opacity)
     local frame = CreateFrame("Frame", name, parent or UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
     if width and height then frame:SetSize(width, height) end
-    frame:SetBackdrop(BACKDROP)
+    display.SetPanelBorder(frame, 1)
     frame:SetBackdropColor(0, 0, 0, opacity or 0.7)
     frame:SetBackdropBorderColor(0, 0, 0, 1)
     return frame

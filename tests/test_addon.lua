@@ -21,6 +21,7 @@ function widget:SetWidth(w) self.width = w end
 function widget:EnableMouse(enabled) self.mouseEnabled = enabled end
 function widget:SetMouseMotionEnabled(enabled) self.motionEnabled = enabled end
 function widget:SetBackdropBorderColor(...) self.border = {...} end
+function widget:SetBackdropColor(...) self.background = {...} end
 function widget:SetAlpha(alpha) self.alpha = alpha end
 function widget:SetHeight(h) self.height = h end
 function widget:SetSize(w, h) self.width, self.height = w, h end
@@ -407,6 +408,37 @@ local legacy = nextVisibleRow(LootRollsPlusFrame)
 contains(legacy.right.value, "Greed 99")
 contains(legacy.player.value, "LegacyPerson")
 do
+    local function press(btn) btn:GetScript("OnClick")(btn) end
+    local main, db = LootRollsPlusFrame, LootRollsPlusDB
+    press(LootRollsPlusOptionsTab)
+    assert(LootRollsPlusListSettings and LootRollsPlusListSettings:IsVisible(), "missing list settings")
+    press(LootRollsPlusListSettings)
+    assert(not LootRollsPlusClearHistory:IsVisible())
+    LootRollsPlusFreshGroup:SetChecked(true)
+    press(LootRollsPlusFreshGroup)
+    LootRollsPlusCompactItems:SetChecked(true)
+    press(LootRollsPlusCompactItems)
+    LootRollsPlusOpacity:SetValue(0)
+    press(LootRollsPlusBorder)
+    press(LootRollsPlusBorder)
+    press(LootRollsPlusOptionsTab)
+    assert(main.background[4] == 0 and main.border[4] == 0 and db.freshGroup)
+    assert(legacy.icon:IsVisible() and not legacy.left:IsVisible() and legacy.player:IsVisible())
+    press(LootRollsPlusHistoryTab)
+    assert(main.background[4] >= 0.7 and main.border[4] == 1)
+    press(LootRollsPlusHistoryTab)
+    assert(main.background[4] == 0)
+    press(LootRollsPlusOpenListSettings)
+    press(LootRollsPlusResetList)
+    assert(db.freshGroup and not db.compactItems and LootRollsPlusOpacity.number == 70)
+    LootRollsPlusFreshGroup:SetChecked(false)
+    press(LootRollsPlusFreshGroup)
+    press(LootRollsPlusListSettings)
+    assert(LootRollsPlusClearHistory:IsVisible())
+    press(LootRollsPlusOptionsTab)
+    assert(legacy.left:IsVisible() and main.background[4] == 0.7 and main.border[4] == 1)
+end
+do
     local main, options = LootRollsPlusFrame, LootRollsPlusOptions
     local grip = LootRollsPlusResizeGrip
     local originalHeight = main:GetHeight()
@@ -740,6 +772,7 @@ do
     local german = assert(pickerRow(picker, "deDE"))
     german:GetScript("OnEnter")(german)
     assert(latestNS.Locale.Current() == "deDE" and GetLocale() == "enUS" and LootRollsPlusDB.uiLocale == nil)
+    assert(LootRollsPlusListSettings.text:GetText() == "Listenoptionen", "locale preview must preserve the page action")
     assert(StaticPopupDialogs.LOOTROLLSPLUS_CLEAR.button2 == "Abbrechen")
     assert(LootRollsPlusOptions.displayControls.modes.group.children[1]:GetText() == "In Gruppen")
     mouseDown("LeftButton", UIParent)
@@ -1349,9 +1382,52 @@ assert(not druidRow.classUnknown:IsShown())
 local frame = LootRollsPlusFrame
 local grip = LootRollsPlusResizeGrip
 local width = frame:GetWidth()
-assert(frame.resizeBounds[1] == width and frame.resizeBounds[3] == width)
+assert(frame.resizeBounds[1] < width and frame.resizeBounds[3] > width and frame.resizeBounds[2] == 51)
+do
+    local settings = LootRollsPlusDB
+    grip:GetScript("OnMouseDown")(grip, "LeftButton")
+    frame:SetWidth(390)
+    frame:GetScript("OnSizeChanged")(frame, 390, frame:GetHeight())
+    grip:GetScript("OnMouseUp")(grip, "LeftButton")
+    assert(settings.windowWidth == 390 and not settings.windowHeight and druidRow:GetWidth() == 382)
+    settings.compactItems = true
+    frame:RefreshListLayout()
+    assert(frame:GetWidth() < width and not druidRow.left:IsShown() and druidRow.icon:IsShown())
+    contains(druidRow.right.value, "Greed 88")
+    druidRow:GetScript("OnEnter")(druidRow)
+    assert(GameTooltip:IsOwned(druidRow) and tooltip[1] == cloth)
+    druidRow:GetScript("OnLeave")(druidRow)
+    druidRow.right.mockGlyphWidth = 19
+    frame:RefreshListLayout()
+    assert(druidRow.right:GetWidth() >= druidRow.right:GetUnboundedStringWidthForText(druidRow.right.value))
+    assert(frame:GetWidth() >= druidRow.right:GetWidth() + 8 + 19 + 81 and not settings.compactWidth,
+        "a long localized result should enlarge the list without changing the saved width")
+    druidRow.right.mockGlyphWidth = nil
+    frame:RefreshListLayout()
+    grip:GetScript("OnMouseDown")(grip, "LeftButton")
+    frame:SetSize(265, 51)
+    frame:GetScript("OnSizeChanged")(frame, 265, 51)
+    grip:GetScript("OnMouseUp")(grip, "LeftButton")
+    assert(settings.compactWidth == 265 and settings.windowHeight == 51)
+    frame.mockRight, frame.mockTop = 269, 62
+    SlashCmdList.LOOTROLLSPLUS("history")
+    assert(frame:GetWidth() == 430 and frame:GetHeight() >= 153)
+    assert(frame.lastPoint[1] == "TOPLEFT" and frame.lastPoint[5] >= 153)
+    frame.mockRight, frame.mockTop = 434, 153
+    frame:SaveListPosition()
+    assert(settings.pos[3] == 269 and settings.pos[4] == 62, "temporary expansion must not move the saved list")
+    SlashCmdList.LOOTROLLSPLUS("history")
+    assert(frame:GetWidth() == 265 and frame:GetHeight() == 51 and settings.windowHeight == 51)
+    assert(frame.lastPoint[4] == 269 and frame.lastPoint[5] == 62)
+    frame.mockRight, frame.mockTop = nil, nil
+    settings.compactItems = false
+    frame:RefreshListLayout()
+    assert(frame:GetWidth() == 390 and druidRow.left:IsShown())
+    settings.windowWidth, settings.compactWidth, settings.windowHeight = nil, nil, nil
+    frame:RefreshListLayout()
+end
 grip:GetScript("OnMouseDown")(grip, "LeftButton")
-assert(frame.sizingDirection == "BOTTOM")
+assert(frame.sizingDirection == "BOTTOMRIGHT")
 do
     local screenWidth, screenHeight = UIParent:GetWidth(), UIParent:GetHeight()
     UIParent:SetSize(1000, 281)
@@ -1691,7 +1767,7 @@ assert(#leftCard.doubleLines == 2, "a missing estimate must not reserve a line")
 mastercraftEnabled = false
 SlashCmdList.LOOTROLLSPLUS("config")
 local positionChoices = {}
-for _, child in ipairs(LootRollsPlusOptions.children) do
+for _, child in ipairs(LootRollsPlusShowLiveRolls:GetParent().children) do
     if child.position then positionChoices[child.position] = child end
 end
 assert(positionChoices.auto:GetChecked())
@@ -2366,7 +2442,7 @@ SlashCmdList.LOOTROLLSPLUS("config")
 historyGrip:GetScript("OnHide")(historyGrip)
 assert(not GameTooltip:IsOwned(historyGrip), "opening Options must dismiss the History grip tooltip without OnLeave")
 local clearHistory = assert(LootRollsPlusClearHistory)
-assert(clearHistory.parent == LootRollsPlusOptions and clearHistory:IsVisible())
+assert(clearHistory.parent:GetParent() == LootRollsPlusOptions and clearHistory:IsVisible())
 assert(not history:IsShown() and LootRollsPlusFrame:GetWidth() == 305)
 assert(LootRollsPlusFrame:GetHeight() == longHeight, "switching from History to Options changed the height")
 clearHistory:GetScript("OnClick")(clearHistory)
@@ -5248,4 +5324,85 @@ do
     UnitClass = originalClass
 end
 
+do
+    local function verifyRecentGroups()
+        local categories
+        C_PartyInfo = {GetActiveCategories = function() return categories end}
+        LootRollsPlusCharDB = {days = {}, importedInspector = true}
+        LootRollsPlusDB = {windowMode = "always", maxDays = 2}
+        drops = {}
+        C_LootHistory.GetSortedDropsForEncounter = function() return {} end
+        local function record(key, active)
+            historyTime = historyTime + 0.1
+            drops[key] = {lootListKey = key, itemHyperlink = cloth, startTime = historyTime,
+                rollInfos = {}, allPassed = not active}
+            fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+        end
+        local function recent(...)
+            local keys = {...}
+            local count = 0
+            for _, child in ipairs(LootRollsPlusFrame.children) do
+                if child.entry and child:IsShown() then
+                    count = count + 1
+                    assert(child.entry.lootListKey == keys[count], "unexpected Recent item " .. child.entry.lootListKey)
+                end
+            end
+            assert(count == #keys, "wrong Recent row count " .. count .. " instead of " .. #keys)
+        end
+        loadAddon(false)
+        local db, char = LootRollsPlusDB, LootRollsPlusCharDB
+        local first = date("%Y-%m-%d", wallTime)
+        record(9910, true)
+        fire("GROUP_JOINED", 1, "Party-A")
+        record(9911)
+        categories = {1}
+        fire("GROUP_ROSTER_UPDATE")
+        recent(9910, 9911)
+        db.freshGroup = true
+        fire("ZONE_CHANGED_NEW_AREA")
+        record(9912)
+        recent(9912, 9911)
+        fire("GROUP_LEFT", 1, "Party-A")
+        recent(9912, 9911)
+        categories = nil
+        fire("GROUP_JOINED", 1, "Party-B")
+        record(9913)
+        fire("GROUP_JOINED", 1, "Party-B")
+        categories = {1}
+        fire("GROUP_ROSTER_UPDATE")
+        recent(9913)
+        fire("GROUP_JOINED", 1, "Party-B")
+        recent(9913)
+        assert(#char.days[first] == 4, "group filtering must not remove archived records")
+        loadAddon(true)
+        recent(9913)
+        categories = nil
+        fire("GROUP_JOINED", 1, "Party-C")
+        fire("GROUP_LEFT", 1, "Party-C")
+        categories = {1}
+        fire("GROUP_ROSTER_UPDATE")
+        recent(9913)
+        categories = nil
+        fire("GROUP_JOINED", 1, "Party-D")
+        timerNow = timerNow + 2
+        flushTimers()
+        categories = {1}
+        fire("GROUP_ROSTER_UPDATE")
+        recent(9913)
+        wallTime, historyTime = wallTime + 86400, historyTime + 86400
+        record(9914)
+        recent(9914, 9913)
+        SlashCmdList.LOOTROLLSPLUS("days 1")
+        recent(9914)
+        assert(not char.days[first] and #latestNS.groups.rows == 1, "pruning must release indexed entries")
+        StaticPopupDialogs.LOOTROLLSPLUS_CLEAR.OnAccept()
+        recent()
+        record(9915)
+        recent(9915)
+        fire("GROUP_JOINED", 1, "Party-E")
+        recent()
+        assert(#char.days[date("%Y-%m-%d", wallTime)] == 1)
+    end
+    verifyRecentGroups()
+end
 print("Addon TOC, event, and UI integration tests passed")

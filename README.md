@@ -41,6 +41,14 @@ Choices and numbers appear as the game reports them. Loot Rolls Plus tries to in
 
 ![History showing winning rolls, class icons and a date selector](media/history.png)
 
+## Roll list
+
+Open **List settings** from **Options** or **Settings → AddOns → Loot Rolls Plus**.
+
+- Turn on **Start fresh with each group** to start a new list the next time you join a group. Previous rolls stay in **History** by date.
+- Turn on **Hide item names** for a compact list. Hover an icon for item details. You can also change the background color and opacity, choose a border color and thickness, or hide the border.
+- Drag the bottom-right corner to resize the list down to a single row. The list remembers separate widths with and without item names. Right-click the corner to restore automatic height.
+
 ## Installation
 
 For **WoW Forever 1.60.1**. The CurseForge app installs Antrakt Fonts as a required dependency. For manual installation, extract the addon ZIP from GitHub Releases into `Interface/AddOns` and install the Forever build of Antrakt Fonts for additional font choices. Restart the client for a first installation.

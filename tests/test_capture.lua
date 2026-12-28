@@ -13,9 +13,10 @@ local notices = {}
 local removed = {}
 local replacements = {}
 local oldEntry
-local function new()
+local function new(groups)
     row, notices, removed, replacements = {}, {}, {}, {}
     return ns.NewCapture({
+        groups = groups,
         onDrop = function(drop, isNew, skipInspection)
             if isNew then row[#row + 1] = drop end
             notices[#notices + 1] = { entry = drop, new = isNew, skipInspection = skipInspection }
@@ -2502,4 +2503,114 @@ do
         originalLink, oldLoot, oldTimer, oldEnum, oldActive
 end
 
+do
+    assert(loadfile(addonPath .. "/History.lua"))("LootRollsPlus", ns)
+    local groups = ns.History.NewGroups({})
+    setDrops()
+    local capture = new(groups)
+    capture:Start()
+    groups:Join(1, "Party-A", {1}, clock)
+    clock = clock + 0.1
+    local previous = drop(801, clock)
+    previous.itemHyperlink = secret
+    setDrops(previous)
+    emitDrop(capture, 801)
+    groups:Join(1, "Party-B", {1}, clock + 0.1)
+    clock = clock + 0.2
+    local current = drop(802, clock)
+    previous.itemHyperlink = link
+    setDrops(previous, current)
+    emitDrop(capture, 802)
+    advance(0.5)
+    assert(#row == 2 and row[1].groupID == 2 and row[2].groupID == 1,
+        "a late retry must retain its generation across groups in the same second")
+    setDrops(drop(803, previous.startTime))
+    emitDrop(capture, 803)
+    assert(#row == 3 and not row[3].groupID, "an older drop first seen late is archive only")
+    clock = 0
+    capture:HandleEvent("LOOT_HISTORY_CLEAR_HISTORY")
+    clock = 1
+    setDrops(drop(804, clock))
+    emitDrop(capture, 804)
+    assert(row[4].groupID == 2, "a history clock reset must not block new results")
+    setDrops()
+    engine = new(groups)
+    engine:Start()
+    start(805)
+    assert(row[1].groupID == 2)
+    groups:Join(1, "Party-C", {1}, clock + 0.1)
+    local oldStart = clock
+    clock = clock + 0.2
+    setDrops(drop(805, oldStart))
+    emitDrop(engine, 805)
+    assert(#row == 1 and row[1].capture == "history" and row[1].groupID == 2,
+        "an exact late native replacement must preserve its chat generation")
+    setDrops()
+    engine = new(groups)
+    engine:Start()
+    start(806)
+    groups:Join(1, "Party-D", {1}, clock + 0.1)
+    clock = clock + 0.2
+    setDrops(drop(807, clock))
+    emitDrop(engine, 807)
+    assert(#row == 2 and row[1].groupID == 3 and row[2].groupID == 4,
+        "nearby identical items from different groups must not replace each other")
+    groups = ns.History.NewGroups({})
+    setDrops()
+    engine = new(groups)
+    engine:Start()
+    local t = clock
+    groups:Join(1, "Party-Z", {1}, secret)
+    clock = secret
+    start(991)
+    clock = t + 0.1
+    setDrops(drop(991, t))
+    emitDrop(engine, 991)
+    assert(#row == 1 and row[1].capture == "history" and not row[1].groupID,
+        "a masked join and chat clock must still allow one archive-only native replacement")
+    setDrops()
+    engine = new(groups)
+    engine:Start()
+    clock = secret
+    start(993)
+    clock = t + 0.3
+    setDrops(drop(993, clock))
+    emitDrop(engine, 993)
+    assert(#row == 1 and row[1].capture == "history" and row[1].groupID == 1,
+        "a recovered native clock must classify a matching unclocked chat roll")
+    local history = C_LootHistory
+    C_LootHistory = nil
+    engine = new(groups)
+    engine:Start()
+    start(992)
+    assert(#row == 1 and row[1].capture == "chat" and row[1].groupID == 1,
+        "a chat-only client must retain its observed group without a loot history clock")
+    C_LootHistory = history
+end
+do
+    local groups = ns.History.NewGroups({})
+    setDrops()
+    engine = new(groups)
+    engine:Start()
+    groups:Join(1, "Party-Z", {1}, clock)
+    advance(0.25)
+    groups:Request(1, "Party-Y", clock)
+    local join = groups.pending
+    advance(0.25)
+    local started = GetTime()
+    GetActiveLootRollIDs = function() return {991} end
+    GetLootRollTimeLeft = function() return 10000 - (GetTime() - started) * 1000 end
+    links[991] = nil
+    engine:HandleEvent("START_LOOT_ROLL", 991, 10000)
+    assert(groups:Join(1, "Party-Y", {1}, join.clock))
+    join.confirmed = groups.id
+    local item = drop(991, clock)
+    item.allPassed = true
+    setDrops(item)
+    emitDrop(engine, 991)
+    links[991] = link
+    advance(0.25)
+    assert(#row == 1 and row[1].capture == "history" and row[1].groupID == 2,
+        "a late link must not duplicate a completed roll after group confirmation")
+end
 print("Capture tests passed")

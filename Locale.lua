@@ -49,6 +49,18 @@ local columns = { "deDE", "esES", "frFR", "itIT", "ptBR", "koKR", "zhCN", "zhTW"
 for row in ([=[
 History|Verlauf|Historial|Historique|Cronologia|Histórico|기록|历史|歷史|履歴
 Options|Optionen|Opciones|Options|Opzioni|Opções|설정|设置|設定|設定
+List settings|Listenoptionen|Ajustes de lista|Options de liste|Opzioni elenco|Opções da lista|목록 설정|列表设置|清單設定|リスト設定
+Back|Zurück|Volver|Retour|Indietro|Voltar|뒤로|返回|返回|戻る
+Start fresh with each group|Neue Liste pro Gruppe|Nueva lista por grupo|Nouvelle liste par groupe|Nuovo elenco per gruppo|Nova lista por grupo|그룹마다 새 목록 시작|每次组队时新建列表|每次組隊時建立新清單|グループごとに新しいリストを開始
+Previous rolls stay in History.|Frühere Würfe bleiben im Verlauf.|Las tiradas anteriores se guardan en el historial.|Les jets précédents restent dans l’historique.|I tiri precedenti restano nella cronologia.|As rolagens anteriores ficam no histórico.|이전 주사위 결과는 기록에 남습니다.|之前的掷骰结果会保留在历史中。|先前的擲骰結果會保留在歷史記錄中。|以前のロールは履歴に残ります。
+Hide item names|Gegenstandsnamen ausblenden|Ocultar nombres de objetos|Masquer les noms des objets|Nascondi i nomi degli oggetti|Ocultar nomes dos itens|아이템 이름 숨기기|隐藏物品名称|隱藏物品名稱|アイテム名を隠す
+Background|Hintergrund|Fondo|Fond|Sfondo|Fundo|배경|背景|背景|背景
+Opacity|Deckkraft|Opacidad|Opacité|Opacità|Opacidade|불투명도|不透明度|不透明度|不透明度
+Border|Rand|Borde|Bordure|Bordo|Borda|테두리|边框|邊框|枠線
+None|Keiner|Ninguno|Aucune|Nessuno|Nenhuma|없음|无|無|なし
+Thin|Dünn|Fino|Fine|Sottile|Fina|얇게|细|細|細い
+Thick|Dick|Grueso|Épaisse|Spesso|Grossa|두껍게|粗|粗|太い
+Reset appearance|Ansicht zurücksetzen|Restablecer aspecto|Rétablir l’apparence|Ripristina aspetto|Restaurar aparência|모양 초기화|重置外观|重設外觀|外観をリセット
 Clear|Löschen|Borrar|Effacer|Cancella|Limpar|삭제|清空|清除|消去
 Cancel|Abbrechen|Cancelar|Annuler|Annulla|Cancelar|취소|取消|取消|キャンセル
 Rolling...|Würfeln…|Tirando…|Jets en cours…|Tiro in corso…|Rolando…|주사위 굴리는 중...|掷骰中…|擲骰中…|ロール中…
@@ -98,7 +110,7 @@ First Need|Erster Bedarf|Primera necesidad|Premier besoin|Prima necessità|1ª n
 Highlight the first Need until you vote.|Hebt den ersten Bedarf hervor, bis du würfelst.|Resalta la primera tirada de necesidad hasta que elijas.|Signale le premier besoin jusqu’à ton choix.|Evidenzia la prima necessità finché non scegli.|Destaca a primeira necessidade até você escolher.|선택할 때까지 첫 입찰을 강조합니다.|在你做出选择前高亮显示首次需求。|在你做出選擇前醒目顯示首次需求。|自分が選択するまで最初のニードを強調します。
 Page %d|Seite %d|Página %d|Page %d|Pagina %d|Página %d|%d쪽|第 %d 页|第 %d 頁|%dページ
 Drag to change height|Ziehen, um die Höhe zu ändern|Arrastra para cambiar la altura|Faites glisser pour régler la hauteur|Trascina per regolare l’altezza|Arraste para mudar a altura|드래그하여 높이 조절|拖动调整高度|拖曳調整高度|ドラッグで高さを調整
-Drag to adjust History height|Ziehen, um die Verlaufshöhe zu ändern|Arrastra para ajustar la altura del historial|Faites glisser pour régler la hauteur de l’historique|Trascina per regolare l’altezza della cronologia|Arraste para ajustar a altura do histórico|드래그하여 기록 창 높이 조절|拖动调整历史窗口高度|拖曳調整歷史視窗高度|ドラッグで履歴の高さを調整
+Drag to resize|Ziehen, um die Größe zu ändern|Arrastra para cambiar el tamaño|Faites glisser pour redimensionner|Trascina per ridimensionare|Arraste para redimensionar|드래그하여 크기 조절|拖动调整大小|拖曳調整大小|ドラッグでサイズを変更
 Right-click for automatic height|Rechtsklick für automatische Höhe|Clic derecho para altura automática|Clic droit pour une hauteur automatique|Clic destro per l’altezza automatica|Clique direito para altura automática|우클릭하여 자동 높이 설정|右键恢复自动高度|按右鍵恢復自動高度|右クリックで高さを自動調整
 Vendor|Händler|Mercader|Marchand|Mercante|Comerciante|상인|商人|商人|売却
 Auction|Auktion|Subasta|Enchères|Asta|Leilão|경매|拍卖|拍賣|オークション

@@ -588,4 +588,42 @@ assert(unsorted[1] == movedFirst and unsorted[2] == existing and unsorted[3] == 
 assert(not History.IsPlayerWin({done = true, winner = "Self", rolls = {
     {name = "Self", class = "PALADIN"}, {name = "Self Surname", class = "PALADIN"},
 }}, "Self Surname", "Self", "PALADIN"), "two matching records cannot identify a bare-name winner")
+do
+    local db = {}
+    local groups = History.NewGroups(db)
+    assert(not groups.id)
+    assert(not groups:Join(1, secret, {1}, 10))
+    assert(not groups:Join(1, "Party-A", {2}, 10))
+    assert(groups:Join(1, "Party-A", {1}, 10))
+    assert(not groups:Join(1, "Party-A", {1}, 11))
+    assert(groups:At(11) == 1 and not groups:At(10))
+    groups = History.NewGroups(db, 1)
+    assert(not groups:Join(1, "Party-A", {1}, 12) and groups:At(11) == 1)
+    groups:Leave(1, "Party-B")
+    assert(not groups:Join(1, "Party-A", {1}, 12))
+    groups:Leave(1, "Party-A")
+    assert(groups.id == 1 and groups:Join(1, "Party-A", {1}, 12))
+    assert(groups.id == 2 and not groups:At(11))
+    LE_PARTY_CATEGORY_INSTANCE = 2
+    assert(groups:Join(2, "Party-C", {1, 2}, 13))
+    assert(not groups:Join(1, "Party-A", {1, 2}, 14))
+    assert(groups.id == 3)
+    local damaged = {recentGroup = {id = 2, guid = secret, category = "1"}}
+    groups = History.NewGroups(damaged, 7)
+    assert(not groups.id and groups:Join(1, "Party-X", {1}, 16) and groups.id == 8)
+    assert(groups:Join(1, "Party-Y", {1}, secret))
+    groups:ObserveClock(secret)
+    assert(not groups:At(19))
+    groups:ObserveClock(20)
+    assert(not groups:At(19) and not groups:At(secret) and groups:At(21) == 9)
+    groups:ObserveClock(2)
+    assert(groups:At(3) == 9)
+    local early, late = {groupID = 9, t = 2}, {groupID = 9, t = 3}
+    groups:Add(late)
+    groups:Add({groupID = 7, t = 2})
+    groups:Add(early)
+    assert(#groups.rows == 2 and groups.rows[1] == early and groups.rows[2] == late)
+    groups:Remove(early)
+    assert(#groups.rows == 1 and groups.rows[1] == late)
+end
 print("History tests passed")

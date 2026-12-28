@@ -484,6 +484,7 @@ end
 
 function ns.NewCapture(callbacks)
     local engine = {}
+    local groups = callbacks.groups
     local api = _G.C_LootHistory or {}
     local enum = _G.Enum and _G.Enum.EncounterLootDropRollState or {}
     local states = {}
@@ -672,12 +673,22 @@ function ns.NewCapture(callbacks)
         return true
     end
 
+    local function sameGroup(nativeSlot, groupID)
+        return nativeSlot.entry.groupID == groupID
+    end
+
     local function blockChatForNative(identity, nativeSlot, encounterDrops)
         local slots = chatByLink[identity]
         if not slots then return end
         local candidate, multiple
         for _, slot in pairs(slots) do
-            if sameStart(nativeSlot, slot.historyStart, slot.entry.t) then
+            -- A previous group's popup can be the only timestamped observation
+            -- before a late native read. Never use countdown tolerance across groups.
+            local exactPrevious = groups and not nativeSlot.entry.groupID and slot.entry.groupID
+                and slot.entry.groupID ~= groups.id and nativeSlot.startTime == slot.historyStart
+            local recoveredClock = slot.unclockedGroup and slot.unclockedGroup == nativeSlot.entry.groupID
+            if exactPrevious or ((sameGroup(nativeSlot, slot.entry.groupID) or recoveredClock)
+                and sameStart(nativeSlot, slot.historyStart, slot.entry.t)) then
                 multiple = multiple or candidate ~= nil
                 candidate = slot
             end
@@ -696,6 +707,7 @@ function ns.NewCapture(callbacks)
             else
                 nativeSlot.covered = true
             end
+            nativeSlot.entry.groupID = nativeSlot.entry.groupID or candidate.entry.groupID
             suppressChatSlot(candidate, nativeSlot.entry)
         end
         if nativeActive[identity] then
@@ -708,7 +720,11 @@ function ns.NewCapture(callbacks)
         end
     end
 
-    local function openChatRoll(rollID, duration, link, identity, observedAt, historyStart, deadline, predecessor, elapsed)
+    local function openChatRoll(rollID, duration, link, identity, observedAt, historyStart, deadline, predecessor, groupID, elapsed)
+        -- Native history can later disambiguate a restricted clock. In a true
+        -- chat-only session the observed START is the only available boundary.
+        local unclockedGroup = available and not historyStart and groupID
+        if unclockedGroup then groupID = nil end
         local previous = chatByID[rollID]
         local covered = coveredRolls[rollID]
         if (previous and previous.identity == identity) or (covered and covered.identity == identity) then return end
@@ -720,7 +736,8 @@ function ns.NewCapture(callbacks)
         local remainingLifetime = lifetime - (elapsed or 0)
         local nativeMatch, multiple
         for nativeSlot in pairs(active or {}) do
-            if not nativeSlot.covered and not couldBePredecessor(nativeSlot, predecessor)
+            if (sameGroup(nativeSlot, groupID) or (unclockedGroup and sameGroup(nativeSlot, unclockedGroup)))
+                and not nativeSlot.covered and not couldBePredecessor(nativeSlot, predecessor)
                 and sameStart(nativeSlot, historyStart, observedAt) then
                 multiple = nativeMatch ~= nil
                 if multiple then break end
@@ -731,10 +748,11 @@ function ns.NewCapture(callbacks)
             coverRoll(rollID, nativeMatch, remainingLifetime, deadline, historyStart, observedAt)
             return
         end
-        local entry = { link = link, t = observedAt, rolls = {}, capture = "chat" }
+        local entry = { link = link, t = observedAt, rolls = {}, capture = "chat", groupID = groupID }
+        if groups then groups:PendingDrop(entry, historyStart) end
         if active then entry.ambiguous = true end
         local slot = { id = rollID, identity = identity, entry = entry, expires = observedAt + lifetime,
-            historyStart = historyStart, deadline = deadline, predecessor = predecessor }
+            historyStart = historyStart, deadline = deadline, predecessor = predecessor, unclockedGroup = unclockedGroup }
         local group = chatByLink[identity] or {}
         chatByLink[identity] = group
         for _, other in pairs(group) do
@@ -789,6 +807,7 @@ function ns.NewCapture(callbacks)
         local link, identity = itemLink(read(_G.GetLootRollItemLink, rollID))
         local observedAt = time()
         local historyStart = clean(read(api.GetLootHistoryTime), "number")
+        if groups then groups:ObserveClock(historyStart) end
         local loot = clean(_G.C_Loot, "table")
         local fullDuration = loot and clean(read(loot.GetLootRollDuration, rollID), "number")
         local remaining = clean(read(_G.GetLootRollTimeLeft, rollID), "number")
@@ -800,6 +819,9 @@ function ns.NewCapture(callbacks)
         local deadline = now and remaining and remaining > 0
             and remaining <= math.min(180000, duration + CHAT_COUNTDOWN_TOLERANCE * 1000)
             and type(_G.GetActiveLootRollIDs) == "function" and now + remaining / 1000
+        local groupID = groups and groups.id
+        if groups and historyStart then groupID = groups:At(historyStart) end
+        local join = groups and groups.pending
         local pendingTolerance = pending and pending.maskedStart and CHAT_COUNTDOWN_ROUNDING or CHAT_COUNTDOWN_TOLERANCE
         if pending and (pending.cachedIdentity or not identity) and deadline
             and math.abs(deadline - pending.deadline) <= pendingTolerance then
@@ -830,7 +852,7 @@ function ns.NewCapture(callbacks)
         local slot
         if identity then
             if not deferOverlap then
-                slot = openChatRoll(rollID, duration, link, identity, observedAt, historyStart, deadline, predecessor)
+                slot = openChatRoll(rollID, duration, link, identity, observedAt, historyStart, deadline, predecessor, groupID)
             end
             if not provisional then return end
         elseif not canRetry then
@@ -862,16 +884,20 @@ function ns.NewCapture(callbacks)
                         if slot and chatByID[rollID] == slot then suppressChatSlot(slot) end
                         coveredRolls[rollID] = nil
                     end
+                    if join and join.confirmed and historyStart and join.clock and historyStart > join.clock then
+                        groupID = join.confirmed
+                    end
                     -- A native result may finish while the item link is still unreadable.
                     for completed in pairs(nativeCompleted[resolvedIdentity] or {}) do
-                        if completed.completionOrder > completionOrder
+                        if (sameGroup(completed, groupID) or (not historyStart and not completed.entry.groupID))
+                            and completed.completionOrder > completionOrder
                             and not couldBePredecessor(completed, predecessor)
                             and (not historyStart or sameStart(completed, historyStart, observedAt)) then
                             return
                         end
                     end
                     openChatRoll(rollID, duration, resolvedLink, resolvedIdentity, observedAt, historyStart, deadline,
-                        predecessor, current - now)
+                        predecessor, groupID, current - now)
                     return
                 end
             end
@@ -1091,6 +1117,12 @@ function ns.NewCapture(callbacks)
         local observedAt = time()
         if not slot.startedAt then
             local historyTime = clean(read(api.GetLootHistoryTime), "number")
+            if groups and newSlot then
+                groups:ObserveClock(historyTime)
+                slot.groupID = groups:At(startTime)
+                -- A direct refresh may beat the scheduled retry for this exact generation.
+                if not slot.groupID and pending and pending.expectedStart == startTime then slot.groupID = pending.groupID end
+            end
             if historyTime and historyTime >= startTime then
                 local candidate = observedAt - math.floor(historyTime - startTime)
                 if candidate > 0 then slot.startedAt = candidate end
@@ -1121,7 +1153,9 @@ function ns.NewCapture(callbacks)
                 t = slot.startedAt or observedAt,
                 rolls = {},
                 capture = "history",
+                groupID = slot.groupID,
             }
+            if groups then groups:PendingDrop(entry, startTime) end
             slot.entry = entry
         end
 
@@ -1397,6 +1431,7 @@ function ns.NewCapture(callbacks)
             -- Fresh events may authorize a later unseen start without extending the retry.
             if expectedStart and (not pending.expectedStart or expectedStart > pending.expectedStart) then
                 pending.expectedStart, pending.startLimit = expectedStart, expectedStart
+                pending.groupID = groups and groups:At(expectedStart)
             elseif (not slot or ignored) and not deadline and not pending.expectedStart then
                 pending.startLimit = math.max(pending.startLimit, startLimit)
             end
@@ -1417,6 +1452,7 @@ function ns.NewCapture(callbacks)
             return true
         end, deadline, {
             startLimit = startLimit, expectedStart = expectedStart, expectedIdentity = expectedIdentity,
+            groupID = groups and groups:At(expectedStart),
             baseline = baseline,
         })
     end
@@ -1474,6 +1510,7 @@ function ns.NewCapture(callbacks)
 
     local function baseline()
         captureStart = clean(read(api.GetLootHistoryTime), "number")
+        if groups then groups:ObserveClock(captureStart) end
         -- Group drops without an encounter can be available in bucket zero
         -- even when the encounter listing does not include that bucket.
         local visited = { [0] = true }
@@ -1502,6 +1539,7 @@ function ns.NewCapture(callbacks)
     end
 
     function engine:Reset()
+        if groups then groups.rows = {} end
         local previous = seen
         seen = {}
         self:CancelPendingReads()
@@ -1563,6 +1601,7 @@ function ns.NewCapture(callbacks)
             -- Addon history outlives Blizzard's list. Weak keys release the
             -- in-session identities when the archived entries expire.
             captureStart = clean(read(api.GetLootHistoryTime), "number")
+            if groups then groups:ResetClock(captureStart) end
             for _, drops in pairs(previous) do
                 for _, slot in pairs(drops) do
                     local entry = slot.entry

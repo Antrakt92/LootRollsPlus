@@ -145,11 +145,13 @@ local function validVisitID(value)
 end
 
 function History.NormalizeDays(days, dateKey)
-    local maxVisitID = 0
+    local maxVisitID, maxGroupID = 0, 0
     local function normalizeEntry(entry)
         if not clean(entry, "table") or not itemLink(entry.link) then return end
         local timestamp, day = validTimestamp(entry.t, dateKey)
         if not timestamp then return end
+        entry.groupID = validVisitID(entry.groupID)
+        maxGroupID = math.max(maxGroupID, entry.groupID or 0)
         entry.winner, entry.winnerClass = plainText(entry.winner), plainText(entry.winnerClass)
         entry.verifiedWinnerClass = plainText(entry.verifiedWinnerClass)
         entry.winnerType, entry.winnerValue = knownRollType(entry.winnerType), resultValue(entry.winnerValue)
@@ -198,7 +200,123 @@ function History.NormalizeDays(days, dateKey)
     for day, entries in pairs(moved) do
         days[day] = mergeEntries(days[day] or {}, entries)
     end
-    return maxVisitID
+    return maxVisitID, maxGroupID
+end
+
+-- Group membership is independent of dungeon visits and of the display option.
+-- Only the current group's rows are indexed. The archive owns the actual entries.
+function History.NewGroups(charDB, archivedID)
+    local saved = clean(charDB.recentGroup, "table") or {}
+    local id = validVisitID(saved.id)
+    local last = math.max(id or 0, validVisitID(archivedID) or 0)
+    local current = {rows = {}}
+    if id and id == last then
+        current.id = id
+        saved.guid = plainText(saved.guid)
+        saved.category = positiveInteger(saved.category)
+        saved.cutoff = clean(saved.cutoff, "number")
+    else
+        charDB.recentGroup = nil
+    end
+
+    function current:Request(category, guid, clock)
+        category, guid = positiveInteger(category), plainText(guid)
+        if not category or not guid then return end
+        if self.pending and self.pending.category == category and self.pending.guid == guid then return end
+        self.pending = {category = category, guid = guid, clock = clean(clock, "number")}
+        return self.pending
+    end
+
+    -- Keep only new, timestamped observations from the brief roster-read delay.
+    -- Their original ownership remains intact if the join is never confirmed.
+    function current:PendingDrop(entry, start)
+        local pending = self.pending
+        if pending and pending.clock and start and start > pending.clock then
+            pending.entries = pending.entries or {}
+            pending.entries[#pending.entries + 1] = entry
+        end
+    end
+
+    function current:Join(category, guid, categories, clock)
+        category, guid = positiveInteger(category), plainText(guid)
+        if not category or not guid or not clean(categories, "table") then return end
+        local active, found
+        for _, value in ipairs(categories) do
+            value = positiveInteger(value)
+            if not value then return end
+            if value == category then found = true end
+            if active and active ~= value then
+                -- With simultaneous home and instance parties only the latter is foreground.
+                active = positiveInteger(_G.LE_PARTY_CATEGORY_INSTANCE)
+                if not active then return end
+            else
+                active = value
+            end
+        end
+        if not found or active ~= category then return end
+        self.pending = nil
+        if self.id and saved.guid == guid then
+            saved.category = category
+            return
+        end
+        if last >= MAX_VISIT_ID then return end
+        last = last + 1
+        saved = {id = last, guid = guid, category = category, cutoff = clean(clock, "number")}
+        charDB.recentGroup = saved
+        self.id, self.rows = last, {}
+        return true
+    end
+
+    function current:Leave(category, guid)
+        category, guid = positiveInteger(category), plainText(guid)
+        if not category or not guid then return end
+        if self.pending and self.pending.category == category and self.pending.guid == guid then self.pending = nil end
+        if self.id and saved.guid == guid and saved.category == category then saved.guid = nil end
+    end
+
+    function current:ResetClock(clock)
+        saved.cutoff = clean(clock, "number")
+        if self.pending then self.pending.clock, self.pending.entries = saved.cutoff, nil end
+    end
+
+    -- If the join clock was restricted, the first clean reading is a conservative
+    -- boundary. A lower clock after login cannot be compared to the saved epoch.
+    function current:ObserveClock(clock)
+        clock = clean(clock, "number")
+        if self.id and clock and (not saved.cutoff or clock < saved.cutoff) then saved.cutoff = clock end
+    end
+
+    function current:At(start)
+        start = clean(start, "number")
+        if self.id and saved.cutoff and start and start > saved.cutoff then return self.id end
+    end
+
+    function current:Add(entry)
+        if not self.id or entry.groupID ~= self.id then return end
+        local rows = self.rows
+        local i = #rows + 1
+        while i > 1 and rows[i - 1].t > entry.t do
+            rows[i] = rows[i - 1]
+            i = i - 1
+        end
+        rows[i] = entry
+    end
+
+    function current:Remove(entry)
+        for i = #self.rows, 1, -1 do
+            if self.rows[i] == entry then table.remove(self.rows, i) return end
+        end
+    end
+
+    function current:Prune(firstDay, dayKey)
+        local rows = self.rows
+        if not rows[1] or dayKey(rows[1].t) >= firstDay then return end
+        self.rows = {}
+        for _, entry in ipairs(rows) do
+            if dayKey(entry.t) >= firstDay then self.rows[#self.rows + 1] = entry end
+        end
+    end
+    return current
 end
 
 local function copyRoll(original)

@@ -516,7 +516,7 @@ end
 
 function appearance.CreateField(parent, field, width)
     local language = field == "uiLocale"
-    local button = CreateFrame("Button", parent:GetName() .. (language and "Language" or "Font"), parent)
+    local button = CreateFrame("Button", (parent.controlPrefix or parent:GetName()) .. (language and "Language" or "Font"), parent)
     button:SetSize(width, fieldHeight)
     button:RegisterForClicks("LeftButtonUp")
     fill(button, "BACKGROUND", colors.edge)
