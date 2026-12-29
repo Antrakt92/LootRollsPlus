@@ -414,6 +414,15 @@ do
     press(LootRollsPlusOptionsTab)
     assert(LootRollsPlusListSettings and LootRollsPlusListSettings:IsVisible(), "missing list settings")
     do
+        local style, back = LootRollsPlusListStyle, LootRollsPlusListSettings
+        assert(style:IsVisible() and style.lastPoint[2] == back, "Style must be next to List settings in Options")
+        press(style)
+        assert(LootRollsPlusPresetMinimal:IsVisible() and not style:IsVisible())
+        assert(not LootRollsPlusClearHistory:IsVisible() and not LootRollsPlusFreshGroup:IsVisible())
+        press(back)
+        assert(style:IsVisible() and LootRollsPlusClearHistory:IsVisible() and not LootRollsPlusPresetMinimal:IsVisible())
+    end
+    do
         local left, right = LootRollsPlusHoverShade.caption, LootRollsPlusTintItems
         local language, font = LootRollsPlusOptionsLanguage, LootRollsPlusOptionsFont
         left.mockGlyphWidth, language.label.mockGlyphWidth, font.label.mockGlyphWidth = 14, 14, 25
@@ -470,6 +479,7 @@ do
     press(LootRollsPlusResetList)
     assert(db.freshGroup and db.compactItems and LootRollsPlusOpacity.number == 96)
     press(LootRollsPlusListSettings)
+    assert(LootRollsPlusFreshGroup:IsVisible() and LootRollsPlusListStyle:IsVisible())
     LootRollsPlusCompactItems:SetChecked(false)
     press(LootRollsPlusCompactItems)
     LootRollsPlusFreshGroup:SetChecked(false)

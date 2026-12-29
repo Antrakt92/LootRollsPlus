@@ -51,7 +51,7 @@ Open **List settings** from **Options** or **Settings → AddOns → Loot Rolls 
 - Scroll the list or History with the mouse wheel. While you browse older rolls, new drops keep your place. Click the up arrow to return to the newest rolls. **+N** shows how many active rolls are out of view. Click it to jump back and expand the list if needed.
 - Open **Summary** to see who won by Need or Greed in the latest tracked group. Before the first group is recorded, the summary shows the most recent date with rolls.
 - Drag the bottom-right corner to resize the list down to a single row. Each view remembers its width. Right-click the corner to restore automatic height. **Lock window** prevents moving and resizing.
-- Choose **Style** for Midnight, Minimal or Blizzard presets, background opacity and border colors. You can also show the header only on hover, darken the list on hover or enable a sound for your wins.
+- Open **Options → Style** to choose Midnight, Minimal or Blizzard and adjust the background, opacity and border. **List settings** also lets you show the header only on hover, darken the list on hover or play a sound when you win.
 
 ## Installation
 

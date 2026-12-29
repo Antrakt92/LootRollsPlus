@@ -214,16 +214,14 @@ function ns.CreateOptions(ui, main, hist, details)
         end
 
         function main:CreateListSettings(opts, general)
-            local settings = CreateFrame("Frame", nil, opts)
-            settings:SetAllPoints()
-            settings:Hide()
-            local controls = CreateFrame("Frame", nil, settings)
+            local controls = CreateFrame("Frame", nil, opts)
             controls:SetAllPoints()
-            local page = CreateFrame("Frame", nil, settings)
+            controls:Hide()
+            local page = CreateFrame("Frame", nil, opts)
             page:SetAllPoints()
             page:Hide()
             local back = ui.TextButton(function()
-                return settings:IsShown() and Label("Back", "Назад") or Label("List settings", "Вид списка")
+                return general:IsShown() and Label("List settings", "Вид списка") or Label("Back", "Назад")
             end, opts, "LootRollsPlusListSettings")
             back:SetPoint("TOPLEFT", main, "TOPLEFT", 4, -3)
 
@@ -256,13 +254,8 @@ function ns.CreateOptions(ui, main, hist, details)
             local listen = ui.TextButton(function() return Label("Listen", "Послушать") end, controls, "LootRollsPlusListen")
             listen:SetPoint("TOPLEFT", checks.tintItems, "BOTTOMLEFT", 3, -2)
             listen:SetScript("OnClick", function() main:PlayWinSound() end)
-            local style = ui.TextButton(function() return Label("Style", "Оформление") end, controls, "LootRollsPlusListStyle")
-            style:SetPoint("TOPLEFT", 8, -104)
-            style:SetScript("OnClick", function()
-                controls:Hide()
-                page:Show()
-                page:Refresh()
-            end)
+            local style = ui.TextButton(function() return Label("Style", "Оформление") end, opts, "LootRollsPlusListStyle")
+            style:SetPoint("LEFT", back, "RIGHT", 4, 0)
             local size = ui.TextButton(function() return Label("Reset size", "Сбросить размер") end, controls, "LootRollsPlusResetSize")
             size:SetPoint("TOPRIGHT", -12, -104)
             size:SetScript("OnClick", function()
@@ -416,13 +409,14 @@ function ns.CreateOptions(ui, main, hist, details)
                 for _, words in pairs(borders) do edge = math.max(edge, measure(border.text, Label(unpack(words)))) end
                 self.language:SetWidth(math.max(84, measure(self.language.label)))
                 self.fontField:SetWidth(math.max(84, measure(self.fontField.label)))
-                local header = 36 + measure(back.text, Label("List settings", "Вид списка"))
+                local header = 40 + style:GetWidth() + math.max(measure(back.text, Label("List settings", "Вид списка")),
+                    measure(back.text, Label("Back", "Назад")))
                 local width = math.max(MAIN_WIDTH, self.generalWidth(), 137 + self.language:GetWidth() + self.fontField:GetWidth(),
                     divider + 40 + math.max(measure(checks.tintItems.caption), measure(checks.lockList.caption), listen:GetWidth()),
                     44 + math.max(measure(fresh.caption), measure(checks.compactItems.caption)),
                     header + main:MinimumNavigationWidth(),
                     215 + measure(backgroundLabel), 174 + measure(opacityLabel) + measure(percent, "100%"),
-                    232 + measure(borderLabel) + edge, 36 + style:GetWidth() + size:GetWidth())
+                    232 + measure(borderLabel) + edge, 36 + size:GetWidth())
                 preview:SetWidth(width - 27)
                 local step = (width - 17) / 3
                 for i, button in ipairs(choices) do
@@ -434,18 +428,30 @@ function ns.CreateOptions(ui, main, hist, details)
                 main:EnterAuxiliary(width, 164)
                 main:FitNavigation(width, header)
             end
-            function opts:ShowListSettings(show)
-                self.appearancePicker:Hide()
-                general:SetShown(not show)
-                page:Hide()
-                controls:Show()
-                settings:SetShown(show)
-                if show then
+            local function showPanel(panel)
+                opts.appearancePicker:Hide()
+                general:SetShown(panel == general)
+                controls:SetShown(panel == controls)
+                page:SetShown(panel == page)
+                style:SetShown(panel ~= page)
+                if panel == page then
+                    page:Refresh()
+                elseif panel == controls then
                     for key, button in pairs(checks) do button:SetChecked(ui.db[key]) end
                 end
                 back.RefreshLabel()
             end
-            back:SetScript("OnClick", function() opts:ShowListSettings(page:IsShown() or not settings:IsShown()) end)
+            function opts:ShowListSettings(show)
+                showPanel(show and controls or general)
+            end
+            local styleOrigin
+            style:SetScript("OnClick", function()
+                styleOrigin = controls:IsShown() and controls or general
+                showPanel(page)
+            end)
+            back:SetScript("OnClick", function()
+                if page:IsShown() then showPanel(styleOrigin) else opts:ShowListSettings(general:IsShown()) end
+            end)
         end
     end
 
