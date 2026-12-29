@@ -420,8 +420,18 @@ local function fitCard(card, anchor, entry, raid, height, rect)
     return true
 end
 
+local function selectionMark(frame)
+    local mark = frame:CreateTexture(nil, "OVERLAY")
+    mark:SetPoint("TOPLEFT", 1, -2)
+    mark:SetPoint("BOTTOMLEFT", 1, 2)
+    mark:SetWidth(2)
+    mark:SetColorTexture(0.35, 0.78, 0.94, 1)
+    return mark
+end
+
 local function hideDetails()
     if details then
+        if details.card then details.card.selection:Hide() end
         details:Hide()
         details.card, details.entry, details.players = nil, nil, nil
         details.filter = nil
@@ -439,6 +449,13 @@ local function hideCard(card)
 end
 
 local function drawDetailsRows(frame)
+    local count, first = #frame.players, frame.offset + 1
+    local range = count > frame.visibleRows and ("%d-%d / %d"):format(first, first + frame.visibleRows - 1, count) or ""
+    frame.range:SetText(range)
+    local width = range ~= "" and math.ceil(display.MeasureText(frame.range, range) or display.LabelWidth(frame.range)) or 0
+    local show = width > 0 and width + 88 <= frame:GetWidth()
+    frame.range:SetWidth(show and width + 1 or 1)
+    frame.range:SetShown(show)
     drawRows(frame.rows, frame.players, frame.offset, frame.slider:IsShown() and 12 or 0, frame:GetWidth(),
         frame.card, false, frame, frame.visibleRows)
 end
@@ -456,9 +473,13 @@ local function newDetails()
     frame:SetWidth(WIDTH)
     frame:SetClampedToScreen(true)
     frame:EnableMouse(true)
+    selectionMark(frame)
+    frame.range = font(frame, "RIGHT")
+    frame.range:SetTextColor(0.65, 0.79, 0.86)
+    frame.range:SetPoint("TOPRIGHT", -PADDING, -PADDING - 1)
     frame.title = font(frame)
     frame.title:SetPoint("TOPLEFT", PADDING + 2, -PADDING - 1)
-    frame.title:SetPoint("TOPRIGHT", -PADDING, -PADDING - 1)
+    frame.title:SetPoint("TOPRIGHT", frame.range, "TOPLEFT", -4, 0)
     frame.filters = {}
     local filterNames = { "Need", "Greed", "Pass" }
     for i = 1, 3 do
@@ -628,6 +649,8 @@ end
 showDetails = function(card, reset)
     details = details or newDetails()
     local entry = card.entry
+    if details.card and details.card ~= card then details.card.selection:Hide() end
+    card.selection:Show()
     details.card, details.entry = card, entry
     if reset then details.filter = nil end
     local players = entry.players
@@ -732,6 +755,8 @@ end
 
 local function newCard(index)
     local card = newPanel("LootRollsPlusLiveRoll" .. index)
+    card.selection = selectionMark(card)
+    card.selection:Hide()
     card:SetClampedToScreen(true)
     -- Stay inside the unused bottom padding; textures never take mouse focus.
     card.timeBar = card:CreateTexture(nil, "OVERLAY")

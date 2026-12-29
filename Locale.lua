@@ -143,6 +143,7 @@ No item data for these slots|Keine Gegenstandsdaten für diese Plätze|Sin datos
 Several participants have this name|Mehrere Teilnehmer tragen diesen Namen|Varios participantes tienen este nombre|Plusieurs participants portent ce nom|Più partecipanti hanno questo nome|Vários participantes têm este nome|같은 이름의 참가자가 여러 명 있음|多位参与者使用此名称|多位參與者使用此名稱|同名の参加者が複数います
 Inspected near the roll|Beim Würfeln betrachtet|Inspeccionado cerca de la tirada|Inspecté au moment du jet|Ispezionato al momento del tiro|Inspecionado na hora da rolagem|주사위를 굴릴 때 확인한 장비|掷骰时观察到的装备|擲骰時觀察到的裝備|ロール時に確認した装備
 Equipped now|Aktuell ausgerüstet|Equipado ahora|Actuellement équipé|Equipaggiato ora|Equipado agora|현재 장비|当前装备|目前裝備|現在の装備
+If equipped|Beim Anlegen|Al equipar|Si équipé|Se equipaggiato|Ao equipar|장착 시|装备后|裝備後|装備時
 Last inspected gear|Zuletzt betrachtete Ausrüstung|Último equipo inspeccionado|Dernier équipement inspecté|Ultimo equipaggiamento ispezionato|Último equipamento inspecionado|마지막으로 확인한 장비|上次观察到的装备|上次觀察到的裝備|前回確認した装備
 Equipment slot is empty|Ausrüstungsplatz ist leer|Ranura de equipo vacía|Emplacement d’équipement vide|Slot equipaggiamento vuoto|Espaço de equipamento vazio|장비 칸이 비어 있음|装备栏位为空|裝備欄位是空的|装備枠が空です
 Slot %d/2 · Click to switch|Platz %d/2 · Klicken zum Wechseln|Ranura %d/2 · Clic para cambiar|Emplacement %d/2 · Cliquer pour changer|Slot %d/2 · Clic per cambiare|Espaço %d/2 · Clique para alternar|슬롯 %d/2 / 클릭하여 전환|栏位 %d/2 / 点击切换|欄位 %d/2 / 點擊切換|装備枠 %d/2 / クリックで切替

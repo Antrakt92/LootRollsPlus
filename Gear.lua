@@ -79,12 +79,17 @@ function Gear.StatChanges(drop, equipped)
         if label and label ~= "" and not label:find("%%") and addon.IsFiniteNumber(delta) and math.abs(delta) >= 0.005 then
             local amount = ("%+.2f"):format(delta):gsub("0+$", ""):gsub("[.,]$", "")
             local color = delta > 0 and "|cff55dd77" or "|cffff6868"
-            parts[#parts + 1] = color .. amount .. " " .. label .. "|r"
+            parts[#parts + 1] = {delta = delta, label = label, text = color .. amount .. " " .. label .. "|r"}
         end
     end
     if #parts > 0 then
-        table.sort(parts)
-        return table.concat(parts, "  ")
+        table.sort(parts, function(a, b)
+            if (a.delta > 0) ~= (b.delta > 0) then return a.delta > 0 end
+            if a.label ~= b.label then return a.label < b.label end
+            return a.delta > b.delta
+        end)
+        for i, part in ipairs(parts) do parts[i] = part.text end
+        return table.concat(parts, "\n")
     end
 end
 

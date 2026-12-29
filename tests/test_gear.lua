@@ -224,6 +224,9 @@ do
     local delta = assert(changes(link, other))
     assert(delta:find("+5 Ловкость", 1, true) and delta:find("-4 Выносливость", 1, true))
     assert(delta:find("+2 Сила", 1, true) and not delta:find("Дух", 1, true))
+    assert(delta:find("+5 Ловкость", 1, true) < delta:find("+2 Сила", 1, true))
+    assert(delta:find("+2 Сила", 1, true) < delta:find("-4 Выносливость", 1, true))
+    assert(select(2, delta:gsub("\n", "")) == 2, "one line per change, gains before losses")
     assert(not changes(link, link))
     assert(changes(other, link):find("-5 Ловкость", 1, true))
     for _, bad in ipairs({privateValue, math.huge, 0/0, "4"}) do

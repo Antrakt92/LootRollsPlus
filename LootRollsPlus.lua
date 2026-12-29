@@ -940,7 +940,12 @@ function main:FitListWidth(visible)
         minimum = minimum + width + 4
     end
     minimum = math.max(minimum, db.compactItems and 190 or 245)
-    for i = 1, visible do minimum = math.max(minimum, mainRows[i].requiredWidth) end
+    local withPlayer = 0
+    for i = 1, visible do
+        local row = mainRows[i]
+        minimum = math.max(minimum, row.requiredWidth)
+        if row.displayedPlayer then withPlayer = math.max(withPlayer, row.requiredWidth) end
+    end
     local screen = ns.ReadAPI(UIParent.GetWidth, UIParent)
     local maximum = math.max(buttons, math.min(600, finite(screen) and screen - 16 or 600))
     minimum = math.min(minimum, maximum)
@@ -954,7 +959,12 @@ function main:FitListWidth(visible)
     if math.abs(self:GetWidth() - width) > 0.01 then self:SetWidth(width) end
     self.listWidth = width
     self.title:SetShown(not self.more:IsShown() and width >= buttons + display.LabelWidth(self.title) + 4)
-    for i = 1, visible do mainRows[i]:SetWidth(width - 8) end
+    -- Share a single name column so warnings and long rolls still fit.
+    local extra = db.compactItems and math.max(0, width - withPlayer) or 0
+    for i = 1, visible do
+        mainRows[i].player:SetWidth(60 + math.min(extra, 52))
+        mainRows[i]:SetWidth(width - 8)
+    end
 end
 
 local function DrawMain(scrolling)
@@ -1974,7 +1984,12 @@ local function ShowComparisonTooltip(tooltip, link, status, disenchant)
                         or Label("Disenchant", "Распыление")
                     self:AddDoubleLine(label, disenchant.value)
                 end
-                if status then self:AddLine(status, 0.72, 0.72, 0.72, true) end
+                if status then
+                    if self == droppedTooltip then
+                        self:AddLine(Label("If equipped", "При замене"), 1, 0.82, 0)
+                    end
+                    self:AddLine(status, 0.72, 0.72, 0.72, true)
+                end
             end,
         })
     elseif link then

@@ -1454,6 +1454,8 @@ do
     frame:GetScript("OnSizeChanged")(frame, 265, 51)
     grip:GetScript("OnMouseUp")(grip, "LeftButton")
     assert(settings.compactWidth == 265 and settings.windowHeight == 51)
+    assert(druidRow.player:GetWidth() > 60 and druidRow.player:GetWidth() - 60 <= 265 - druidRow.requiredWidth,
+        "compact mode should use spare width for player names")
     frame.mockRight, frame.mockTop = 269, 62
     SlashCmdList.LOOTROLLSPLUS("history")
     assert(frame:GetWidth() == 430 and frame:GetHeight() >= 153)
@@ -1848,6 +1850,7 @@ fire("PLAYER_ENTERING_WORLD", false, false)
 assert(rightCard.tooltipLink == equipped)
 contains(rightCard.footer, "1/2")
 contains(leftCard.footer, "+3 Agility")
+contains(leftCard.plainLines[#leftCard.plainLines - 1].value, "If equipped")
 assert(#leftCard.doubleLines == 2, "stat changes must preserve vendor and auction prices")
 do
     local down, up = rightCard:GetScript("OnMouseDown"), rightCard:GetScript("OnMouseUp")
@@ -2660,8 +2663,11 @@ firstLive.toggle:GetScript("OnClick")()
 local liveDetails = LootRollsPlusLiveDetails
 assert(liveDetails:IsVisible() and liveDetails.slider:IsVisible() and liveDetails.slider.maxValue == 32)
 assert(#liveDetails.rows == 8 and liveDetails.offset == 0)
+assert(firstLive.selection:IsShown() and not secondLive.selection:IsShown())
+assert(liveDetails.range:GetText() == "1-8 / 40")
 liveDetails:GetScript("OnMouseWheel")(liveDetails, -1)
 assert(liveDetails.offset == 3)
+assert(liveDetails.range:GetText() == "4-11 / 40")
 for _ = 1, 17 do
     timerNow = timerNow + 1
     flushTimers()
@@ -2679,11 +2685,13 @@ assert(firstLive.leaders[1].classIcon:IsVisible() and not firstLive.leaders[1].c
 assert(firstLive.leaders[1].classIcon.coords[2] == CLASS_ICON_TCOORDS.PALADIN[2])
 secondLive.toggle:GetScript("OnClick")()
 assert(liveDetails:IsVisible() and liveDetails.offset == 0)
+assert(not firstLive.selection:IsShown() and secondLive.selection:IsShown())
 contains(liveDetails.title.value, "Spellsever Crossbow")
 mouseDown("LeftButton", UIParent, liveDetails.slider)
 assert(liveDetails:IsVisible(), "a later focus on the scrollbar must keep live roll details open")
 mouseDown("LeftButton", UIParent)
 assert(not liveDetails:IsVisible())
+assert(not secondLive.selection:IsShown())
 
 UIParent:SetSize(650, 720)
 local demoCards = { firstLive, secondLive, thirdLive }
@@ -3648,6 +3656,7 @@ do
         click(greed)
         assert(roster.slider:IsVisible() and roster.slider.maxValue == 38 - roster.visibleRows)
         roster.slider:SetValue(roster.slider.maxValue)
+        assert(roster.range:IsShown() and roster.range:GetText() == (39 - roster.visibleRows) .. "-38 / 38")
         assert(roster.rows[roster.visibleRows].livePlayer == raidEntry.players[40])
         auditView:Render({raidEntry}, true, false)
         assert(roster.rows[roster.visibleRows].livePlayer == raidEntry.players[40],
@@ -3659,12 +3668,14 @@ do
             "an unreadable refresh must keep the roster open without showing stale votes")
         contains(roster.empty.value, "Waiting for roll data")
         assert(roster.filter == "greed" and roster.offset == stableOffset)
+        assert(not roster.range:IsShown(), "a masked snapshot cannot display a stale range")
         raidEntry.players, raidEntry.counts = stablePlayers, stableCounts
         auditView:Render({raidEntry}, true, false)
         assert(roster.rows[roster.visibleRows].livePlayer == raidEntry.players[40],
             "retry must restore the filtered roster at its previous position")
         click(pass)
         assert(roster.rows[1].livePlayer == raidEntry.players[5] and roster.offset == 0)
+        assert(not roster.range:IsShown(), "hide the range when a filter fits without scrolling")
         raidEntry.players[5].choice = "greed"
         raidEntry.counts = {need = 1, greed = 39}
         auditView:Render({raidEntry}, true, false)

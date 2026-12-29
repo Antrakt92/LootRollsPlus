@@ -29,9 +29,10 @@
 
 - **Party** shows who picked Need, Greed or Pass. Hover a player for their earlier choices and wins in this run. After you vote, hover the item icon beside the remaining rolls to see the drop.
 - Turn on **First Need** in Options to highlight the panel when someone picks Need while you're still deciding.
-- **Raid:** see totals and the leading Need rolls. Open the player list and click **Need**, **Greed**, or **Pass** to filter it.
+- **Raid** shows totals and the leading Need rolls. A blue line marks the roll and its open player list. Click **Need**, **Greed**, or **Pass** to filter the list. The range in the header follows the filter as you scroll.
 - **Equipment:** click a player on an equippable drop to inspect the matching slot. Click the equipped item tooltip to switch slots when both are known. Hover the game's item icon to see the drop.
 - In **History**, click a dungeon or raid name to see everyone's choices and wins for that run. Hover a drop for participants or click to compare equipment.
+- **If equipped** shows stat gains first and losses below them when both items have stat data. Click the equipped item to compare the other slot for paired items such as rings.
 - **Search** finds items, players, dungeons and drop sources across dates. Enter a player's name and turn on **Need only** to include their losing Need rolls. Click a matching loss to see their gear if it was recorded. **My wins** still filters by your own wins.
 - **Need warnings:** red marks equipment the class cannot use. Orange marks armor below its usual tier. The game determines the winner.
 
