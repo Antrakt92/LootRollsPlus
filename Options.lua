@@ -3,6 +3,165 @@ local display = ns.RollDisplay
 local Label = display.Label
 local finite = ns.IsFiniteNumber
 
+local HOVER_OPACITY = 96
+
+-- One mouse-transparent example for the whole page. It never uses live roll rows.
+local function AddSettingPreview(ui, main, controls, checks, listen, reset)
+    local box = display.NewPanel("LootRollsPlusSettingPreview", controls, 300, 100, 0.97)
+    box:Hide()
+    box:SetFrameStrata("TOOLTIP")
+    box:SetClampedToScreen(true)
+    box:SetBackdropBorderColor(unpack(display.ControlColors.edge))
+    local function text(parent, font)
+        return ns.Appearance.Text(parent, nil, "OVERLAY", font or "GameFontHighlightSmall")
+    end
+    local hint = text(box, "GameFontNormalSmall")
+    hint:SetPoint("TOPLEFT", 9, -8)
+    hint:SetPoint("TOPRIGHT", -9, -8)
+    hint:SetJustifyH("LEFT")
+    box.samples = {}
+    for i = 1, 2 do
+        local row = display.NewPanel(nil, box, 200, 21)
+        box.samples[i] = row
+        row.state = text(box)
+        row.title = text(row, "GameFontNormalSmall")
+        row.title:SetText("Loot Rolls Plus")
+        row.title:SetPoint("TOPLEFT", 5, -2)
+        row.rim = row:CreateTexture(nil, "ARTWORK")
+        row.rim:SetSize(17, 17)
+        row.rim:SetPoint("LEFT", 3, 0)
+        row.rim:SetColorTexture(0.64, 0.21, 0.93, 1)
+        row.icon = row:CreateTexture(nil, "OVERLAY")
+        row.icon:SetSize(13, 13)
+        row.icon:SetTexture("Interface\\Icons\\INV_Sword_04")
+        row.label = text(row)
+        row.label:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+        row.label:SetJustifyH("LEFT")
+        row.label:SetWordWrap(false)
+        row.score = text(row)
+        row.label:SetPoint("RIGHT", row.score, "LEFT", -3, 0)
+    end
+    local hints = {
+        compactItems = {"Hover over the icon for item details.", "Наведите на значок, чтобы увидеть предмет."},
+        autoHeader = {"The title and buttons appear on hover.", "Заголовок и кнопки видны при наведении."},
+        hoverShade = {"On hover, opacity rises to at least 96%.", "При наведении непрозрачность возрастает минимум до 96%."},
+        tintItems = {"The icon border shows item quality.", "Цвет рамки значка показывает качество предмета."},
+        lockList = {"Prevents moving and resizing.", "Запрещает перемещение и изменение размера окна."},
+        winSound = {"Plays when you win a roll. Click Listen to try it.", "Звучит при вашей победе. Нажмите «Послушать» для проверки."},
+        reset = {"Restores both list widths and automatic height.", "Возвращает исходную ширину обоих видов списка и автоматическую высоту."},
+    }
+    local function draw(self, over)
+        local key = self.key
+        for i, row in ipairs(box.samples) do
+            local enabled = i == 2
+            local empty = enabled and key == "freshGroup"
+            local header = key == "autoHeader"
+            local shade = key == "hoverShade"
+            local moved = key == "lockList" and not enabled and over
+            local compact = key == "compactItems" and enabled
+            local left = self.inset + (moved and 24 or 0)
+            row:ClearAllPoints()
+            local y = header and (enabled and 24 or 63) or (enabled and 17 or 42)
+            row.state:ClearAllPoints()
+            row.state:SetPoint("LEFT", box, "BOTTOMLEFT", 9, y)
+            row:SetPoint("LEFT", box, "BOTTOMLEFT", left, y)
+            row:SetWidth(self:GetWidth() - self.inset - 9 - (compact and 73 or key == "lockList" and 24 or 0))
+            local opacity = ui.db.listOpacity
+            if opacity >= HOVER_OPACITY then opacity = 62 end
+            if enabled and over then opacity = HOVER_OPACITY end
+            local light = shade and (100 - opacity) / 170 or 0
+            row:SetBackdropColor(0.06 + light, 0.10 + light, 0.15 + light, 1)
+            row:SetBackdropBorderColor(unpack(display.ControlColors.edge))
+            row.icon:SetShown(not empty)
+            row.title:SetShown(header and (not enabled or over))
+            row:SetHeight(header and 35 or 21)
+            row.icon:SetPoint("LEFT", 5, header and -7 or 0)
+            row.score:SetPoint("RIGHT", -6, header and -7 or 0)
+            row.rim:SetShown(key == "tintItems" and enabled)
+            local label = "|cffa335ee[Excalibur]|r"
+            local score = ui.RollText("need", 87) .. "  " .. Label("You", "Вы")
+            if shade then
+                score = opacity .. "%"
+            elseif empty then
+                label, score = Label("Empty list", "Список пуст"), ""
+            elseif compact then
+                label = ""
+            end
+            row.label:SetText(label)
+            row.score:SetText(score)
+        end
+    end
+    local function animate(self, elapsed)
+        self.time = self.time + elapsed
+        if self.key == "lockList" then
+            local progress = math.min(self.time / 0.45, 1)
+            local offset = math.floor(24 * (self.over and 1 - progress or progress) + 0.5)
+            if self.offset ~= offset then
+                self.offset = offset
+                self.samples[1]:SetPoint("LEFT", self, "BOTTOMLEFT", self.inset + offset, 42)
+            end
+        end
+        if self.time >= 1.4 then
+            self.time, self.over = 0, not self.over
+            if self.key ~= "lockList" then draw(self, self.over) end
+        end
+    end
+    local function open(button)
+        local key = button.previewKey
+        box.owner, box.key, box.time, box.over = button, key, 0, key ~= "autoHeader"
+        box.offset = nil
+        box:SetWidth(math.max(300, main:GetWidth()))
+        local message
+        if key == "freshGroup" then
+            message = Label("On joining a new group", "При вступлении в новую группу") .. "\n"
+                .. Label("Previous rolls stay in History.", "Прошлые броски остаются в истории.")
+        elseif key == "hoverShade" and ui.db.listOpacity >= HOVER_OPACITY then
+            message = Label("Demo", "Пример") .. " 62% - 96%\n" .. Label("Already at 96% or higher. Lower opacity in Style to see the effect.",
+                "Уже 96% или выше. Уменьшите непрозрачность в оформлении, чтобы увидеть разницу.")
+        else
+            message = Label(unpack(hints[key]))
+        end
+        hint:SetText(message)
+        local compare = key ~= "winSound" and key ~= "reset"
+        local inset = 0
+        for i, row in ipairs(box.samples) do
+            row:SetShown(compare)
+            row.state:SetShown(compare)
+            row.state:SetText(i == 1 and Label("Disabled", "Выкл.") or Label("Enabled", "Вкл."))
+            inset = math.max(inset, display.LabelWidth(row.state) + 18)
+        end
+        box.inset = inset
+        if compare then draw(box, box.over) end
+        local height = ns.ReadAPI(hint.GetStringHeight, hint)
+        box:SetHeight((key == "autoHeader" and 97 or compare and 69 or 16) + (finite(height) and height > 0 and height or 28))
+        box:ClearAllPoints()
+        local bottom = main:GetBottom()
+        if finite(bottom) and bottom < box:GetHeight() + 6 then
+            box:SetPoint("BOTTOMRIGHT", main, "TOPRIGHT", 0, 5)
+        else
+            box:SetPoint("TOPRIGHT", main, "BOTTOMRIGHT", 0, -5)
+        end
+        local animated = key == "autoHeader" or key == "lockList" or key == "hoverShade"
+        box:SetScript("OnUpdate", animated and animate or nil)
+        box:Show()
+    end
+    local function close(button)
+        if box.owner ~= button then return end
+        box.owner = nil
+        box:SetScript("OnUpdate", nil)
+        box:Hide()
+    end
+    local function attach(button, key)
+        button.previewKey = key
+        button:HookScript("OnEnter", open)
+        button:HookScript("OnLeave", close)
+        button:HookScript("OnHide", close)
+    end
+    for key, button in pairs(checks) do attach(button, key) end
+    attach(listen, "winSound")
+    attach(reset, "reset")
+end
+
 function ns.CreateOptions(ui, main, hist, details)
     local L, MAIN_WIDTH = ui.labels, ui.mainWidth
     local optBtn, grip = ui.optBtn, ui.grip
@@ -190,7 +349,7 @@ function ns.CreateOptions(ui, main, hist, details)
             local edge = palette[not auxiliary and ui.db.listEdge] or palette[1]
             local size = not auxiliary and ui.db.listBorder or 1
             display.SetPanelBorder(panel, size == 2 and 2 or 1)
-            local opacity = hovered and math.max(96, ui.db.listOpacity) or ui.db.listOpacity
+            local opacity = hovered and math.max(HOVER_OPACITY, ui.db.listOpacity) or ui.db.listOpacity
             panel:SetBackdropColor(bg[1], bg[2], bg[3], auxiliary and 0.96 or opacity / 100)
             panel:SetBackdropBorderColor(edge[1], edge[2], edge[3], size == 0 and 0 or 1)
         end
@@ -265,14 +424,7 @@ function ns.CreateOptions(ui, main, hist, details)
                 ui.db.windowWidth, ui.db.compactWidth, ui.db.windowHeight = nil, nil, nil
                 ui.ApplyWindowHeight()
             end)
-            fresh:SetScript("OnEnter", function(self)
-                GameTooltip:SetOwner(self, "ANCHOR_TOP")
-                GameTooltip:AddLine(Label("Previous rolls stay in History.", "Прошлые броски остаются в истории."))
-                ns.Appearance.StyleTooltip(GameTooltip, 1)
-                GameTooltip:Show()
-            end)
-            fresh:SetScript("OnLeave", ui.ReleaseTooltip)
-            fresh:SetScript("OnHide", ui.ReleaseTooltip)
+            AddSettingPreview(ui, main, controls, checks, listen, size)
 
             local choices = {}
             for i, preset in ipairs(presets) do

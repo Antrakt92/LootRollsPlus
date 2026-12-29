@@ -47,6 +47,18 @@ local columns = { "deDE", "esES", "frFR", "itIT", "ptBR", "koKR", "zhCN", "zhTW"
 
 -- English is the lookup key. Russian copy stays beside its call sites.
 for row in ([=[
+Disabled|Aus|No|Non|No|Não|꺼짐|关|關|オフ
+Enabled|Ein|Sí|Oui|Sì|Sim|켜짐|开|開|オン
+On joining a new group|Beim Gruppenbeitritt|Al unirte a otro grupo|En rejoignant un groupe|Entrando in un gruppo|Ao entrar em outro grupo|새 그룹에 합류할 때|加入新队伍时|加入新隊伍時|新しいグループに参加
+Empty list|Leere Liste|Lista vacía|Liste vide|Elenco vuoto|Lista vazia|빈 목록|空列表|空清單|空のリスト
+Hover over the icon for item details.|Maus über das Symbol für Gegenstandsdetails.|Pasa el cursor por el icono para ver los detalles.|Survolez l’icône pour voir les détails.|Passa sull’icona per i dettagli.|Passe o mouse no ícone para ver detalhes.|아이콘에 마우스를 올리면 상세 정보가 표시됩니다.|悬停在图标上查看物品详情。|滑鼠移到圖示上可查看物品資訊。|アイコンにカーソルを合わせると詳細を表示します。
+The title and buttons appear on hover.|Titel und Tasten erscheinen bei Mauskontakt.|El título y los botones aparecen al pasar el cursor.|Le titre et les boutons apparaissent au survol.|Titolo e pulsanti appaiono al passaggio del mouse.|O título e os botões aparecem ao passar o mouse.|마우스를 올리면 제목과 버튼이 나타납니다.|悬停时显示标题和按钮。|滑鼠移入時顯示標題和按鈕。|カーソルを合わせるとタイトルとボタンを表示します。
+On hover, opacity rises to at least 96%.|Bei Mauskontakt steigt die Deckkraft auf mindestens 96 %.|Al pasar el cursor, la opacidad sube al 96 % como mínimo.|Au survol, l’opacité passe à 96 % minimum.|Al passaggio del mouse l’opacità sale almeno al 96%.|Ao passar o mouse, a opacidade sobe para pelo menos 96%.|마우스를 올리면 불투명도가 최소 96%가 됩니다.|悬停时不透明度至少为 96%。|滑鼠移入時不透明度至少為 96%。|カーソルを合わせると不透明度が最低96%になります。
+Already at 96% or higher. Lower opacity in Style to see the effect.|Schon bei 96 % oder mehr. Deckkraft unter Darstellung verringern.|Ya está al 96 % o más. Reduce la opacidad en Estilo.|Déjà à 96 % ou plus. Réduisez l’opacité dans Style.|Già al 96% o più. Riduci l’opacità in Stile.|Já está em 96% ou mais. Reduza a opacidade em Estilo.|이미 96% 이상입니다. 스타일에서 불투명도를 낮추세요.|已达到 96% 或更高。请在样式中降低不透明度。|已達 96% 以上。請在樣式中降低不透明度。|すでに96%以上です。スタイルで不透明度を下げてください。
+The icon border shows item quality.|Der Symbolrahmen zeigt die Gegenstandsqualität.|El borde del icono indica la calidad.|Le contour de l’icône indique la qualité.|Il bordo dell’icona indica la qualità.|A borda do ícone indica a qualidade.|아이콘 테두리가 아이템 등급을 표시합니다.|图标边框显示物品品质。|圖示邊框顯示物品品質。|アイコンの枠で品質を表示します。
+Prevents moving and resizing.|Verhindert Verschieben und Größenänderungen.|Impide mover y cambiar el tamaño.|Empêche le déplacement et le redimensionnement.|Blocca posizione e dimensioni.|Impede mover e redimensionar.|이동과 크기 조절을 막습니다.|禁止移动和调整大小。|禁止移動和調整大小。|移動とサイズ変更を防ぎます。
+Plays when you win a roll. Click Listen to try it.|Ton bei einem Gewinn. Zum Testen auf Anhören klicken.|Suena cuando ganas una tirada. Pulsa Escuchar para probarlo.|Un son signale votre victoire. Cliquez sur Écouter pour essayer.|Suona quando vinci. Premi Ascolta per provarlo.|Toca quando você ganha. Clique em Ouvir para testar.|승리 시 소리가 납니다. 미리 듣기를 눌러 보세요.|获胜时播放音效。点击试听。|獲勝時播放音效。點擊試聽。|勝つと音が鳴ります。試聴で確認できます。
+Restores both list widths and automatic height.|Setzt beide Listenbreiten zurück und aktiviert die automatische Höhe.|Restablece ambos anchos y la altura automática.|Rétablit les deux largeurs et la hauteur automatique.|Ripristina entrambe le larghezze e l’altezza automatica.|Restaura as duas larguras e a altura automática.|두 목록의 너비와 자동 높이를 복원합니다.|恢复两种列表宽度和自动高度。|還原兩種清單寬度及自動高度。|両方のリスト幅と自動高さを復元します。
 History|Verlauf|Historial|Historique|Cronologia|Histórico|기록|历史|歷史|履歴
 Options|Optionen|Opciones|Options|Opzioni|Opções|설정|设置|設定|設定
 List settings|Listenoptionen|Ajustes de lista|Options de liste|Opzioni elenco|Opções da lista|목록 설정|列表设置|清單設定|リスト設定

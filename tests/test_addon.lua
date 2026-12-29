@@ -453,6 +453,50 @@ do
     end
     press(LootRollsPlusListSettings)
     assert(not LootRollsPlusClearHistory:IsVisible())
+    do
+        local preview = assert(LootRollsPlusSettingPreview, "missing list setting preview")
+        local function event(button, name) button:GetScript(name)(button) end
+        for _, name in ipairs({"FreshGroup", "CompactItems", "AutoHeader", "HoverShade", "TintItems", "LockList", "WinSound", "ResetSize", "Listen"}) do
+            local button = _G["LootRollsPlus" .. name]
+            local old = {}
+            for key, value in pairs(db) do old[key] = value end
+            event(button, "OnEnter")
+            assert(preview:IsVisible() and preview.owner == button)
+            local animate = preview:GetScript("OnUpdate")
+            local off, on = unpack(preview.samples)
+            if name == "CompactItems" then
+                assert(on.label:GetText() == "" and off.label:GetText() ~= "" and on:GetWidth() < off:GetWidth())
+            elseif name == "TintItems" then
+                assert(on.rim:IsShown() and not off.rim:IsShown())
+            elseif name == "FreshGroup" then
+                assert(off.icon:IsShown() and not on.icon:IsShown())
+            elseif name == "AutoHeader" then
+                assert(not on.title:IsShown() and off.title:IsShown())
+                animate(preview, 1.6)
+                assert(on.title:IsShown() and off.title:IsShown())
+            elseif name == "HoverShade" then
+                assert(on.score:GetText() == "96%" and off.score:GetText() ~= "96%")
+                animate(preview, 1.6)
+                assert(on.score:GetText() == off.score:GetText())
+            elseif name == "LockList" then
+                local x, fixed = off.lastPoint[4], on.lastPoint[4]
+                animate(preview, 0.3)
+                assert(off.lastPoint[4] < x and on.lastPoint[4] == fixed)
+            else
+                assert(not animate and not off:IsShown() and not on:IsShown())
+            end
+            event(button, "OnLeave")
+            assert(not preview:IsShown() and not preview:GetScript("OnUpdate"))
+            for key, value in pairs(db) do assert(old[key] == value) end
+            for key, value in pairs(old) do assert(db[key] == value) end
+        end
+        event(LootRollsPlusLockList, "OnEnter")
+        event(LootRollsPlusAutoHeader, "OnEnter")
+        event(LootRollsPlusLockList, "OnLeave")
+        assert(preview.owner == LootRollsPlusAutoHeader)
+        event(LootRollsPlusAutoHeader, "OnHide")
+        assert(not preview:IsShown())
+    end
     LootRollsPlusFreshGroup:SetChecked(true)
     press(LootRollsPlusFreshGroup)
     LootRollsPlusCompactItems:SetChecked(true)
