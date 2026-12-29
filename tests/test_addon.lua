@@ -956,6 +956,35 @@ do
         CreateFont, widget.SetFontObject, widget.SetFont = oldCreate, oldAttach, originalSetFont
         useFontProvider(fontPath)
     end
+    do
+        local width, caption = window:GetWidth(), LootRollsPlusHoverShade.caption
+        local function previewAt(left, side)
+            window.mockLeft, window.mockRight = left, left + width
+            click(LootRollsPlusOptionsFont)
+            local row = assert(pickerRow(picker, "test-jp"))
+            local offset = picker.scroll:GetVerticalScroll()
+            caption.mockGlyphWidth = 16
+            row:GetScript("OnEnter")(row)
+            assert(caption:GetFont() == fontPath and not LootRollsPlusDB.fontID)
+            assert(window:GetWidth() == width and picker.lastPoint[1] == side
+                and picker.scroll:GetVerticalScroll() == offset and row:IsVisible(),
+                "wide previews must not move the picker out from under the pointer")
+            return row
+        end
+        local row = previewAt(2, "TOPLEFT")
+        caption.mockGlyphWidth = nil
+        row:GetScript("OnLeave")(row)
+        picker:Hide()
+        assert(window:GetWidth() == width and caption:GetFont() ~= fontPath)
+        click(previewAt(UIParent:GetWidth() - width - 2, "TOPRIGHT"))
+        assert(not picker:IsShown() and LootRollsPlusDB.fontID == "test-jp" and window:GetWidth() > width,
+            "fit the selected font once the picker closes")
+        caption.mockGlyphWidth = nil
+        click(LootRollsPlusOptionsFont)
+        click(assert(pickerRow(picker, nil)))
+        assert(not LootRollsPlusDB.fontID and window:GetWidth() == width)
+        window.mockLeft, window.mockRight = nil, nil
+    end
     click(language)
     local german = assert(pickerRow(picker, "deDE"))
     german:GetScript("OnEnter")(german)
