@@ -75,8 +75,12 @@ With a compatible version of Antrakt Fonts, **Shift-click Font** to search and c
 | --- | --- |
 | `/lrplus` | Hide the roll window or return to its selected display mode |
 | `/lrplus show` | Restore the roll window in Always mode |
-| `/lrplus history` | Open history |
-| `/lrplus config` | Open options |
+| `/lrplus history` | Open or close History |
+| `/lrplus config` | Open or close Options |
+| `/lrplus pos` | Reset the window position |
+| `/lrplus days` | Show the history limit (365 days with rolls by default) |
+| `/lrplus days N` | Set the account-wide limit (1–3650 days with rolls). Lowering it deletes older entries for this character immediately and for other characters when you log in to each one. |
+| `/lrplus reset` | Ask for confirmation before clearing this character's history |
 | `/lrplus demo party` | Preview party rolls |
 | `/lrplus demo raid` | Preview a 40-player raid |
 | `/lrplus demo off` | Close the preview |

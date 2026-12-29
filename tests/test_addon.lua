@@ -2746,6 +2746,17 @@ do
     end
     command("days 001")
     assert(not days[oldDate] and #days[shortDate] == 2 and LootRollsPlusDB.maxDays == 1)
+    local originalCharacter = LootRollsPlusCharDB
+    LootRollsPlusCharDB = {importedInspector = true, days = {
+        [oldDate] = {historyEntry(old)}, [shortDate] = {historyEntry(shortTimestamp)},
+    }}
+    loadAddon(true)
+    assert(not LootRollsPlusCharDB.days[oldDate] and #LootRollsPlusCharDB.days[shortDate] == 1,
+        "the account history limit applies on the next login of another character")
+    assert(#days[shortDate] == 2, "characters must retain independent roll lists")
+    LootRollsPlusCharDB = originalCharacter
+    loadAddon(true)
+    command = SlashCmdList.LOOTROLLSPLUS
     latestNS.Locale.Set("enUS")
     command("days")
     local english = message
