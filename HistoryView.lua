@@ -4,7 +4,7 @@ local Label = display.Label
 local finite = ns.IsFiniteNumber
 
 function ns.CreateHistoryView(ui, main)
-    local histBtn, optBtn, grip = ui.histBtn, ui.optBtn, ui.grip
+    local histBtn, summaryBtn, grip = ui.histBtn, main.summaryButton, ui.grip
     local histRows, dayKeys, pendingItems = ui.historyRows, ui.dayKeys, ui.items
     local L, ROW_H = ui.labels, ui.rowHeight
     local HISTORY_WIDTH = 430
@@ -41,13 +41,16 @@ function ns.CreateHistoryView(ui, main)
     local historyEmpty = ns.Appearance.Text(content, nil, "OVERLAY", "GameFontHighlightSmall")
     hist.breakdown = ns.Appearance.Text(hist, nil, "OVERLAY", "GameFontNormalSmall")
     hist.breakdown:SetPoint("TOPLEFT", 9, -5)
-    hist.breakdown:SetPoint("RIGHT", optBtn, "LEFT", -5, 0)
+    hist.breakdown:SetPoint("RIGHT", summaryBtn, "LEFT", -5, 0)
     hist.breakdown:SetJustifyH("LEFT")
     hist.breakdown:SetWordWrap(false)
     historyEmpty:SetPoint("TOPLEFT", 3, -3)
     historyEmpty:SetText(L.noRolls)
 
     local function LayoutHistory()
+        local controls = hist.totals and display.LabelWidth(hist.breakdown)
+            or hist.searchButton:GetWidth() + hist.myWins:GetWidth() + 4
+        main:FitNavigation(hist:GetWidth(), controls + 26)
         local top = HISTORY_TOP + (hist.searchBox:IsShown() and HISTORY_SEARCH_HEIGHT or 0)
         local bottom = hist.searchPageText:IsShown() and HISTORY_BOTTOM + 3 or HISTORY_BOTTOM
         local viewport = math.max(1, hist:GetHeight() - top - bottom)
@@ -457,7 +460,7 @@ function ns.CreateHistoryView(ui, main)
     end
 
     hist.myWins = ui.TextButton(function() return Label("My wins", "Мои выигрыши") end, hist, "LootRollsPlusMyWins")
-    hist.myWins:SetPoint("RIGHT", optBtn, "LEFT", -4, 0)
+    hist.myWins:SetPoint("RIGHT", summaryBtn, "LEFT", -4, 0)
     hist.myWins:SetScript("OnClick", function(self)
         self.active = not self.active
         ui.PaintButton(self)
@@ -726,15 +729,19 @@ function ns.CreateHistoryView(ui, main)
             if not totals and not hist.searchTerms then hist.searchDateOffset, hist.searchDate = nil, nil end
         end
     end
-    histBtn:SetScript("OnClick", function() hist.Toggle(hist.totals) end)
-    main.summaryButton:SetScript("OnClick", function() hist.Toggle(true) end)
+    histBtn:SetScript("OnClick", function() hist.Toggle() end)
+    summaryBtn:SetScript("OnClick", function() hist.Toggle(true) end)
+
+    local function MarkTab(totals, active)
+        local button = totals and summaryBtn or histBtn
+        button.active = active
+        ui.PaintButton(button)
+    end
 
     hist:SetScript("OnShow", function(self)
         historyGrip:SetShown(not ui.db.lockList)
-        histBtn.RefreshLabel()
         self:RegisterEvent("GLOBAL_MOUSE_DOWN")
-        histBtn.active = true
-        ui.PaintButton(histBtn)
+        MarkTab(self.totals, true)
         ui.HideAttachedDetails(main)
         ui.HideMainList()
     end)
@@ -746,12 +753,10 @@ function ns.CreateHistoryView(ui, main)
         if not self.totals and not self.searchTerms then
             self.savedDay, self.savedOffset = selectedDay, scroll:GetVerticalScroll()
         end
+        MarkTab(self.totals, nil)
         self.totals = nil
-        histBtn.RefreshLabel()
         self.closeSearch()
         self.expandedVisit = nil
-        histBtn.active = nil
-        ui.PaintButton(histBtn)
         main:LeaveAuxiliary()
         grip:SetShown(not ui.db.lockList)
         if main:IsShown() then ui.UpdateVisibility() end

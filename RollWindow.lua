@@ -6,6 +6,7 @@ local finite = ns.IsFiniteNumber
 function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, L, ROW_H)
     local DEFAULT_VISIBLE, MAX_VISIBLE = 10, 25
     local MAIN_WIDTH = 305
+    local SYMBOL_WIDTH = 23
     local WINDOW_PADDING = 34
     local MIN_WINDOW_HEIGHT, MAX_WINDOW_HEIGHT = WINDOW_PADDING + ROW_H, WINDOW_PADDING + MAX_VISIBLE * ROW_H
 
@@ -151,7 +152,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         function b.RefreshLabel()
             b.text:SetText(label())
             b.labelWidth = display.LabelWidth(b.text) + (b.nav and 8 or 14)
-            b:SetWidth(b.symbolOnly and 23 or b.labelWidth)
+            b:SetWidth(b.symbolOnly and SYMBOL_WIDTH or b.labelWidth)
         end
         ns.Appearance.Bind(b.RefreshLabel)
         b:SetScript("OnEnter", function(self)
@@ -173,9 +174,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         return b
     end
 
-    local histBtn = TextButton(function()
-        return main.history and main.history.totals and Label("Back", "Назад") or L.history
-    end, main, "LootRollsPlusHistoryTab")
+    local histBtn = TextButton(function() return L.history end, main, "LootRollsPlusHistoryTab")
     histBtn:SetPoint("TOPRIGHT", -4, -3)
 
     local optBtn = TextButton(function() return L.options end, main, "LootRollsPlusOptionsTab")
@@ -286,9 +285,20 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
             b.symbolOnly = narrow
             b.symbol:SetShown(narrow)
             b.text:SetShown(not narrow)
-            b:SetWidth(narrow and 23 or b.labelWidth)
+            b:SetWidth(narrow and SYMBOL_WIDTH or b.labelWidth)
             ui.ReleaseTooltip(b)
         end
+    end
+
+    function main:MinimumNavigationWidth()
+        return histBtn:GetWidth() + 2 * SYMBOL_WIDTH
+    end
+
+    function main:FitNavigation(width, reserved)
+        local narrow = width < reserved + histBtn:GetWidth() + optBtn.labelWidth + self.summaryButton.labelWidth
+        -- Keep compact tabs under the pointer when the panel expands.
+        if not self.auxWidth then self.listNarrow = narrow end
+        SetNarrowHeader(narrow or self.listNarrow == true)
     end
 
     local function FitRows(height)
@@ -327,10 +337,9 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         end
         self.auxWidth, self.auxMin, self.auxResizable = width, minHeight, minWidth ~= nil
         self.minWidth, self.maxWidth = minWidth, maximum
-        SetNarrowHeader(false)
         self:SetScript("OnUpdate", nil)
         self:HeaderVisibility(true)
-        self.summaryButton:Hide()
+        self.summaryButton:Show()
         self.context:Hide()
         self.quick:Hide()
         self.more:Hide()
@@ -363,7 +372,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
 
     function main:FitListWidth(visible)
         local buttons = histBtn:GetWidth() + 38
-        local minimum = buttons + 46
+        local minimum = self:MinimumNavigationWidth() + 38
         local shortcut = 0
         if self.more:IsShown() or self.hasMore then
             -- Reserve the same space before and after scrolling. The shortcut
@@ -388,7 +397,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         minimum = math.min(minimum, maximum)
         local preferred = ui.db.compactItems and (ui.db.compactWidth or 190) or ui.db.windowWidth or MAIN_WIDTH
         local width = math.max(minimum, math.min(maximum, self.dragRows and self:GetWidth() or preferred))
-        SetNarrowHeader(width < buttons + shortcut + optBtn.labelWidth + self.summaryButton.labelWidth)
+        self:FitNavigation(width, 38 + shortcut)
         buttons = buttons + optBtn:GetWidth() + self.summaryButton:GetWidth()
         local limit = WindowHeightLimit()
         if self.minWidth ~= minimum or self.maxWidth ~= maximum or self.heightLimit ~= limit then

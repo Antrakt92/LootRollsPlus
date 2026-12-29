@@ -5,7 +5,7 @@ local finite = ns.IsFiniteNumber
 
 function ns.CreateOptions(ui, main, hist, details)
     local L, MAIN_WIDTH = ui.labels, ui.mainWidth
-    local histBtn, optBtn, grip = ui.histBtn, ui.optBtn, ui.grip
+    local optBtn, grip = ui.optBtn, ui.grip
 
     function main:ToggleOptions()
         if main.options:IsShown() then
@@ -416,10 +416,11 @@ function ns.CreateOptions(ui, main, hist, details)
                 for _, words in pairs(borders) do edge = math.max(edge, measure(border.text, Label(unpack(words)))) end
                 self.language:SetWidth(math.max(84, measure(self.language.label)))
                 self.fontField:SetWidth(math.max(84, measure(self.fontField.label)))
+                local header = 36 + measure(back.text, Label("List settings", "Вид списка"))
                 local width = math.max(MAIN_WIDTH, self.generalWidth(), 137 + self.language:GetWidth() + self.fontField:GetWidth(),
                     divider + 40 + math.max(measure(checks.tintItems.caption), measure(checks.lockList.caption), listen:GetWidth()),
                     44 + math.max(measure(fresh.caption), measure(checks.compactItems.caption)),
-                    36 + measure(back.text, Label("List settings", "Вид списка")) + optBtn:GetWidth() + histBtn:GetWidth(),
+                    header + main:MinimumNavigationWidth(),
                     215 + measure(backgroundLabel), 174 + measure(opacityLabel) + measure(percent, "100%"),
                     232 + measure(borderLabel) + edge, 36 + style:GetWidth() + size:GetWidth())
                 preview:SetWidth(width - 27)
@@ -431,6 +432,7 @@ function ns.CreateOptions(ui, main, hist, details)
                 end
                 if main.auxWidth and width > main.auxWidth then ui.KeepMainTopRight(width, true) end
                 main:EnterAuxiliary(width, 164)
+                main:FitNavigation(width, header)
             end
             function opts:ShowListSettings(show)
                 self.appearancePicker:Hide()

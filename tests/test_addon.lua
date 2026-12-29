@@ -1504,6 +1504,13 @@ do
         assert(GameTooltip:IsOwned(frame.summaryButton))
         frame.summaryButton:GetScript("OnLeave")(frame.summaryButton)
         assert(not GameTooltip:IsOwned(frame.summaryButton))
+        local tab = frame.summaryButton
+        tab:GetScript("OnClick")(tab)
+        assert(tab:IsVisible() and tab.active and tab.symbol:IsVisible())
+        mouseDown("LeftButton", tab.symbol)
+        assert(frame.history:IsVisible())
+        mouseDown("LeftButton", UIParent)
+        assert(not frame.history:IsShown() and not tab.active)
         frame.mockLeft, frame.mockScale, frame.mockTop, frame.mockRight, GetCursorPosition = nil, nil, nil, nil, nil
         settings.compactWidth, settings.windowHeight = nil, nil
         frame:RefreshListLayout()
@@ -2663,6 +2670,8 @@ do
         local window, handle, db = LootRollsPlusFrame, LootRollsPlusHistoryResizeGrip, LootRollsPlusDB
         local w, h, saved = window:GetWidth(), window:GetHeight(), db.windowHeight
         click(LootRollsPlusSummaryTab)
+        assert(window.summaryButton:IsVisible() and window.summaryButton.active and not LootRollsPlusHistoryTab.active)
+        assert(history.breakdown.lastPoint[2] == window.summaryButton)
         assert(window.resizeBounds[1] < 430 and window.resizeBounds[3] > 430, "Summary must resize horizontally")
         local x, y = 400, 300
         GetCursorPosition = function() return x, y end
@@ -2676,7 +2685,7 @@ do
         handle:GetScript("OnMouseUp")(handle, "LeftButton")
         GetCursorPosition, window.mockTop, window.mockLeft = nil, nil, nil
         assert(not handle:GetScript("OnUpdate") and db.windowHeight == saved)
-        click(LootRollsPlusHistoryTab)
+        click(LootRollsPlusSummaryTab)
         assert(window:GetWidth() == w and window:GetHeight() == h)
         click(LootRollsPlusSummaryTab)
         assert(history:GetWidth() == 360 and history:GetHeight() == 100)
@@ -2689,11 +2698,25 @@ do
         handle:GetScript("OnMouseUp")(handle, "RightButton")
         assert(not db.summaryHeight and db.windowHeight == saved)
         db.summaryWidth = nil
-        click(LootRollsPlusHistoryTab)
+        click(LootRollsPlusSummaryTab)
+        assert(not history:IsShown() and not window.summaryButton.active)
+        click(LootRollsPlusOptionsTab)
+        assert(window.summaryButton:IsVisible())
+        click(window.summaryButton)
+        assert(history.totals and not window.options:IsShown())
+        click(LootRollsPlusOptionsTab)
+        click(LootRollsPlusOptionsTab)
+        assert(history.totals and window.summaryButton.active)
+        click(window.summaryButton)
     end
     click(LootRollsPlusSummaryTab)
     click(LootRollsPlusHistoryTab)
-    openHistory()
+    assert(history:IsVisible() and not history.totals and LootRollsPlusHistoryTab.active)
+    assert(LootRollsPlusSummaryTab:IsVisible() and not LootRollsPlusSummaryTab.active)
+    assert(history.myWins.lastPoint[2] == LootRollsPlusSummaryTab)
+    click(LootRollsPlusSummaryTab)
+    assert(history.totals and not dateScroll:IsShown())
+    click(LootRollsPlusHistoryTab)
     assert(dateScroll:IsShown() and itemScroll:GetVerticalScroll() == 35 and not results()[current])
     for _, open in ipairs({function() SlashCmdList.LOOTROLLSPLUS("history") end,
         function() LootRollsPlusMinimapButton:GetScript("OnClick")(LootRollsPlusMinimapButton, "LeftButton") end}) do
@@ -6027,7 +6050,7 @@ do
         assert(summary:IsVisible() and summary.lines[2]:IsShown())
         fire("GROUP_JOINED", 1, "Party-F")
         assert(not summary:IsShown(), "new group must clear visible totals")
-        press(LootRollsPlusHistoryTab)
+        press(LootRollsPlusSummaryTab)
         db.freshGroup = true
         local frame, more = LootRollsPlusFrame, LootRollsPlusMoreRolls
         local function wheel(delta) frame:GetScript("OnMouseWheel")(frame, delta) end
