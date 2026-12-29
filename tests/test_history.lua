@@ -237,8 +237,9 @@ do
     assert(not more and #results == 1 and results[1].entry == localized and results[1].day == oldDay)
     assert(search(" [Épée % (赤龍)] ")[1].entry == localized, "the displayed item label can be pasted with its brackets")
     assert(search(" " .. localized.link .. " ")[1].entry == localized, "a copied hyperlink should use its item title")
-    for _, space in ipairs({"\194\160", "\226\128\137", "\226\128\175", "\227\128\128"}) do
+    for _, space in ipairs({"\194\160", "\226\128\137", "\226\128\175", "\227\128\128", "\226\128\139", "\239\187\191"}) do
         assert(not History.SearchTerms(space .. " " .. space), "Unicode spaces alone should not start a search")
+        assert(search(space .. localized.link .. space)[1].entry == localized)
         assert(search(space .. "赤龍" .. space .. "ЁЖ" .. space)[1].entry == localized)
     end
     for _, pasted in ipairs({localized.link, "|cnIQ2:|Hitem:998|h[Épée % (赤龍)]|h|r",

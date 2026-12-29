@@ -736,8 +736,8 @@ function History.SearchTerms(query)
     query = clean(query, "string")
     if not query then return end
     -- Lua 5.1's %s misses Unicode spaces from pasted text and CJK input.
-    query = query:gsub("\194\160", " "):gsub("\225\154\128", " ")
-        :gsub("\226\128[\128-\138\168\169\175]", " "):gsub("\226\129\159", " "):gsub("\227\128\128", " ")
+    query = query:gsub("\239\187\191", " "):gsub("\194\160", " "):gsub("\225\154\128", " ")
+        :gsub("\226\128[\128-\139\168\169\175]", " "):gsub("\226\129\159", " "):gsub("\227\128\128", " ")
     -- Accept complete pasted items alongside other terms. Preserve punctuation
     -- within words and only unwrap links accepted by the shared item parser.
     local function title(value) return searchItemName(itemLink(value)) end
