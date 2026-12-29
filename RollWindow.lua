@@ -7,7 +7,10 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
     local DEFAULT_VISIBLE, MAX_VISIBLE = 10, 25
     local MAIN_WIDTH = 305
     local SYMBOL_WIDTH = 23
-    local WINDOW_PADDING = 34
+    local WINDOW_PADDING, COMPACT_PADDING = 34, 26
+    local function ListPadding()
+        return ui.db and ui.db.compactItems and COMPACT_PADDING or WINDOW_PADDING
+    end
     local MIN_WINDOW_HEIGHT, MAX_WINDOW_HEIGHT = WINDOW_PADDING + ROW_H, WINDOW_PADDING + MAX_VISIBLE * ROW_H
 
     local main = display.NewPanel("LootRollsPlusFrame", nil, MAIN_WIDTH, WINDOW_PADDING + ROW_H)
@@ -108,7 +111,8 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         end)
         quick:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            GameTooltip:AddLine(Label("Compact list", "Компактный список"))
+            GameTooltip:AddLine(ui.db.compactItems and Label("Show item names", "Показать названия предметов")
+                or Label("Hide item names", "Скрывать названия предметов"))
             ns.Appearance.StyleTooltip(GameTooltip, 1)
             GameTooltip:Show()
         end)
@@ -119,14 +123,22 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
 
     local function PaintButton(button)
         local colors = display.ControlColors
-        if button.nav then
+        if button.symbol then
             button.bg:SetColorTexture(0.35, 0.46, 0.56, button.active and 0.36 or button.hovered and 0.25 or 0)
-            if button.active then button.text:SetTextColor(1, 0.83, 0.54)
-            elseif button.hovered then button.text:SetTextColor(1, 1, 1)
-            else button.text:SetTextColor(0.76, 0.83, 0.89) end
+            for _, part in ipairs(button.strokes) do
+                if button.active then part:SetColorTexture(1, 0.83, 0.54, 1)
+                elseif button.hovered then part:SetColorTexture(1, 1, 1, 1)
+                else part:SetColorTexture(0.82, 0.88, 0.95, 1) end
+            end
             return
         end
-        button.bg:SetColorTexture(unpack(button.active and colors.active or button.hovered and colors.hover or colors.normal))
+        if button.marker then
+            button.bg:SetColorTexture(unpack(button.fill))
+            button.edge:SetColorTexture(unpack(button.hovered and colors.white or button.trim))
+            button.marker:SetShown(button.active == true)
+        else
+            button.bg:SetColorTexture(unpack(button.active and colors.active or button.hovered and colors.hover or colors.normal))
+        end
         if button.active or button.hovered then
             button.text:SetTextColor(unpack(colors.white))
         elseif button.destructive then
@@ -151,37 +163,69 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         b.text:SetPoint("CENTER")
         function b.RefreshLabel()
             b.text:SetText(label())
-            b.labelWidth = display.LabelWidth(b.text) + (b.nav and 8 or 14)
-            b:SetWidth(b.symbolOnly and SYMBOL_WIDTH or b.labelWidth)
+            b:SetWidth(display.LabelWidth(b.text) + 14)
         end
         ns.Appearance.Bind(b.RefreshLabel)
         b:SetScript("OnEnter", function(self)
             self.hovered = true
             PaintButton(self)
-            if self.symbolOnly then
-                GameTooltip:SetOwner(self, "ANCHOR_TOP")
-                GameTooltip:AddLine(label())
-                ns.Appearance.StyleTooltip(GameTooltip, 1)
-                GameTooltip:Show()
-            end
         end)
         b:SetScript("OnLeave", function(self)
             self.hovered = nil
             PaintButton(self)
-            if self.symbol then ui.ReleaseTooltip(self) end
         end)
         PaintButton(b)
         return b
     end
 
-    local histBtn = TextButton(function() return L.history end, main, "LootRollsPlusHistoryTab")
+    local function Tab(name, label, strokes, hint)
+        local button = CreateFrame("Button", name, main)
+        button:SetSize(SYMBOL_WIDTH, 17)
+        button.bg = button:CreateTexture(nil, "BACKGROUND")
+        button.bg:SetAllPoints()
+        button.symbol = CreateFrame("Frame", nil, button)
+        button.symbol:SetAllPoints()
+        button.strokes = {}
+        for i, line in ipairs(strokes) do
+            local part = button.symbol:CreateTexture(nil, "ARTWORK")
+            part:SetSize(line[3], line[4])
+            part:SetPoint("CENTER", line[1], line[2])
+            button.strokes[i] = part
+        end
+        button:SetScript("OnEnter", function(self)
+            self.hovered = true
+            PaintButton(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine(label())
+            if hint then GameTooltip:AddLine(hint(), 0.85, 0.89, 0.95) end
+            ns.Appearance.StyleTooltip(GameTooltip, 1)
+            GameTooltip:Show()
+        end)
+        local function leave(self)
+            self.hovered = nil
+            PaintButton(self)
+            ui.ReleaseTooltip(self)
+        end
+        button:SetScript("OnLeave", leave)
+        button:SetScript("OnHide", leave)
+        PaintButton(button)
+        return button
+    end
+
+    local histBtn = Tab("LootRollsPlusHistoryTab", function() return L.history end,
+        {{-5,4,2,2}, {-5,0,2,2}, {-5,-4,2,2}, {2,4,9,2}, {2,0,9,2}, {2,-4,9,2}})
     histBtn:SetPoint("TOPRIGHT", -4, -3)
 
-    local optBtn = TextButton(function() return L.options end, main, "LootRollsPlusOptionsTab")
+    local optBtn = Tab("LootRollsPlusOptionsTab", function() return L.options end,
+        {{0,3,13,2}, {0,-3,13,2}, {-3,3,3,5}, {3,-3,3,5}})
     optBtn:SetPoint("RIGHT", histBtn, "LEFT", -4, 0)
 
     do
-        main.summaryButton = TextButton(function() return Label("Summary", "Итоги") end, main, "LootRollsPlusSummaryTab")
+        main.summaryButton = Tab("LootRollsPlusSummaryTab", function() return Label("Summary", "Итоги") end,
+            {{-4,-3,2,4}, {0,0,2,10}, {4,-1,2,8}}, function()
+                return ns.groups.id and Label("Wins in the last group", "Выигрыши в последней группе")
+                    or Label("Wins on the latest date with rolls", "Выигрыши за последний день с роллами")
+            end)
         main.summaryButton:SetPoint("RIGHT", optBtn, "LEFT", -3, 0)
         main.more = TextButton(function() return main.moreLabel or "" end, main, "LootRollsPlusMoreRolls")
         main.more:SetPoint("LEFT", main.quick, "RIGHT", 3, 0)
@@ -227,17 +271,10 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         end)
         main.more:SetScript("OnLeave", ui.ReleaseTooltip)
         main.more:SetScript("OnHide", ui.ReleaseTooltip)
-        for _, button in ipairs({histBtn, optBtn, main.summaryButton}) do
-            button.nav = true
-            button.edge:Hide()
-            button.RefreshLabel()
-            PaintButton(button)
-        end
         main.rule = main:CreateTexture(nil, "BORDER")
         main.rule:SetPoint("TOPLEFT", 5, -20)
         main.rule:SetPoint("TOPRIGHT", -5, -20)
         main.rule:SetHeight(1)
-        main.rule:SetColorTexture(0.60, 0.72, 0.85, 0.18)
         function main:HeaderVisibility(over)
             local visible = self.auxWidth or not ui.db or not ui.db.autoHeader or over or self.more:IsShown()
             local alpha = visible and 1 or 0
@@ -261,53 +298,17 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         end
     end
 
-    -- Draw a bar chart and sliders without depending on client-specific atlases.
-    local function HeaderSymbol(button, strokes)
-        local symbol = CreateFrame("Frame", nil, button)
-        symbol:SetAllPoints()
-        for _, line in ipairs(strokes) do
-            local part = symbol:CreateTexture(nil, "ARTWORK")
-            part:SetColorTexture(0.82, 0.88, 0.95, 1)
-            part:SetSize(line[3], line[4])
-            part:SetPoint("CENTER", line[1], line[2])
-        end
-        symbol:Hide()
-        button.symbol = symbol
-        button:SetScript("OnHide", ui.ReleaseTooltip)
-    end
-    HeaderSymbol(main.summaryButton, {{-4,-3,2,4}, {0,0,2,10}, {4,-1,2,8}})
-    HeaderSymbol(optBtn, {{0,3,13,2}, {0,-3,13,2}, {-3,3,3,5}, {3,-3,3,5}})
-
-    local function SetNarrowHeader(narrow)
-        if main.narrowHeader == narrow then return end
-        main.narrowHeader = narrow
-        for _, b in ipairs({main.summaryButton, optBtn}) do
-            b.symbolOnly = narrow
-            b.symbol:SetShown(narrow)
-            b.text:SetShown(not narrow)
-            b:SetWidth(narrow and SYMBOL_WIDTH or b.labelWidth)
-            ui.ReleaseTooltip(b)
-        end
-    end
-
     function main:MinimumNavigationWidth()
-        return histBtn:GetWidth() + 2 * SYMBOL_WIDTH
-    end
-
-    function main:FitNavigation(width, reserved)
-        local narrow = width < reserved + histBtn:GetWidth() + optBtn.labelWidth + self.summaryButton.labelWidth
-        -- Keep compact tabs under the pointer when the panel expands.
-        if not self.auxWidth then self.listNarrow = narrow end
-        SetNarrowHeader(narrow or self.listNarrow == true)
+        return 3 * SYMBOL_WIDTH
     end
 
     local function FitRows(height)
-        return math.max(1, math.min(MAX_VISIBLE, math.floor((height - WINDOW_PADDING + 0.01) / ROW_H)))
+        return math.max(1, math.min(MAX_VISIBLE, math.floor((height - ListPadding() + 0.01) / ROW_H)))
     end
 
     local function WindowHeightLimit()
         local screen = UIParent:GetHeight()
-        return finite(screen) and math.max(main.auxMin or MIN_WINDOW_HEIGHT, math.min(screen - 16, MAX_WINDOW_HEIGHT)) or MAX_WINDOW_HEIGHT
+        return finite(screen) and math.max(main.auxMin or (ListPadding() + ROW_H), math.min(screen - 16, MAX_WINDOW_HEIGHT)) or MAX_WINDOW_HEIGHT
     end
 
     local function WidthLimit(minimum)
@@ -316,15 +317,19 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
     end
 
     local function ApplyWindowHeight()
-        local height = main.auxResizable and ui.db.summaryHeight or ui.db.windowHeight
+        local height = ui.db.windowHeight
+        if main.auxResizable then height = ui.db.summaryHeight or main.summaryAutoHeight or main.auxMin end
         if not height then
-            height = WINDOW_PADDING + math.max(1, #Latest(DEFAULT_VISIBLE)) * ROW_H
+            height = ListPadding() + math.max(1, #Latest(DEFAULT_VISIBLE)) * ROW_H
+        end
+        if not main.auxWidth and ui.db.compactItems then
+            height = COMPACT_PADDING + FitRows(height) * ROW_H
         end
         if main.expanded and not main.auxWidth then
-            local expanded = math.min(WindowHeightLimit(), WINDOW_PADDING + main.expanded * ROW_H)
+            local expanded = math.min(WindowHeightLimit(), ListPadding() + main.expanded * ROW_H)
             if expanded > height then height = expanded else main.expanded = nil end
         end
-        main:SetHeight(math.min(WindowHeightLimit(), math.max(main.auxMin or MIN_WINDOW_HEIGHT, height)))
+        main:SetHeight(math.min(WindowHeightLimit(), math.max(main.auxMin or (ListPadding() + ROW_H), height)))
     end
 
     function main:EnterAuxiliary(width, minHeight, minWidth)
@@ -371,23 +376,23 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
     end
 
     function main:FitListWidth(visible)
-        local buttons = histBtn:GetWidth() + 38
-        local minimum = self:MinimumNavigationWidth() + 38
-        local shortcut = 0
+        local buttons = self:MinimumNavigationWidth() + 38
+        local minimum = buttons
         if self.more:IsShown() or self.hasMore then
             -- Reserve the same space before and after scrolling. The shortcut
             -- changes between a chevron, an active count and collapse.
             local width = math.ceil(display.MeasureText(self.more.text, "+99") or 20) + 8
             if self.moreLabel then width = math.max(width, display.LabelWidth(self.more.text) + 8) end
             self.more:SetWidth(width)
-            shortcut = width + 4
-            minimum = minimum + shortcut
+            minimum = minimum + width + 4
         end
         minimum = math.max(minimum, ui.db.compactItems and 190 or 245)
+        -- Leave the corner grip clear without shifting the last row's columns.
+        local inset = ui.db.compactItems and not ui.db.lockList and 6 or 0
         local withPlayer, extendNames = 0, ui.db.compactItems
         for i = 1, visible do
             local row = mainRows[i]
-            minimum = math.max(minimum, row.requiredWidth)
+            minimum = math.max(minimum, row.requiredWidth + inset)
             if row.displayedPlayer then
                 withPlayer = math.max(withPlayer, row.requiredWidth)
                 extendNames = extendNames or row.extendedName
@@ -397,21 +402,21 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         minimum = math.min(minimum, maximum)
         local preferred = ui.db.compactItems and (ui.db.compactWidth or 190) or ui.db.windowWidth or MAIN_WIDTH
         local width = math.max(minimum, math.min(maximum, self.dragRows and self:GetWidth() or preferred))
-        self:FitNavigation(width, 38 + shortcut)
-        buttons = buttons + optBtn:GetWidth() + self.summaryButton:GetWidth()
+        local minHeight = ListPadding() + ROW_H
         local limit = WindowHeightLimit()
-        if self.minWidth ~= minimum or self.maxWidth ~= maximum or self.heightLimit ~= limit then
+        if self.minHeight ~= minHeight or self.minWidth ~= minimum or self.maxWidth ~= maximum or self.heightLimit ~= limit then
             self.minWidth, self.maxWidth, self.heightLimit = minimum, maximum, limit
-            self:SetResizeBounds(minimum, MIN_WINDOW_HEIGHT, maximum, limit)
+            self.minHeight = minHeight
+            self:SetResizeBounds(minimum, minHeight, maximum, limit)
         end
         if math.abs(self:GetWidth() - width) > 0.01 then self:SetWidth(width) end
         self.listWidth = width
         self.title:SetShown(not self.more:IsShown() and width >= buttons + display.LabelWidth(self.title) + 4)
         -- Share a single name column so warnings and long rolls still fit.
-        local extra = extendNames and math.max(0, width - withPlayer) or 0
+        local extra = extendNames and math.max(0, width - withPlayer - inset) or 0
         for i = 1, visible do
             mainRows[i].player:SetWidth(60 + math.min(extra, 52))
-            mainRows[i]:SetWidth(width - 8)
+            mainRows[i]:SetWidth(width - 8 - inset)
         end
     end
 
@@ -438,7 +443,11 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         main.rule:Show()
         main:SyncHover(true)
         main:SetScript("OnUpdate", (ui.db.autoHeader or ui.db.hoverShade) and main.WatchHeader or nil)
-        if main.resize then main.resize:SetShown(not ui.db.lockList) end
+        if main.resize then
+            local size = ui.db.compactItems and 10 or 15
+            main.resize:SetSize(size, size)
+            main.resize:SetShown(not ui.db.lockList)
+        end
         local visible = math.min(limit, #latest)
         local visit = latest[1] and latest[1].visit
         main.context:SetShown(not ui.db.compactItems and visit and visit.name ~= nil or false)
@@ -487,7 +496,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         local x, y = Cursor()
         if not x then return end
         local width = math.max(main.minWidth, math.min(main.maxWidth, handle.startWidth + (x - handle.x) / handle.scale))
-        local height = math.max(main.auxMin or MIN_WINDOW_HEIGHT, math.min(WindowHeightLimit(), handle.startHeight + (handle.y - y) / handle.scale))
+        local height = math.max(main.auxMin or (ListPadding() + ROW_H), math.min(WindowHeightLimit(), handle.startHeight + (handle.y - y) / handle.scale))
         if math.abs(width - main:GetWidth()) < 0.01 and math.abs(height - main:GetHeight()) < 0.01 then return end
         if not handle.moved then
             main:ClearAllPoints()
@@ -614,14 +623,14 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
 
 
     function main:NormalizeDimensions(db)
-        db.compactItems = db.compactItems == true
+        db.compactItems = db.compactItems ~= false
         for _, key in ipairs({"windowWidth", "compactWidth", "summaryWidth"}) do
             if not finite(db[key]) or db[key] < 190 or db[key] > 600 then db[key] = nil end
         end
         if not finite(db.summaryHeight) or db.summaryHeight < MIN_WINDOW_HEIGHT or db.summaryHeight > MAX_WINDOW_HEIGHT then
             db.summaryHeight = nil
         end
-        if not finite(db.windowHeight) or db.windowHeight < MIN_WINDOW_HEIGHT or db.windowHeight > MAX_WINDOW_HEIGHT then
+        if not finite(db.windowHeight) or db.windowHeight < COMPACT_PADDING + ROW_H or db.windowHeight > MAX_WINDOW_HEIGHT then
             local rows = db.visibleRows
             db.windowHeight = finite(rows) and rows >= 1 and rows <= MAX_VISIBLE
                 and math.max(MIN_WINDOW_HEIGHT, WINDOW_PADDING + math.floor(rows) * ROW_H) or nil

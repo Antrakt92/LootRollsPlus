@@ -401,11 +401,27 @@ do
     local width = LootRollsPlusHistoryTab:GetWidth()
     function widget:GetStringWidth() error("width unavailable") end
     latestNS.Appearance.Refresh()
-    assert(LootRollsPlusHistoryTab:GetWidth() == width, "retain the last readable label width")
+    assert(LootRollsPlusHistoryTab:GetWidth() == width, "navigation icons keep their width without font metrics")
     widget.GetStringWidth = originalWidth
 end
 
 local legacy = nextVisibleRow(LootRollsPlusFrame)
+do
+    local main = LootRollsPlusFrame
+    assert(LootRollsPlusDB.compactItems and not legacy.left:IsShown(), "new profiles start with icons")
+    assert(main:GetHeight() == 43, "compact row must not reserve a dungeon caption")
+    LootRollsPlusQuickCompact:GetScript("OnClick")(LootRollsPlusQuickCompact)
+    assert(not LootRollsPlusDB.compactItems and legacy.left:IsShown())
+    main:NormalizeDimensions(LootRollsPlusDB)
+    assert(not LootRollsPlusDB.compactItems, "keep an explicit expanded preference")
+    for _, tab in ipairs({LootRollsPlusOptionsTab, LootRollsPlusHistoryTab, LootRollsPlusSummaryTab}) do
+        assert(tab.symbol:IsVisible() and tab:GetWidth() == 23)
+        tab:GetScript("OnEnter")(tab)
+        assert(GameTooltip:IsOwned(tab))
+        tab:GetScript("OnLeave")(tab)
+        assert(not GameTooltip:IsOwned(tab))
+    end
+end
 contains(legacy.right.value, "Greed 99")
 contains(legacy.player.value, "LegacyPerson")
 do
@@ -444,6 +460,8 @@ do
     press(LootRollsPlusListStyle)
     press(LootRollsPlusPresetMinimal)
     assert(db.listBorder == 0 and db.listOpacity == 62)
+    local minimal = db.listBackground
+    assert(LootRollsPlusPresetMinimal.active and not LootRollsPlusPresetMidnight.active)
     do
         local page = LootRollsPlusBorder:GetParent()
         local counts = {listBackground = 0, listEdge = 0}
@@ -464,7 +482,9 @@ do
     end
     press(LootRollsPlusPresetBlizzard)
     assert(db.listBorder == 2 and db.listOpacity == 98)
+    local blizzard = db.listBackground
     press(LootRollsPlusPresetMidnight)
+    assert(db.listBackground ~= minimal and db.listBackground ~= blizzard and minimal ~= blizzard)
     LootRollsPlusOpacity:SetValue(0)
     press(LootRollsPlusBorder)
     press(LootRollsPlusBorder)
@@ -494,10 +514,7 @@ do
     local main, options = LootRollsPlusFrame, LootRollsPlusOptions
     local grip = LootRollsPlusResizeGrip
     local originalHeight = main:GetHeight()
-    local tab
-    for _, child in ipairs(main.children) do
-        if child.text and child.text:GetText() == "Options" then tab = child end
-    end
+    local tab = LootRollsPlusOptionsTab
     assert(options:GetParent() == main and tab and not options:IsShown())
     do
         local width, height = UIParent:GetWidth(), UIParent:GetHeight()
@@ -1508,9 +1525,9 @@ do
         assert(frame:GetWidth() == 260)
         x, y = 50, 900
         grip:GetScript("OnMouseUp")(grip, "LeftButton")
-        assert(frame:GetWidth() == 190 and frame:GetHeight() == 51 and not grip:GetScript("OnUpdate"))
+        assert(frame:GetWidth() == 190 and frame:GetHeight() == 43 and not grip:GetScript("OnUpdate"))
         assert(frame.lastPoint[1] == "TOPRIGHT")
-        assert(not frame.summaryButton.text:IsShown())
+        assert(frame.summaryButton.symbol:IsShown())
         frame.summaryButton:GetScript("OnEnter")(frame.summaryButton)
         assert(GameTooltip:IsOwned(frame.summaryButton))
         frame.summaryButton:GetScript("OnLeave")(frame.summaryButton)
@@ -1552,7 +1569,7 @@ do
     frame:SaveListPosition()
     assert(settings.pos[3] == 269 and settings.pos[4] == 62, "temporary expansion must not move the saved list")
     SlashCmdList.LOOTROLLSPLUS("history")
-    assert(frame:GetWidth() == 265 and frame:GetHeight() == 51 and settings.windowHeight == 51)
+    assert(frame:GetWidth() == 265 and frame:GetHeight() == 43 and settings.windowHeight == 51)
     assert(frame.lastPoint[4] == 269 and frame.lastPoint[5] == 62)
     frame.mockRight, frame.mockTop = nil, nil
     settings.compactItems = false
@@ -2683,6 +2700,8 @@ do
         click(LootRollsPlusSummaryTab)
         assert(window.summaryButton:IsVisible() and window.summaryButton.active and not LootRollsPlusHistoryTab.active)
         assert(history.breakdown.lastPoint[2] == window.summaryButton)
+        assert(history:GetHeight() == math.max(78, math.min(231, 40 + itemScroll.scrollChild:GetHeight())),
+            "automatic Summary height must follow winners independently of list height")
         assert(window.resizeBounds[1] < 430 and window.resizeBounds[3] > 430, "Summary must resize horizontally")
         local x, y = 400, 300
         GetCursorPosition = function() return x, y end
@@ -6044,6 +6063,8 @@ do
         recent(9922, 9921, 9920)
         press(LootRollsPlusMoreRolls)
         recent(9922)
+        if db.compactItems then press(LootRollsPlusQuickCompact) end
+        assert(not db.compactItems)
         press(LootRollsPlusQuickCompact)
         assert(db.compactItems)
         press(LootRollsPlusQuickCompact)
@@ -6061,12 +6082,18 @@ do
         assert(summary:IsVisible() and summary.lines[2]:IsShown())
         fire("GROUP_JOINED", 1, "Party-F")
         assert(not summary:IsShown(), "new group must clear visible totals")
+        assert(LootRollsPlusFrame:GetHeight() == 78, "empty totals should shrink back to the minimum")
         press(LootRollsPlusSummaryTab)
         db.freshGroup = true
         local frame, more = LootRollsPlusFrame, LootRollsPlusMoreRolls
         local function wheel(delta) frame:GetScript("OnMouseWheel")(frame, delta) end
         for key = 9930, 9934 do record(key) end
         press(LootRollsPlusQuickCompact)
+        db.windowHeight = nil
+        LootRollsPlusFrame:RefreshListLayout()
+        assert(frame:GetHeight() == 26 + 5 * 17, "compact five-row list must have a four-pixel footer")
+        db.windowHeight = 51
+        frame:RefreshListLayout()
         local restingWidth = frame:GetWidth()
         wheel(-3)
         recent(9931)

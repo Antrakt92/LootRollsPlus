@@ -48,9 +48,6 @@ function ns.CreateHistoryView(ui, main)
     historyEmpty:SetText(L.noRolls)
 
     local function LayoutHistory()
-        local controls = hist.totals and display.LabelWidth(hist.breakdown)
-            or hist.searchButton:GetWidth() + hist.myWins:GetWidth() + 4
-        main:FitNavigation(hist:GetWidth(), controls + 26)
         local top = HISTORY_TOP + (hist.searchBox:IsShown() and HISTORY_SEARCH_HEIGHT or 0)
         local bottom = hist.searchPageText:IsShown() and HISTORY_BOTTOM + 3 or HISTORY_BOTTOM
         local viewport = math.max(1, hist:GetHeight() - top - bottom)
@@ -257,6 +254,8 @@ function ns.CreateHistoryView(ui, main)
             historyEmpty:SetText(#entries > 0 and Label("No winners yet", "Победителей пока нет") or L.noRolls)
             if #winners == 0 then hist.summary:Hide() end
             content:SetHeight(height)
+            main.summaryAutoHeight = HISTORY_TOP + HISTORY_BOTTOM + math.min(height, 11 * ROW_H + 4)
+            if not historyGrip.dragging and not ui.db.summaryHeight then ui.ApplyWindowHeight() end
             return
         end
         local groups, byVisit = {}, {}

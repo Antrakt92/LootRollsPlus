@@ -175,9 +175,9 @@ function ns.CreateOptions(ui, main, hist, details)
             {9/255, 9/255, 9/255},
         }
         local presets = {
-            {name = "Midnight", listBackground = 9, listBorder = 1, listOpacity = 96, listEdge = 10},
-            {name = "Minimal", listBackground = 9, listBorder = 0, listOpacity = 62, listEdge = 9},
-            {name = "Blizzard", listBackground = 11, listBorder = 2, listOpacity = 98, listEdge = 13},
+            {name = "Midnight", listBackground = 2, listBorder = 1, listOpacity = 96, listEdge = 8},
+            {name = "Minimal", listBackground = 1, listBorder = 0, listOpacity = 62, listEdge = 1},
+            {name = "Blizzard", listBackground = 11, listBorder = 2, listOpacity = 98, listEdge = 7},
         }
         local function applyPreset(p)
             ui.db.listBackground, ui.db.listEdge = p.listBackground, p.listEdge
@@ -196,7 +196,10 @@ function ns.CreateOptions(ui, main, hist, details)
         end
 
         function main:ApplyListStyle()
-            if ui.db then paint(self, self.auxWidth ~= nil, ui.db.hoverShade and not self.auxWidth and self.lastHover) end
+            if not ui.db then return end
+            paint(self, self.auxWidth ~= nil, ui.db.hoverShade and not self.auxWidth and self.lastHover)
+            local accent = palette[ui.db.listEdge] or palette[1]
+            self.rule:SetColorTexture(accent[1], accent[2], accent[3], ui.db.listBorder == 0 and 0 or 0.55)
         end
 
         function main:InitListStyle()
@@ -275,6 +278,13 @@ function ns.CreateOptions(ui, main, hist, details)
             local choices = {}
             for i, preset in ipairs(presets) do
                 local button = ui.TextButton(function() return preset.name end, page, "LootRollsPlusPreset" .. preset.name)
+                button.fill = palette[preset.listBackground]
+                button.trim = preset.listBorder == 0 and display.ControlColors.edge or palette[preset.listEdge]
+                button.marker = button:CreateTexture(nil, "OVERLAY")
+                button.marker:SetPoint("BOTTOMLEFT", 2, 0)
+                button.marker:SetPoint("BOTTOMRIGHT", -2, 0)
+                button.marker:SetHeight(2)
+                button.marker:SetColorTexture(unpack(display.ControlColors.gold))
                 button:SetScript("OnClick", function()
                     applyPreset(preset)
                     page:Refresh()
@@ -426,7 +436,6 @@ function ns.CreateOptions(ui, main, hist, details)
                 end
                 if main.auxWidth and width > main.auxWidth then ui.KeepMainTopRight(width, true) end
                 main:EnterAuxiliary(width, 164)
-                main:FitNavigation(width, header)
             end
             local function showPanel(panel)
                 opts.appearancePicker:Hide()

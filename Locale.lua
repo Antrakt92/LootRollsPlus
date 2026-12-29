@@ -71,7 +71,9 @@ Win sound|Gewinnton|Sonido al ganar|Son de victoire|Suono di vittoria|Som de vit
 Listen|Anhören|Escuchar|Écouter|Ascolta|Ouvir|미리 듣기|试听|試聽|試聴
 Summary|Übersicht|Resumen|Bilan|Riepilogo|Resumo|요약|汇总|摘要|概要
 No winners yet|Noch keine Gewinner|Aún no hay ganadores|Aucun gagnant pour le moment|Ancora nessun vincitore|Ainda sem vencedores|아직 당첨자 없음|暂无获胜者|暫無獲勝者|まだ獲得者はいません
-Compact list|Kompakte Liste|Lista compacta|Liste compacte|Elenco compatto|Lista compacta|간략 목록|紧凑列表|精簡清單|コンパクトリスト
+Show item names|Gegenstandsnamen anzeigen|Mostrar nombres de objetos|Afficher les noms des objets|Mostra nomi degli oggetti|Mostrar nomes dos itens|아이템 이름 표시|显示物品名称|顯示物品名稱|アイテム名を表示
+Wins in the last group|Gewinne der letzten Gruppe|Victorias del último grupo|Gains du dernier groupe|Vincite dell’ultimo gruppo|Vitórias do último grupo|최근 파티의 획득 내역|上个队伍的获胜记录|上個隊伍的獲勝記錄|直近のグループの獲得履歴
+Wins on the latest date with rolls|Gewinne am letzten Tag mit Würfen|Victorias del último día con tiradas|Gains du dernier jour avec des jets|Vincite dell’ultimo giorno con tiri|Vitórias do último dia com rolagens|마지막 주사위 기록일의 획득 내역|最近一次掷骰当天的获胜记录|最近一次擲骰當天的獲勝記錄|最後にロールした日の獲得履歴
 Active rolls|Laufende Würfe|Tiradas activas|Jets en cours|Tiri in corso|Rolagens ativas|진행 중인 주사위|正在掷骰|擲骰中|ロール中
 Latest rolls|Neueste Würfe|Últimas tiradas|Derniers jets|Ultimi tiri|Últimas rolagens|최근 주사위|最近的掷骰|最近的擲骰|最新のロール
 Collapse|Einklappen|Contraer|Réduire|Comprimi|Recolher|접기|收起|收合|折りたたむ
