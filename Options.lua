@@ -72,26 +72,12 @@ local function AddSettingPreview(ui, main, controls, checks, listen, reset)
         panel.grip:SetPoint("BOTTOMRIGHT")
     end
     local off, on = unpack(box.samples)
-    on.header = CreateFrame("Frame", nil, on)
-    on.header:SetPoint("TOPLEFT")
-    on.header:SetPoint("TOPRIGHT")
-    on.header:SetHeight(19)
-    local title = text(on.header)
-    title:SetPoint("LEFT", 5, 0)
-    title:SetText("|TInterface\\AddOns\\LootRollsPlus\\media\\addon-icon.png:14|t |cffe5edf3Loot Rolls Plus|r")
-    for i, button in ipairs({ui.histBtn, ui.optBtn, main.summaryButton}) do
-        local symbol = CreateFrame("Frame", nil, on.header)
-        symbol:SetPoint("RIGHT", -4 - (i - 1) * 21, 0)
-        symbol:SetSize(17, 17)
-        button.DrawSymbol(symbol)
-    end
     local pointer = CreateFrame("Frame", nil, box)
     pointer:SetSize(20, 20)
     local hand = texture(pointer, "Interface\\CURSOR\\Point", 20)
     hand:SetPoint("CENTER")
     local hints = {
         compactItems = {"Hover over the icon for item details.", "Наведите на значок, чтобы увидеть предмет."},
-        autoHeader = {"The title and buttons appear on hover.", "Заголовок и кнопки видны при наведении."},
         hoverShade = {"On hover, opacity rises to at least 96%.", "При наведении фон становится плотнее, до 96%."},
         tintItems = {"The icon border shows item quality.", "Цвет рамки значка показывает качество предмета."},
         lockList = {"Prevents moving and resizing.", "Запрещает перемещение и изменение размера окна."},
@@ -99,12 +85,10 @@ local function AddSettingPreview(ui, main, controls, checks, listen, reset)
         reset = {"Restores both list widths and automatic height.", "Возвращает исходную ширину обоих видов списка и автоматическую высоту."},
     }
     local function hover(active)
-        local header = box.key == "autoHeader"
         local opacity = active and HOVER_OPACITY or box.opacity
-        on.header:SetShown(header and active)
-        on:SetBackdropColor(0.025, 0.04, 0.065, header and 1 or opacity / 100)
+        on:SetBackdropColor(0.025, 0.04, 0.065, opacity / 100)
         local state = active and Label("Mouse over", "Курсор на окне") or Label("Mouse away", "Курсор вне окна")
-        on.state:SetText(state .. (header and "" or "   " .. opacity .. "%"))
+        on.state:SetText(state .. "   " .. opacity .. "%")
     end
     local function animate(self, elapsed)
         self.time = (self.time + elapsed) % 2.8
@@ -119,7 +103,7 @@ local function AddSettingPreview(ui, main, controls, checks, listen, reset)
                 off:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", self.inset + offset, 40)
                 pointer:SetPoint("CENTER", off, "RIGHT", -15, -6)
             else
-                pointer:SetPoint("CENTER", on, "TOPRIGHT", self.key == "autoHeader" and -98 or -134, 13 - offset)
+                pointer:SetPoint("CENTER", on, "TOPRIGHT", -134, 13 - offset)
             end
         end
         if self.key ~= "lockList" then
@@ -131,7 +115,7 @@ local function AddSettingPreview(ui, main, controls, checks, listen, reset)
         end
     end
     local function draw(key)
-        local single = key == "autoHeader" or key == "hoverShade"
+        local single = key == "hoverShade"
         local quality, lock = key == "tintItems", key == "lockList"
         local fresh = key == "freshGroup"
         local compare = key ~= "winSound" and key ~= "reset"
@@ -148,7 +132,7 @@ local function AddSettingPreview(ui, main, controls, checks, listen, reset)
         end
         if not compare then return 0 end
         box.inset = single and 9 or inset
-        local height = single and (key == "autoHeader" and 66 or 49) or quality and 36 or lock and 27 or 46
+        local height = single and 49 or quality and 36 or lock and 27 or 46
         local width = box:GetWidth() - box.inset - 9
         local lowerHeight = fresh and 26 or height
         for i, panel in ipairs(box.samples) do
@@ -168,7 +152,7 @@ local function AddSettingPreview(ui, main, controls, checks, listen, reset)
                 row:SetSize(quality and 26 or 17, quality and 26 or 17)
                 row.icon:SetSize(quality and 22 or 15, quality and 22 or 15)
                 row.rim:SetShown(quality and i == 2)
-                local dy = ((lock or (fresh and i == 2)) and 0 or j == 1 and 10 or -10) - (key == "autoHeader" and 9 or 0)
+                local dy = (lock or (fresh and i == 2)) and 0 or j == 1 and 10 or -10
                 row:ClearAllPoints()
                 if quality then
                     row:SetPoint("CENTER", panel, "CENTER", (j - 2) * 46, 0)
@@ -189,7 +173,6 @@ local function AddSettingPreview(ui, main, controls, checks, listen, reset)
                 end
             end
         end
-        on.header:Hide()
         if single or lock then
             box.inside, box.offset, box.time = nil, nil, single and 0.55 or 0
             box:SetScript("OnUpdate", animate)
@@ -443,7 +426,8 @@ function ns.CreateOptions(ui, main, hist, details)
         end
 
         function main:InitListStyle()
-            for _, key in ipairs({"freshGroup", "autoHeader", "lockList", "hoverShade", "winSound"}) do
+            ui.db.autoHeader = nil
+            for _, key in ipairs({"freshGroup", "lockList", "hoverShade", "winSound"}) do
                 ui.db[key] = ui.db[key] == true
             end
             ui.db.tintItems = ui.db.tintItems ~= false
@@ -466,7 +450,6 @@ function ns.CreateOptions(ui, main, hist, details)
             local back = ui.TextButton(function()
                 return general:IsShown() and Label("List settings", "Вид списка") or Label("Back", "Назад")
             end, opts, "LootRollsPlusListSettings")
-            back:SetPoint("TOPLEFT", main, "TOPLEFT", 4, -3)
 
             local checks = {}
             local function check(name, key, en, ru, y)
@@ -489,16 +472,14 @@ function ns.CreateOptions(ui, main, hist, details)
             end
             local fresh = check("FreshGroup", "freshGroup", "Start fresh with each group", "Новый список для каждой группы", 0)
             check("CompactItems", "compactItems", "Hide item names", "Скрывать названия предметов", -20)
-            check("AutoHeader", "autoHeader", "Header on hover", "Шапка при наведении", -40)
-            check("HoverShade", "hoverShade", "Darken on hover", "Затемнять при наведении", -60)
-            check("TintItems", "tintItems", "Quality color", "Цвет качества", -60)
-            check("LockList", "lockList", "Lock window", "Закрепить окно", -40)
+            check("HoverShade", "hoverShade", "Darken on hover", "Затемнять при наведении", -40)
+            check("TintItems", "tintItems", "Quality color", "Цвет качества", -40)
+            check("LockList", "lockList", "Lock window", "Закрепить окно", -60)
             check("WinSound", "winSound", "Win sound", "Звук победы", -80)
             local listen = ui.TextButton(function() return Label("Listen", "Послушать") end, controls, "LootRollsPlusListen")
-            listen:SetPoint("TOPLEFT", checks.tintItems, "BOTTOMLEFT", 3, -2)
+            listen:SetPoint("TOPLEFT", checks.tintItems, "BOTTOMLEFT", 3, -22)
             listen:SetScript("OnClick", function() main:PlayWinSound() end)
             local style = ui.TextButton(function() return Label("Style", "Оформление") end, opts, "LootRollsPlusListStyle")
-            style:SetPoint("LEFT", back, "RIGHT", 4, 0)
             local size = ui.TextButton(function() return Label("Reset size", "Сбросить размер") end, controls, "LootRollsPlusResetSize")
             size:SetPoint("TOPRIGHT", -12, -104)
             size:SetScript("OnClick", function()
@@ -640,13 +621,8 @@ function ns.CreateOptions(ui, main, hist, details)
                 local function measure(region, value)
                     return math.ceil(display.MeasureText(region, value or region:GetText()) or display.LabelWidth(region))
                 end
-                local divider = math.max(174, 36 + math.max(measure(checks.autoHeader.caption),
-                    measure(checks.hoverShade.caption), measure(checks.winSound.caption)))
-                for _, key in ipairs({"tintItems", "lockList"}) do
-                    local button = checks[key]
-                    button:ClearAllPoints()
-                    button:SetPoint("TOPLEFT", divider, key == "lockList" and -40 or -60)
-                end
+                local divider = math.max(174, 36 + math.max(measure(checks.hoverShade.caption), measure(checks.winSound.caption), measure(checks.lockList.caption)))
+                checks.tintItems:SetPoint("TOPLEFT", divider, -40)
                 local edge = 0
                 for _, words in pairs(borders) do edge = math.max(edge, measure(border.text, Label(unpack(words)))) end
                 self.language:SetWidth(math.max(84, measure(self.language.label)))
@@ -654,7 +630,7 @@ function ns.CreateOptions(ui, main, hist, details)
                 local header = 40 + style:GetWidth() + math.max(measure(back.text, Label("List settings", "Вид списка")),
                     measure(back.text, Label("Back", "Назад")))
                 local width = math.max(MAIN_WIDTH, self.generalWidth(), 137 + self.language:GetWidth() + self.fontField:GetWidth(),
-                    divider + 40 + math.max(measure(checks.tintItems.caption), measure(checks.lockList.caption), listen:GetWidth()),
+                    divider + 40 + math.max(measure(checks.tintItems.caption), listen:GetWidth()),
                     44 + math.max(measure(fresh.caption), measure(checks.compactItems.caption)),
                     header + main:MinimumNavigationWidth(),
                     215 + measure(backgroundLabel), 174 + measure(opacityLabel) + measure(percent, "100%"),
@@ -666,8 +642,8 @@ function ns.CreateOptions(ui, main, hist, details)
                     button:SetPoint("TOP", page, "TOPLEFT", 3 + step * (i - 0.5), -2)
                     button:SetWidth(step - 6)
                 end
-                if main.auxWidth and width > main.auxWidth then ui.KeepMainTopRight(width, true) end
                 main:EnterAuxiliary(width, 164)
+                main:PlaceActions(back, style, true)
             end
             local function showPanel(panel)
                 opts.appearancePicker:Hide()
@@ -681,6 +657,7 @@ function ns.CreateOptions(ui, main, hist, details)
                     for key, button in pairs(checks) do button:SetChecked(ui.db[key]) end
                 end
                 back.RefreshLabel()
+                main:PlaceActions(back, style, true)
             end
             function opts:ShowListSettings(show)
                 showPanel(show and controls or general)

@@ -456,7 +456,7 @@ do
     do
         local preview = assert(LootRollsPlusSettingPreview, "missing list setting preview")
         local function event(button, name) button:GetScript(name)(button) end
-        for _, name in ipairs({"FreshGroup", "CompactItems", "AutoHeader", "HoverShade", "TintItems", "LockList", "WinSound", "ResetSize", "Listen"}) do
+        for _, name in ipairs({"FreshGroup", "CompactItems", "HoverShade", "TintItems", "LockList", "WinSound", "ResetSize", "Listen"}) do
             local button = _G["LootRollsPlus" .. name]
             local old = {}
             for key, value in pairs(db) do old[key] = value end
@@ -478,17 +478,13 @@ do
             elseif name == "FreshGroup" then
                 assert(off.rows[2]:IsShown() and not on.rows[2]:IsShown())
                 assert(off.rows[1].label:GetText() == on.rows[1].label:GetText())
-            elseif name == "AutoHeader" or name == "HoverShade" then
-                assert(not off:IsShown() and on:IsShown() and not on.header:IsShown())
+            elseif name == "HoverShade" then
+                assert(not off:IsShown() and on:IsShown())
                 local alpha = on.background[4]
                 animate(preview, 1.6)
-                if name == "AutoHeader" then
-                    assert(on.header:IsShown() and on.rows[1]:IsShown())
-                else
-                    assert(on.background[4] == 0.96 and alpha < 0.96)
-                end
+                assert(on.background[4] == 0.96 and alpha < 0.96)
                 animate(preview, 1.6)
-                assert(not on.header:IsShown() and on.background[4] == alpha)
+                assert(on.background[4] == alpha)
             elseif name == "LockList" then
                 local x, fixed = off.lastPoint[4], on.lastPoint[4]
                 animate(preview, 0.3)
@@ -503,10 +499,10 @@ do
             for key, value in pairs(old) do assert(db[key] == value) end
         end
         event(LootRollsPlusLockList, "OnEnter")
-        event(LootRollsPlusAutoHeader, "OnEnter")
+        event(LootRollsPlusHoverShade, "OnEnter")
         event(LootRollsPlusLockList, "OnLeave")
-        assert(preview.owner == LootRollsPlusAutoHeader)
-        event(LootRollsPlusAutoHeader, "OnHide")
+        assert(preview.owner == LootRollsPlusHoverShade)
+        event(LootRollsPlusHoverShade, "OnHide")
         assert(not preview:IsShown())
     end
     LootRollsPlusFreshGroup:SetChecked(true)
@@ -585,6 +581,17 @@ do
         point = main.lastPoint
         assert(point[1] == "TOPLEFT" and point[4] == 4 and point[5] >= main:GetHeight(),
             "at the left edge, expand from the fixed left side and keep the bottom visible")
+        local historyTab = LootRollsPlusHistoryTab
+        assert(point[4] + main:GetWidth() + (historyTab.lastPoint[4] or historyTab.lastPoint[2]) == 309 - 4,
+            "expanding History to the right must leave all three tabs under the cursor")
+        assert(not LootRollsPlusHistorySearchBox:IsShown())
+        local function press(btn) btn:GetScript("OnClick")(btn) end
+        press(LootRollsPlusHistorySearchButton)
+        assert(LootRollsPlusHistorySearchBox:IsVisible())
+        press(LootRollsPlusOptionsTab)
+        press(historyTab)
+        assert(LootRollsPlusHistory:IsVisible() and not LootRollsPlusHistorySearchBox:IsShown(),
+            "a direct History click shows dates even after leaving a search for Options")
         SlashCmdList.LOOTROLLSPLUS("pos")
         point = main.lastPoint
         assert(point[1] == "TOPRIGHT" and point[3] == "CENTER" and point[4] == 930 / 2 - 8,
@@ -1619,9 +1626,9 @@ do
         "compact mode should use spare width for player names")
     frame.mockRight, frame.mockTop = 269, 62
     SlashCmdList.LOOTROLLSPLUS("history")
-    assert(frame:GetWidth() == 430 and frame:GetHeight() >= 153)
-    assert(frame.lastPoint[1] == "TOPLEFT" and frame.lastPoint[5] >= 153)
-    frame.mockRight, frame.mockTop = 434, 153
+    assert(frame:GetWidth() == 430 and frame:GetHeight() == 128)
+    assert(frame.lastPoint[1] == "TOPLEFT" and frame.lastPoint[5] >= 128)
+    frame.mockRight, frame.mockTop = 434, 128
     frame:SaveListPosition()
     assert(settings.pos[3] == 269 and settings.pos[4] == 62, "temporary expansion must not move the saved list")
     SlashCmdList.LOOTROLLSPLUS("history")
@@ -2962,15 +2969,18 @@ do
     print = previousPrint
 end
 
+LootRollsPlusDB.autoHeader = true
 LootRollsPlusDB.historyHeight = math.huge
 LootRollsPlusDB.maxDays = "invalid"
 LootRollsPlusDB.pos = {"wrong point", "CENTER", math.huge, 0}
 shortEntries[#shortEntries + 1] = {link = "bad link", rolls = {}}
 LootRollsPlusCharDB.days = {[shortDate] = shortEntries, [17] = "invalid"}
 loadAddon(true)
+assert(not LootRollsPlusAutoHeader and not LootRollsPlusDB.autoHeader)
+assert(LootRollsPlusHistoryTab.alpha ~= 0 and LootRollsPlusOptionsTab.alpha ~= 0 and LootRollsPlusSummaryTab.alpha ~= 0)
 local recoveredHeight = LootRollsPlusFrame:GetHeight()
 history = openHistory()
-assert(not LootRollsPlusDB.historyHeight and not LootRollsPlusDB.windowHeight and history:GetHeight() == math.max(153, recoveredHeight))
+assert(not LootRollsPlusDB.historyHeight and not LootRollsPlusDB.windowHeight and history:GetHeight() == math.max(128, recoveredHeight))
 assert(LootRollsPlusDB.maxDays == 365 and LootRollsPlusCharDB.days[shortDate] == shortEntries)
 assert(nextVisibleRow(LootRollsPlusHistoryScroll.scrollChild).entry == shortEntries[1])
 assert(shortEntries[#shortEntries].link ~= "bad link")

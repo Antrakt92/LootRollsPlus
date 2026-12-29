@@ -7,14 +7,14 @@ function ns.CreateHistoryView(ui, main)
     local histBtn, summaryBtn, grip = ui.histBtn, main.summaryButton, ui.grip
     local histRows, dayKeys, pendingItems = ui.historyRows, ui.dayKeys, ui.items
     local L, ROW_H = ui.labels, ui.rowHeight
-    local HISTORY_WIDTH = 430
+    local HISTORY_WIDTH, HISTORY_MIN_HEIGHT = 430, 128
     local BuildDayList
     local HISTORY_TOP, HISTORY_BOTTOM, HISTORY_SEARCH_HEIGHT = 22, 18, 23
     local SEARCH_PAGE_SIZE = 60
     local hist = CreateFrame("Frame", "LootRollsPlusHistory", main)
     main.history = hist
     hist:SetPoint("TOPLEFT")
-    hist:SetSize(HISTORY_WIDTH, 153)
+    hist:SetSize(HISTORY_WIDTH, HISTORY_MIN_HEIGHT)
     hist:Hide()
     tinsert(UISpecialFrames, "LootRollsPlusHistory")
 
@@ -105,7 +105,8 @@ function ns.CreateHistoryView(ui, main)
         if hist.totals then
             main:EnterSummary()
         else
-            main:EnterAuxiliary(HISTORY_WIDTH, 153)
+            main:EnterAuxiliary(HISTORY_WIDTH, HISTORY_MIN_HEIGHT)
+            main:PlaceActions(hist.searchButton, hist.myWins)
         end
         hist:SetWidth(main:GetWidth())
     end
@@ -486,7 +487,6 @@ function ns.CreateHistoryView(ui, main)
     end
 
     hist.myWins = ui.TextButton(function() return Label("My wins", "Мои выигрыши") end, hist, "LootRollsPlusMyWins")
-    hist.myWins:SetPoint("RIGHT", summaryBtn, "LEFT", -4, 0)
     hist.myWins:SetScript("OnClick", function(self)
         self.active = not self.active
         ui.PaintButton(self)
@@ -512,7 +512,6 @@ function ns.CreateHistoryView(ui, main)
     do
         local button = ui.TextButton(function() return Label("Search", "Поиск") end, hist, "LootRollsPlusHistorySearchButton")
         hist.searchButton = button
-        button:SetPoint("RIGHT", hist.myWins, "LEFT", -4, 0)
         local box = CreateFrame("EditBox", "LootRollsPlusHistorySearchBox", hist, "SearchBoxTemplate")
         ns.Appearance.Track(box)
         if box.Instructions then
@@ -723,9 +722,9 @@ function ns.CreateHistoryView(ui, main)
         end
     end
 
-    function hist.Toggle(totals)
+    function hist.Toggle(totals, showDates)
         totals = totals == true
-        local saved = not totals and main.options.savedSearch
+        local saved = not showDates and not totals and main.options.savedSearch
         main.options:Hide()
         if hist:IsShown() and hist.totals ~= totals then hist:Hide() end
         if hist:IsShown() then
@@ -755,7 +754,7 @@ function ns.CreateHistoryView(ui, main)
             if not totals and not hist.searchTerms then hist.searchDateOffset, hist.searchDate = nil, nil end
         end
     end
-    histBtn:SetScript("OnClick", function() hist.Toggle() end)
+    histBtn:SetScript("OnClick", function() hist.Toggle(false, true) end)
     summaryBtn:SetScript("OnClick", function() hist.Toggle(true) end)
 
     local function MarkTab(totals, active)

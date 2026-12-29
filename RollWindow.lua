@@ -66,6 +66,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
 
     local function KeepMainTopRight(targetWidth, onlyIfOutside, targetHeight)
         local right, top = ns.ReadAPI(main.GetRight, main), ns.ReadAPI(main.GetTop, main)
+        if targetWidth and main.listAnchor then right, top = unpack(main.listAnchor) end
         if not finite(right) or not finite(top) then return end
         local width, height = ns.ReadAPI(UIParent.GetWidth, UIParent), ns.ReadAPI(UIParent.GetHeight, UIParent)
         if not finite(width) or not finite(height) or width <= 0 or height <= 0 then return end
@@ -75,8 +76,9 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         main:ClearAllPoints()
         if targetWidth and right < targetWidth and width >= targetWidth then
             -- Near the left edge, expand from the left so closing History restores the list.
-            local left = math.max(0, math.min(right - main:GetWidth(), width - targetWidth))
+            local left = math.max(0, math.min(right - (main.listWidth or main:GetWidth()), width - targetWidth))
             main:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, y)
+            return math.max(0, left + targetWidth - right)
         else
             main:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", x, y)
         end
@@ -86,9 +88,13 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         if ui.db and ui.db.lockList then return end
         self:StopMovingOrSizing()
         self.listAnchor = nil
-        if self.history:IsShown() or self.options:IsShown() then KeepMainTopRight() end
+        if self.history:IsShown() or self.options:IsShown() then
+            KeepMainTopRight()
+            local right, top = ns.ReadAPI(self.GetRight, self), ns.ReadAPI(self.GetTop, self)
+            if finite(right) and finite(top) then self.listAnchor = {right - (self.tabInset or 0), top} end
+        end
         if self.options:IsShown() then self.options.appearancePicker:Relayout() end
-        SaveMainPosition()
+        self:SaveListPosition()
     end)
 
     do
@@ -185,18 +191,13 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         button.bg:SetAllPoints()
         button.symbol = CreateFrame("Frame", nil, button)
         button.symbol:SetAllPoints()
-        function button.DrawSymbol(parent)
-            local parts = {}
-            for i, line in ipairs(strokes) do
-                local part = parent:CreateTexture(nil, "ARTWORK")
-                part:SetSize(line[3], line[4])
-                part:SetPoint("CENTER", line[1], line[2])
-                part:SetColorTexture(0.82, 0.88, 0.95, 1)
-                parts[i] = part
-            end
-            return parts
+        button.strokes = {}
+        for i, line in ipairs(strokes) do
+            local part = button.symbol:CreateTexture(nil, "ARTWORK")
+            part:SetSize(line[3], line[4])
+            part:SetPoint("CENTER", line[1], line[2])
+            button.strokes[i] = part
         end
-        button.strokes = button.DrawSymbol(button.symbol)
         button:SetScript("OnEnter", function(self)
             self.hovered = true
             PaintButton(self)
@@ -219,7 +220,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
 
     local histBtn = Tab("LootRollsPlusHistoryTab", function() return L.history end,
         {{-5,4,2,2}, {-5,0,2,2}, {-5,-4,2,2}, {2,4,9,2}, {2,0,9,2}, {2,-4,9,2}})
-    histBtn:SetPoint("TOPRIGHT", -4, -3)
+    histBtn:SetPoint("TOPRIGHT", main, "TOPRIGHT", -4, -3)
 
     local optBtn = Tab("LootRollsPlusOptionsTab", function() return L.options end,
         {{0,3,13,2}, {0,-3,13,2}, {-3,3,3,5}, {3,-3,3,5}})
@@ -280,22 +281,14 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         main.rule:SetPoint("TOPLEFT", 5, -20)
         main.rule:SetPoint("TOPRIGHT", -5, -20)
         main.rule:SetHeight(1)
-        function main:HeaderVisibility(over)
-            local visible = self.auxWidth or not ui.db or not ui.db.autoHeader or over or self.more:IsShown()
-            local alpha = visible and 1 or 0
-            for _, item in ipairs({self.title, self.quick, self.rule, histBtn, optBtn, self.summaryButton}) do
-                item:SetAlpha(alpha)
-            end
-        end
         function main:SyncHover(force)
             local over = ns.CleanValue(ns.ReadAPI(self.IsMouseOver, self), "boolean") == true
             if force or self.lastHover ~= over then
                 self.lastHover = over
-                self:HeaderVisibility(over)
                 if ui.db.hoverShade then self:ApplyListStyle() end
             end
         end
-        function main:WatchHeader(elapsed)
+        function main:WatchHover(elapsed)
             self.hoverElapsed = (self.hoverElapsed or 0) + elapsed
             if self.hoverElapsed < 0.08 then return end
             self.hoverElapsed = 0
@@ -342,12 +335,14 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         if not self.auxWidth then
             local right, top = ns.ReadAPI(self.GetRight, self), ns.ReadAPI(self.GetTop, self)
             if finite(right) and finite(top) then self.listAnchor = {right, top} end
-            KeepMainTopRight(width, false, math.max(minHeight, self:GetHeight()))
         end
+        if self.auxWidth ~= width then
+            self.tabInset = KeepMainTopRight(width, false, math.max(minHeight, self:GetHeight())) or 0
+        end
+        histBtn:SetPoint("TOPRIGHT", self, "TOPRIGHT", -4 - self.tabInset, -3)
         self.auxWidth, self.auxMin, self.auxResizable = width, minHeight, minWidth ~= nil
         self.minWidth, self.maxWidth = minWidth, maximum
         self:SetScript("OnUpdate", nil)
-        self:HeaderVisibility(true)
         self.summaryButton:Show()
         self.context:Hide()
         self.quick:Hide()
@@ -360,11 +355,38 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         self.title:SetShown(false)
     end
 
+    -- If the list is close to the left edge, extra controls can use the space
+    -- to the right of the tabs. Never put Search under the original History hit area.
+    function main:PlaceActions(first, second, alignLeft)
+        local inset = self.tabInset or 0
+        local left = self:GetWidth() - inset - self:MinimumNavigationWidth() - 19
+        local pair = first:GetWidth() + second:GetWidth() + 4
+        first:ClearAllPoints()
+        second:ClearAllPoints()
+        if pair <= left or inset == 0 then
+            if alignLeft then
+                first:SetPoint("TOPLEFT", self, "TOPLEFT", 4, -3)
+                second:SetPoint("LEFT", first, "RIGHT", 4, 0)
+            else
+                second:SetPoint("RIGHT", self.summaryButton, "LEFT", -4, 0)
+                first:SetPoint("RIGHT", second, "LEFT", -4, 0)
+            end
+        elseif pair <= inset - 4 then
+            first:SetPoint("LEFT", histBtn, "RIGHT", 4, 0)
+            second:SetPoint("LEFT", first, "RIGHT", 4, 0)
+        else
+            first:SetPoint("TOPLEFT", self, "TOPLEFT", 4, -3)
+            second:SetPoint("TOPRIGHT", self, "TOPRIGHT", -4, -3)
+        end
+    end
+
     function main:EnterSummary()
         self:EnterAuxiliary(self.listWidth or self:GetWidth(), ListPadding() + ROW_H, self.listMinimum or 190)
     end
 
     function main:LeaveAuxiliary()
+        self.tabInset = nil
+        histBtn:SetPoint("TOPRIGHT", self, "TOPRIGHT", -4, -3)
         self.auxWidth, self.auxMin, self.auxResizable, self.minWidth = nil, nil, nil, nil
         self:ApplyListStyle()
         self:RefreshListLayout()
@@ -450,7 +472,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         main.summaryButton:Show()
         main.rule:Show()
         main:SyncHover(true)
-        main:SetScript("OnUpdate", (ui.db.autoHeader or ui.db.hoverShade) and main.WatchHeader or nil)
+        main:SetScript("OnUpdate", ui.db.hoverShade and main.WatchHover or nil)
         if main.resize then
             local size = ui.db.compactItems and 10 or 15
             main.resize:SetSize(size, size)

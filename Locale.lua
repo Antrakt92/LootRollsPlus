@@ -57,7 +57,6 @@ Previous group|Vorige Gruppe|Grupo anterior|Groupe précédent|Gruppo precedente
 Mouse away|Maus außerhalb|Cursor fuera|Hors fenêtre|Cursore fuori|Cursor fora|마우스 밖|鼠标移开|滑鼠移出|カーソルなし
 Mouse over|Maus darüber|Cursor encima|Au survol|Al passaggio|Ao passar o mouse|마우스 올림|鼠标悬停|滑鼠移入|カーソルあり
 Hover over the icon for item details.|Maus über das Symbol für Gegenstandsdetails.|Pasa el cursor por el icono para ver los detalles.|Survolez l’icône pour voir les détails.|Passa sull’icona per i dettagli.|Passe o mouse no ícone para ver detalhes.|아이콘에 마우스를 올리면 상세 정보가 표시됩니다.|悬停在图标上查看物品详情。|滑鼠移到圖示上可查看物品資訊。|アイコンにカーソルを合わせると詳細を表示します。
-The title and buttons appear on hover.|Titel und Tasten erscheinen bei Mauskontakt.|El título y los botones aparecen al pasar el cursor.|Le titre et les boutons apparaissent au survol.|Titolo e pulsanti appaiono al passaggio del mouse.|O título e os botões aparecem ao passar o mouse.|마우스를 올리면 제목과 버튼이 나타납니다.|悬停时显示标题和按钮。|滑鼠移入時顯示標題和按鈕。|カーソルを合わせるとタイトルとボタンを表示します。
 On hover, opacity rises to at least 96%.|Bei Mauskontakt steigt die Deckkraft auf mindestens 96 %.|Al pasar el cursor, la opacidad sube al 96 % como mínimo.|Au survol, l’opacité passe à 96 % minimum.|Al passaggio del mouse l’opacità sale almeno al 96%.|Ao passar o mouse, a opacidade sobe para pelo menos 96%.|마우스를 올리면 불투명도가 최소 96%가 됩니다.|悬停时不透明度至少为 96%。|滑鼠移入時不透明度至少為 96%。|カーソルを合わせると不透明度が最低96%になります。
 Already at 96% or higher. Lower opacity in Style to see the effect.|Schon bei 96 % oder mehr. Deckkraft unter Darstellung verringern.|Ya está al 96 % o más. Reduce la opacidad en Estilo.|Déjà à 96 % ou plus. Réduisez l’opacité dans Style.|Già al 96% o più. Riduci l’opacità in Stile.|Já está em 96% ou mais. Reduza a opacidade em Estilo.|이미 96% 이상입니다. 스타일에서 불투명도를 낮추세요.|已达到 96% 或更高。请在样式中降低不透明度。|已達 96% 以上。請在樣式中降低不透明度。|すでに96%以上です。スタイルで不透明度を下げてください。
 The icon border shows item quality.|Der Symbolrahmen zeigt die Gegenstandsqualität.|El borde del icono indica la calidad.|Le contour de l’icône indique la qualité.|Il bordo dell’icona indica la qualità.|A borda do ícone indica a qualidade.|아이콘 테두리가 아이템 등급을 표시합니다.|图标边框显示物品品质。|圖示邊框顯示物品品質。|アイコンの枠で品質を表示します。
@@ -80,7 +79,6 @@ Thick|Dick|Grueso|Épaisse|Spesso|Grossa|두껍게|粗|粗|太い
 Reset appearance|Ansicht zurücksetzen|Restablecer aspecto|Rétablir l’apparence|Ripristina aspetto|Restaurar aparência|모양 초기화|重置外观|重設外觀|外観をリセット
 Reset size|Größe zurücksetzen|Restablecer tamaño|Rétablir la taille|Ripristina dimensioni|Restaurar tamanho|크기 초기화|重置大小|重設大小|サイズをリセット
 Style|Darstellung|Estilo|Style|Stile|Estilo|스타일|样式|樣式|スタイル
-Header on hover|Titel bei Mauskontakt|Título al pasar el ratón|En-tête au survol|Titolo al passaggio|Título sob o cursor|마우스 오버 시 제목 표시|悬停时显示标题栏|滑鼠移入時顯示標題列|ホバー時に見出しを表示
 Darken on hover|Bei Mauskontakt abdunkeln|Oscurecer al pasar el ratón|Assombrir au survol|Scurisci al passaggio|Escurecer sob o cursor|마우스 오버 시 어둡게|悬停时加深背景|滑鼠移入時加深背景|ホバー時に暗くする
 Quality color|Qualitätsfarbe|Color de calidad|Couleur de qualité|Colore qualità|Cor da qualidade|품질 색상|品质颜色|品質顏色|品質の色
 Lock window|Fenster fixieren|Fijar ventana|Verrouiller|Blocca finestra|Fixar janela|창 잠금|锁定窗口|鎖定視窗|ウィンドウ固定

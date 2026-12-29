@@ -52,7 +52,7 @@ Open **List settings** from **Options** or **Settings → AddOns → Loot Rolls 
 - Click the bar chart for **Summary**, the sliders for **Options**, or the list for **History**.
 - **Summary** shows who won by Need or Greed in the latest tracked group. It shares the list’s size. In a narrow or short window, the die and coin show Need and Greed wins. The gold number is the total. Scroll with the mouse wheel to see more players. Before the first group is recorded, the summary shows the most recent date with rolls.
 - Drag the bottom-right corner to resize the list down to a single row. Compact and expanded lists remember their widths separately. Right-click the corner to restore automatic height. **Lock window** prevents moving and resizing.
-- Open **Options → Style** to choose Midnight, Minimal or Blizzard and adjust the background, opacity and border. **List settings** also lets you show the header only on hover, darken the list on hover or play a sound when you win.
+- Open **Options → Style** to choose Midnight, Minimal or Blizzard and adjust the background, opacity and border. **List settings** also lets you darken the list on hover or play a sound when you win.
 
 ## Installation
 
