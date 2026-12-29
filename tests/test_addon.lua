@@ -9,7 +9,7 @@ local methods = {
     "SetBackdrop", "SetBackdropColor", "SetBackdropBorderColor", "SetPoint", "ClearAllPoints",
     "SetTexCoord", "SetJustifyH", "SetWordWrap", "SetVertexColor", "SetTexture", "SetRotation",
     "SetHighlightTexture", "SetMovable", "EnableMouse", "RegisterForDrag", "SetClampedToScreen",
-    "StartMoving", "StopMovingOrSizing", "SetFrameStrata", "SetTextColor", "SetAllPoints",
+    "StartMoving", "StopMovingOrSizing", "SetTextColor", "SetAllPoints",
     "SetColorTexture", "SetVerticalScroll", "SetChecked", "SetAlpha", "SetFontObject",
     "SetJustifyV", "SetMaxLines", "SetNormalFontObject", "SetHighlightFontObject",
     "SetResizable", "SetMinResize", "SetNormalTexture", "RegisterForClicks", "SetAutoFocus", "SetHitRectInsets",
@@ -19,6 +19,10 @@ for _, name in ipairs(methods) do widget[name] = noop end
 function widget:SetUserPlaced(placed) self.userPlaced = placed end
 function widget:SetDontSavePosition(value) self.skipClientLayout = value end
 function widget:SetClampedToScreen(value) self.clamped = value end
+function widget:SetFrameStrata(value) self.strata = value end
+function widget:GetFrameStrata()
+    return self.strata or (self.parent and self.parent:GetFrameStrata()) or "LOW"
+end
 function widget:SetWidth(w) self.width = w end
 function widget:EnableMouse(enabled) self.mouseEnabled = enabled end
 function widget:SetMouseMotionEnabled(enabled) self.motionEnabled = enabled end
@@ -428,6 +432,17 @@ contains(legacy.player.value, "LegacyPerson")
 do
     local function press(btn) btn:GetScript("OnClick")(btn) end
     local main, db = LootRollsPlusFrame, LootRollsPlusDB
+    local normal = main:GetFrameStrata()
+    for _, tab in ipairs({LootRollsPlusHistoryTab, LootRollsPlusSummaryTab, LootRollsPlusOptionsTab}) do
+        press(tab)
+        assert(main:GetFrameStrata() == "DIALOG" and tab:GetFrameStrata() == "DIALOG",
+            "the whole window, including the header, must sit above HUD controls")
+    end
+    assert(LootRollsPlusOptionsFont:GetFrameStrata() == "DIALOG")
+    assert(LootRollsPlusOptionsAppearancePicker:GetFrameStrata() == "FULLSCREEN_DIALOG")
+    press(LootRollsPlusOptionsTab)
+    press(LootRollsPlusSummaryTab)
+    assert(main:GetFrameStrata() == normal and legacy:IsVisible(), "closing restores the ordinary list layer")
     press(LootRollsPlusOptionsTab)
     assert(LootRollsPlusListSettings and LootRollsPlusListSettings:IsVisible(), "missing list settings")
     assert(main.background[4] >= 0.95, "Options must obscure text from underlying windows")

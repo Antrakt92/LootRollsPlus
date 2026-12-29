@@ -377,10 +377,13 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         self:SetWidth(width)
     end
 
+    local listStrata = main:GetFrameStrata()
     function main:EnterAuxiliary(width, minHeight, minWidth)
         local maximum = minWidth and WidthLimit(minWidth) or width
         if minWidth then width = math.max(minWidth, math.min(width, maximum)) end
         if not self.auxWidth then
+            -- The backdrop and navigation live on the shared window.
+            self:SetFrameStrata("DIALOG")
             local right, top = ns.ReadAPI(self.GetRight, self), ns.ReadAPI(self.GetTop, self)
             if finite(right) and finite(top) then self.listAnchor = {right, top} end
         end
@@ -432,6 +435,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
     end
 
     function main:LeaveAuxiliary()
+        self:SetFrameStrata(listStrata)
         self.tabInset = nil
         histBtn:SetPoint("TOPRIGHT", self, "TOPRIGHT", -TAB_RIGHT, -3)
         self.auxWidth, self.auxMin, self.auxResizable, self.minWidth = nil, nil, nil, nil

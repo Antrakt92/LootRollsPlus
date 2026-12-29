@@ -21,7 +21,7 @@
 - In **Options → Style**, hover over **Midnight**, **Minimal**, **Blizzard** or a color swatch to preview sample rolls. Click to apply. Choose background and border colors, set opacity from 0 to 100%, and pick a thin, thick or hidden border.
 - **Darken on hover** makes a transparent list easier to read. **Quality color** adds item-quality borders to icons. **Lock window** prevents moving and resizing. Hover over the settings to see examples.
 - Turn on **Win sound** for an audible cue when you win. Click **Listen** to try it.
-- List colors carry over to Summary, Options and History. Those views keep a readable background even when the roll list is transparent.
+- Summary, Options and History open above the player portrait and action bars. They use your list colors and keep a readable background even when the roll list is transparent.
 - The font menu matches the height of Options and loads more Antrakt Fonts choices on first use. When you preview a wide font or language, Options expands away from the pointer. The menu stays put and the window comes back on screen when you select or cancel.
 - Improved spacing for translated controls and font support in tooltips. Fixed a saved setting that could hide the window in **Always** mode.
 
