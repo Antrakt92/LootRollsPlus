@@ -109,6 +109,14 @@ do
     for _, name in ipairs({"Mage Frost", "Mage-Realm"}) do
         local full = drop(vote(name, "A"))
         full.rolls[1].type = "greed"
+        local disputed = drop(vote("Bear", "B"), vote("Mage", "A"))
+        disputed.rolls[3] = full.rolls[1]
+        local remaining, lookup = stats(disputed)
+        assert(#remaining == 1 and not lookup.Mage and not lookup[name],
+            "conflicting votes under two confirmed spellings must not leave an empty player")
+        local special = drop(vote("Bear", "B"), vote("Mage", "A"))
+        special.rolls[2].type = "disenchant"
+        assert(#stats(disputed, special) == 2, "independent special votes still count as participation")
         for _, order in ipairs({{short, full}, {full, short}}) do
             local rows, index = stats(unpack(order))
             local player = rows[1]
@@ -184,6 +192,22 @@ do
     rows = stats(separate)
     assert(#rows == 1 and rows[1].need == 1 and rows[1].needWon == 1,
         "a separate winner without a choice still has the same player's recorded vote")
+    separate.inspections.Mage = {atDrop = true, guid = "A"}
+    local function search(query, identity)
+        return History.SearchPage({[day] = {separate}}, {day}, History.SearchTerms(query),
+            1, 10, nil, nil, true, identity)
+    end
+    local hits = search("frost")
+    assert(#hits == 1 and not hits[1].participant, "verified winner alias must match Need without a loss label")
+    assert(#search("frost", function() return false end) == 0)
+    separate.inspections.Mage.guid = "B"
+    assert(#search("frost") == 0 and search("mage")[1].participant == separate.rolls[1])
+    separate.inspections.Mage.guid = "A"
+    separate.winnerClass = "PRIEST"
+    assert(#search("frost") == 0)
+    separate.winnerClass = nil
+    separate.rolls[2] = vote("Mage")
+    assert(#search("frost") == 0)
 end
 
 local function dateKey(timestamp)
@@ -563,9 +587,11 @@ local damaged = {
 }
 local intact = {link = link, t = 12, visit = validVisit, rolls = {{name = "Self", type = "undecided"}}}
 local damagedRows = {false, damaged, {link = link, t = 1001}, ["bad"] = {}, [9] = intact}
+damaged.winnerType, intact.winnerType = "pass", "undecided"
 local damagedDays = {[day] = damagedRows, ["wrong-key"] = {}, ["2026-02-30"] = {intact}, [17] = true}
 History.NormalizeDays(damagedDays, dateKey)
 assert(damagedDays[day] == damagedRows and #damagedRows == 2)
+assert(not damaged.winnerType and not intact.winnerType, "a pass or undecided choice cannot win")
 assert(damagedRows[1] == damaged and damagedRows[2] == intact and intact.visit == validVisit)
 assert(not damagedDays["wrong-key"] and not damagedDays["2026-02-30"] and not damagedDays[17])
 assert(not damaged.done and not damaged.winner and not damaged.winnerValue and not damaged.sourceName and not damaged.visit)

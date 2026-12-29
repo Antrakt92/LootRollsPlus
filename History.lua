@@ -155,6 +155,7 @@ function History.NormalizeDays(days, dateKey)
         entry.winner, entry.winnerClass = plainText(entry.winner), plainText(entry.winnerClass)
         entry.verifiedWinnerClass = plainText(entry.verifiedWinnerClass)
         entry.winnerType, entry.winnerValue = knownRollType(entry.winnerType), resultValue(entry.winnerValue)
+        if entry.winnerType == "pass" or entry.winnerType == "undecided" then entry.winnerType = nil end
         entry.sourceName = plainText(entry.sourceName)
         for _, field in ipairs(entryFlags) do entry[field] = clean(entry[field], "boolean") end
         local visit = clean(entry.visit, "table")
@@ -510,6 +511,26 @@ local function votes(entry)
     return players, winner
 end
 
+-- A separate winner can have a longer name than the matching roster vote.
+-- Do not infer identity from spelling, or rewrite either saved record.
+function History.WinnerAlias(entry, participantGUID)
+    local winner = entry.winner
+    if not winner or not entry.done or entry.ambiguous or entry.stale or entry.allpassed then return end
+    local guid = participantIdentity(entry, winner, participantGUID)
+    if not guid then return end
+    local match
+    for i, roll in ipairs(entry.rolls or {}) do
+        if roll.name == winner or roll.isWinner then return end
+        if roll.name and participantIdentity(entry, roll.name, participantGUID) == guid then
+            if match or (roll.class and entry.winnerClass and roll.class ~= entry.winnerClass)
+                or (firstName(roll.name) ~= winner and firstName(winner) ~= roll.name) then return end
+            match = i
+        end
+    end
+    local roll = match and entry.rolls[match]
+    if roll and (roll.type == "need" or roll.type == "greed") then return roll, match end
+end
+
 local function voteType(entry, roll, won)
     if won and entry.winnerType then return entry.winnerType end
     if won and roll.type == "pass" then return end
@@ -621,24 +642,24 @@ local function collectStats(days, keys, visit, firstDay, participantGUID)
                 for name, changes in pairs(pair.changes) do
                     local row = players[name]
                     for key, delta in pairs(changes) do row[key] = row[key] + delta end
-                    if not merge and row.need + row.greed + row.pass + row.won + (row.other or 0) == 0 then
-                        players[name] = nil
-                    end
                 end
             end
             if merge then
                 for _, key in ipairs(visitTotals) do full[key] = full[key] + short[key] end
+                full.other = (full.other or 0) + (short.other or 0)
                 full.class = full.class or short.class
                 players[short.name] = full
             end
         end
     end
     for name, row in pairs(players) do
-        if row and row.name == name then
-            row.other = nil
+        if row and row.need + row.greed + row.pass + row.won + (row.other or 0) == 0 then
+            players[name] = nil
+        elseif row and row.name == name then
             rows[#rows + 1] = row
         end
     end
+    for _, row in ipairs(rows) do row.other = nil end
     table.sort(rows, function(a, b)
         if a.need ~= b.need then return a.need > b.need end
         if a.won ~= b.won then return a.won > b.won end
@@ -776,13 +797,20 @@ local function hasCandidate(entry, term, cache)
     return false
 end
 
-local function matchEntry(entry, terms, memo, needOnly, cache)
+local function matchEntry(entry, terms, memo, needOnly, cache, participantGUID)
     local fields, context = searchFields(entry, memo)
     local matches, missing = matchesSearch(fields, terms)
     if not needOnly and matches then return true end
     if missing and not hasCandidate(entry, missing, cache) then return false end
     local roster, winner = votes(entry)
     if not roster then return false end
+    local alias = winner and History.WinnerAlias(entry, participantGUID)
+    if alias then
+        if not needOnly or (entry.winnerType or alias.type) == "need" then
+            if matches or matchesSearch(context .. " " .. foldSearchText(alias.name), terms) then return true end
+        end
+        roster[alias.name] = nil
+    end
     local found
     for name, roll in pairs(roster) do
         if roll and (not needOnly or voteType(entry, roll, name == winner) == "need")
@@ -800,14 +828,14 @@ local function matchEntry(entry, terms, memo, needOnly, cache)
     return false
 end
 
-function History.SearchPage(days, dayKeys, terms, first, limit, include, memo, needOnly)
+function History.SearchPage(days, dayKeys, terms, first, limit, include, memo, needOnly, participantGUID)
     local matches, seen, cache = {}, 0, {}
     for dayIndex = #dayKeys, 1, -1 do
         local day = dayKeys[dayIndex]
         local entries = days[day]
         for index = #entries, 1, -1 do
             local entry = entries[index]
-            local matched, participant = matchEntry(entry, terms, memo, needOnly, cache)
+            local matched, participant = matchEntry(entry, terms, memo, needOnly, cache, participantGUID)
             if matched and (not include or include(entry)) then
                 seen = seen + 1
                 if seen >= first then

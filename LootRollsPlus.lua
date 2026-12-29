@@ -297,6 +297,10 @@ local function RollText(rollType, value)
     return display.ChoiceText(rollType, value) or Label("Result unavailable", "Результат неизвестен")
 end
 
+local function ParticipantGUID(entry, name)
+    return capture:GetParticipantGUID(entry, name)
+end
+
 local function ParticipantLines(e)
     local sorted = {}
     for _, r in ipairs(e.rolls) do sorted[#sorted + 1] = r end
@@ -313,6 +317,10 @@ local function ParticipantLines(e)
             end
         end
         -- Sort the corrected result shown in the tooltip without changing the saved vote.
+        if not index then
+            local _, aliasIndex = ns.History.WinnerAlias(e, ParticipantGUID)
+            index = aliasIndex
+        end
         local vote = sorted[index] or {}
         local choice = e.winnerType or (vote.type ~= "pass" and vote.type or nil)
         local score = e.winnerValue
@@ -421,14 +429,12 @@ local function MakeRow(parent, width, fromMain)
         hoverRow = self
         if self.entry then ShowTooltip(self, self.entry) end
     end)
-    b:SetScript("OnLeave", function(self)
+    local function leaveRow(self)
         if hoverRow == self then hoverRow = nil end
         ReleaseTooltip(self)
-    end)
-    b:SetScript("OnHide", function(self)
-        if hoverRow == self then hoverRow = nil end
-        ReleaseTooltip(self)
-    end)
+    end
+    b:SetScript("OnLeave", leaveRow)
+    b:SetScript("OnHide", leaveRow)
     display.TrackLeftPress(b, function(self)
         return {entry = self.entry, link = self.entry and self.entry.link,
             memberGUID = ns.InspectMemberGUID(self.displayedPlayer, self.displayedClass, self.displayedGUID),
@@ -473,6 +479,13 @@ local function StatusText(e)
         end
     end
     if e.winner or e.winnerType then
+        local alias = not winnerInRolls and ns.History.WinnerAlias(e, ParticipantGUID)
+        if alias then
+            local choice = e.winnerType or alias.type
+            winnerClass = winnerClass or alias.class
+            local score = e.winnerValue or (e.capture ~= "history" and choice == alias.type and alias.value or nil)
+            return RollText(choice, score), CheckGear(e, alias, winnerClass, choice), e.winner, winnerClass
+        end
         if not winnerInRolls and e.winnerType == "need" then
             winnerWarning = CheckGear(e, { name = e.winner, type = "need", class = winnerClass })
         end
@@ -1279,10 +1292,6 @@ local function PlayerClass()
     if ok then return ns.CleanValue(class, "string") end
 end
 
-local function ParticipantGUID(entry, name)
-    return capture:GetParticipantGUID(entry, name)
-end
-
 function ns.IsMyWin(entry)
     local fullName, firstName = ns.GetLootPlayerNames("player")
     local playerGUID = ns.CleanValue(ns.ReadAPI(UnitGUID, "player"), "string")
@@ -1449,7 +1458,7 @@ local function BuildEntries(presentationOnly)
         else
             local function search(start)
                 return ns.History.SearchPage(days, dayKeys, hist.searchTerms, start, SEARCH_PAGE_SIZE,
-                    include, hist.searchMemo, hist.needOnly.active)
+                    include, hist.searchMemo, hist.needOnly.active, ParticipantGUID)
             end
             results, more = search(first)
             if #results == 0 and page > 1 then

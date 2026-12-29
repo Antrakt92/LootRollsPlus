@@ -2387,6 +2387,22 @@ do
         rows, count = results()
         assert(rows[lost] and rows[other] and count == 2)
         click(needOnly)
+        local separate = savedResult(cloth, -1, "Mage Frost", "MAGE", "need")
+        separate.winnerType, separate.winnerValue = nil, nil
+        separate.rolls[1].name, separate.rolls[1].isWinner = "Mage", nil
+        separate.inspections = {Mage = {guid = "Player-Test", atDrop = true},
+            ["Mage Frost"] = {guid = "Player-Test", atDrop = true}}
+        recent[#recent + 1] = separate
+        query("frost")
+        local verified = nextVisibleRow(itemScroll.scrollChild)
+        assert(verified.entry == separate and not verified.participant and not verified.left.value:find("Lost", 1, true))
+        contains(verified.right.value, "Need 99")
+        verified:GetScript("OnEnter")(verified)
+        local _, occurrences = table.concat(tooltip, " "):gsub("Mage", "")
+        assert(occurrences == 1, "a verified alias is one player in the tooltip")
+        verified:GetScript("OnLeave")(verified)
+        table.remove(recent)
+        query("ёж")
         rows, count = results()
         assert(needOnly.active and rows[lost] and count == 1)
         local match = nextVisibleRow(itemScroll.scrollChild)
