@@ -109,39 +109,42 @@ local function IsActive(e)
     return not (e.done or e.closed or e.stale or e.legacy or e.ambiguous)
 end
 
-local function Latest(n, skip)
-    local out = {}
+local function Latest(n, skip, anchor)
+    local rolls = {}
     skip = skip or 0
     local group = db and db.freshGroup == true and ns.groups and ns.groups.id
     for entry in pairs(activeEntries) do
-        if not group or entry.groupID == group then out[#out + 1] = entry end
+        if not group or entry.groupID == group then rolls[#rolls + 1] = entry end
     end
-    table.sort(out, function(a, b)
+    table.sort(rolls, function(a, b)
         if a.t ~= b.t then return a.t > b.t end
         return activeEntries[a] > activeEntries[b]
     end)
-    local active = #out
-    if skip > 0 then
-        for i = 1, #out do out[i] = out[i + skip] end
+    local active, out, position = #rolls, {}, 0
+    -- Keep the first visible item in place while browsing older rolls. If
+    -- pruning removed it, fall back to the requested offset.
+    local function take(entry)
+        if entry == anchor then
+            anchor, skip, out = nil, position, {}
+        end
+        if position >= skip and #out < n then out[#out + 1] = entry end
+        position = position + 1
+        return not anchor and #out == n
     end
-    skip = math.max(0, skip - active)
-    while #out > n do out[#out] = nil end
-    if #out == n then return out, active end
+    for _, entry in ipairs(rolls) do
+        if take(entry) then return out, active, skip end
+    end
     for k = group and 1 or #dayKeys, 1, -1 do
         local list = group and ns.groups.rows or days[dayKeys[k]]
         for i = #list, 1, -1 do
             local entry = list[i]
-            if not activeEntries[entry] then
-                if skip > 0 then
-                    skip = skip - 1
-                else
-                    out[#out + 1] = entry
-                    if #out == n then return out, active end
-                end
-            end
+            if not activeEntries[entry] and take(entry) then return out, active, skip end
         end
     end
-    return out, active
+    -- Scrolling requests one lookahead row. Clamp a large wheel movement
+    -- to the last full page, including when the window was just enlarged.
+    if skip > 0 and #out < n - 1 then return Latest(n, math.max(0, position - n + 1)) end
+    return out, active, skip
 end
 
 local function ItemLine(e)
@@ -780,19 +783,44 @@ local mainRows, histRows = {}, {}
 do
     main.summaryButton = TextButton(function() return Label("Summary", "Итоги") end, main, "LootRollsPlusSummaryTab")
     main.summaryButton:SetPoint("RIGHT", optBtn, "LEFT", -3, 0)
-    main.more = TextButton(function() return main.moreLabel or "+" end, main, "LootRollsPlusMoreRolls")
+    main.more = TextButton(function() return main.moreLabel or "" end, main, "LootRollsPlusMoreRolls")
     main.more:SetPoint("LEFT", main.quick, "RIGHT", 3, 0)
     main.more:Hide()
+    local arrow = {}
+    for i, side in ipairs({-1, 1}) do
+        local stroke = main.more:CreateTexture(nil, "ARTWORK")
+        stroke:SetSize(7, 1.5)
+        stroke:SetPoint("CENTER", side * 2.2, 0)
+        stroke:SetRotation(-side * math.pi / 4)
+        stroke:SetColorTexture(unpack(display.ControlColors.gold))
+        arrow[i] = stroke
+    end
+    function main:UpdateShortcut(missing)
+        self.missing = missing
+        self.moreLabel = self.expanded and "-" or missing > 0 and "+" .. missing or nil
+        self.more.RefreshLabel()
+        for _, stroke in ipairs(arrow) do stroke:SetShown(not self.moreLabel) end
+        self.more:SetShown(self.moreLabel ~= nil or self.skip > 0)
+        if self.more:IsShown() and GameTooltip:IsOwned(self.more) then
+            self.more:GetScript("OnEnter")(self.more)
+        end
+    end
     main.more:SetScript("OnClick", function()
-        main.expanded = not main.expanded and 1 or nil
+        main.expanded = not main.expanded and main.missing > 0 and 1 or nil
         main.skip = 0
         main:RefreshListLayout()
     end)
     main.more:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:AddLine(Label("Active rolls", "Активные роллы"))
-        for _, entry in ipairs(Latest(MAX_VISIBLE)) do
-            if activeEntries[entry] then GameTooltip:AddLine(entry.link) end
+        if main.expanded then
+            GameTooltip:AddLine(Label("Collapse", "Свернуть"))
+        elseif main.missing == 0 then
+            GameTooltip:AddLine(Label("Latest rolls", "Последние роллы"))
+        else
+            GameTooltip:AddLine(Label("Active rolls", "Активные роллы"))
+            for _, entry in ipairs(Latest(MAX_VISIBLE)) do
+                if activeEntries[entry] then GameTooltip:AddLine(entry.link) end
+            end
         end
         GameTooltip:Show()
     end)
@@ -854,7 +882,8 @@ local function ApplyWindowHeight()
     local latest = not db.windowHeight and Latest(DEFAULT_VISIBLE)
     local height = db.windowHeight or WINDOW_PADDING + math.max(1, #latest) * ROW_H
     if main.expanded and not main.auxWidth then
-        height = math.max(height, WINDOW_PADDING + main.expanded * ROW_H)
+        local expanded = math.min(WindowHeightLimit(), WINDOW_PADDING + main.expanded * ROW_H)
+        if expanded > height then height = expanded else main.expanded = nil end
     end
     main:SetHeight(math.min(WindowHeightLimit(), math.max(main.auxMin or MIN_WINDOW_HEIGHT, height)))
 end
@@ -901,8 +930,16 @@ end
 
 function main:FitListWidth(visible)
     local buttons = histBtn:GetWidth() + optBtn:GetWidth() + self.summaryButton:GetWidth() + 38
-    if self.more:IsShown() then buttons = buttons + self.more:GetWidth() + 4 end
-    local minimum = math.max(buttons, db.compactItems and 190 or 245)
+    local minimum = buttons
+    if self.more:IsShown() or self.hasMore then
+        -- Reserve the same space before and after scrolling. The shortcut
+        -- changes between a chevron, an active count and collapse.
+        local width = math.ceil(display.MeasureText(self.more.text, "+99") or 20) + 8
+        if self.moreLabel then width = math.max(width, display.LabelWidth(self.more.text) + 8) end
+        self.more:SetWidth(width)
+        minimum = minimum + width + 4
+    end
+    minimum = math.max(minimum, db.compactItems and 190 or 245)
     for i = 1, visible do minimum = math.max(minimum, mainRows[i].requiredWidth) end
     local screen = ns.ReadAPI(UIParent.GetWidth, UIParent)
     local maximum = math.max(buttons, math.min(600, finite(screen) and screen - 16 or 600))
@@ -920,7 +957,7 @@ function main:FitListWidth(visible)
     for i = 1, visible do mainRows[i]:SetWidth(width - 8) end
 end
 
-local function DrawMain()
+local function DrawMain(scrolling)
     if main.auxWidth or main.options and main.options:IsShown() or main.history and main.history:IsShown() then return end
     if main.expanded then
         local _, active = Latest(1)
@@ -933,17 +970,10 @@ local function DrawMain()
     if main.lastGroup ~= ns.groups.id or main.filtered ~= db.freshGroup then main.skip = 0 end
     main.lastGroup, main.filtered = ns.groups.id, db.freshGroup
     local skip = main.skip or 0
-    local latest, active = Latest(limit + 1, skip)
-    if skip > 0 and #latest < limit then
-        skip = math.max(0, skip - limit + #latest)
-        latest, active = Latest(limit + 1, skip)
-        if #latest == 0 then skip = 0; latest, active = Latest(limit + 1) end
-    end
-    main.skip, main.hasMore = skip, #latest > limit
-    local missing = active - math.min(limit, math.max(0, active - skip))
-    main.moreLabel = main.expanded and "-" or "+" .. missing
-    main.more.RefreshLabel()
-    main.more:SetShown(main.expanded ~= nil or missing > 0)
+    local anchor = not scrolling and skip > 0 and mainRows[1] and mainRows[1].entry
+    local latest, active, offset = Latest(limit + 1, skip, anchor)
+    main.skip, main.hasMore = offset, #latest > limit
+    main:UpdateShortcut(active - math.min(limit, math.max(0, active - offset)))
     main.quick:Show()
     main.summaryButton:Show()
     main.rule:Show()
@@ -976,11 +1006,13 @@ end
 
 main:EnableMouseWheel(true)
 main:SetScript("OnMouseWheel", function(self, delta)
-    if not db or self.auxWidth or self.dragRows or delta == 0 then return end
+    if not db or self.auxWidth or self.dragRows or not finite(delta) or delta == 0 then return end
     if delta < 0 and not self.hasMore then return end
+    if delta > 0 and (self.skip or 0) == 0 then return end
     self.expanded = nil
-    self.skip = math.max(0, (self.skip or 0) + (delta < 0 and 1 or -1))
-    DrawMain()
+    local steps = math.max(1, math.floor(math.abs(delta)))
+    self.skip = math.max(0, (self.skip or 0) + (delta < 0 and steps or -steps))
+    DrawMain(true)
 end)
 
 -- Both tabs resize the same window and share its saved height.

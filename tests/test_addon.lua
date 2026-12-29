@@ -5516,6 +5516,45 @@ do
         fire("GROUP_JOINED", 1, "Party-F")
         assert(not summary:IsShown(), "new group must clear visible totals")
         press(LootRollsPlusHistoryTab)
+        db.freshGroup = true
+        local frame, more = LootRollsPlusFrame, LootRollsPlusMoreRolls
+        local function wheel(delta) frame:GetScript("OnMouseWheel")(frame, delta) end
+        for key = 9930, 9934 do record(key) end
+        press(LootRollsPlusQuickCompact)
+        local restingWidth = frame:GetWidth()
+        wheel(-3)
+        recent(9931)
+        assert(frame:GetWidth() == restingWidth, "scrolling should not shift the compact list")
+        assert(more:IsShown(), "a scrolled list needs a shortcut to the newest roll")
+        wheel(-10)
+        recent(9930)
+        wheel(2)
+        recent(9932)
+        record(9935, true)
+        recent(9932)
+        assert(frame.moreLabel == "+1")
+        assert(frame:GetWidth() == restingWidth, "the active count should fit the same space")
+        press(more)
+        recent(9935)
+        assert(not more:IsShown() and not frame.expanded, "jumping to a visible roll must not show collapse")
+        record(9936, true)
+        press(more)
+        recent(9936, 9935)
+        drops[9936].allPassed = true
+        fire("LOOT_HISTORY_UPDATE_DROP", 20, 9936)
+        recent(9935)
+        assert(not frame.expanded and not more:IsShown(), "collapse disappears once the active rolls fit")
+        wheel(-1)
+        recent(9936)
+        drops[9935].allPassed = true
+        fire("LOOT_HISTORY_UPDATE_DROP", 20, 9935)
+        wheel(-2)
+        record(9937)
+        recent(9934)
+        press(more)
+        recent(9937)
+        assert(not more:IsShown())
+        press(LootRollsPlusQuickCompact)
     end
     verifyRecentGroups()
 end

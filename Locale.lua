@@ -73,6 +73,8 @@ Summary|Übersicht|Resumen|Bilan|Riepilogo|Resumo|요약|汇总|摘要|概要
 No winners yet|Noch keine Gewinner|Aún no hay ganadores|Aucun gagnant pour le moment|Ancora nessun vincitore|Ainda sem vencedores|아직 당첨자 없음|暂无获胜者|暫無獲勝者|まだ獲得者はいません
 Compact list|Kompakte Liste|Lista compacta|Liste compacte|Elenco compatto|Lista compacta|간략 목록|紧凑列表|精簡清單|コンパクトリスト
 Active rolls|Laufende Würfe|Tiradas activas|Jets en cours|Tiri in corso|Rolagens ativas|진행 중인 주사위|正在掷骰|擲骰中|ロール中
+Latest rolls|Neueste Würfe|Últimas tiradas|Derniers jets|Ultimi tiri|Últimas rolagens|최근 주사위|最近的掷骰|最近的擲骰|最新のロール
+Collapse|Einklappen|Contraer|Réduire|Comprimi|Recolher|접기|收起|收合|折りたたむ
 Clear|Löschen|Borrar|Effacer|Cancella|Limpar|삭제|清空|清除|消去
 Cancel|Abbrechen|Cancelar|Annuler|Annulla|Cancelar|취소|取消|取消|キャンセル
 Rolling...|Würfeln…|Tirando…|Jets en cours…|Tiro in corso…|Rolando…|주사위 굴리는 중...|掷骰中…|擲骰中…|ロール中…
