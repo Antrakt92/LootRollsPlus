@@ -1611,6 +1611,17 @@ do
         assert(frame:GetWidth() == 190 and frame:GetHeight() == 43 and not grip:GetScript("OnUpdate"))
         assert(frame.lastPoint[1] == "TOPRIGHT")
         assert(frame.summaryButton.symbol:IsShown())
+        frame.title.mockGlyphWidth = 80 / #"Loot Rolls Plus"
+        frame:FitListWidth(0)
+        assert(frame.title:IsShown() and frame.title:GetText():find("Loot Rolls Plus", 1, true),
+            "an 80-unit title fits between the die and Summary at minimum width")
+        frame.title.mockGlyphWidth = 9
+        frame:FitListWidth(0)
+        assert(frame.title:IsShown() and frame.title:GetText():find("LRP", 1, true))
+        frame.title.mockGlyphWidth = 5
+        frame:FitListWidth(0)
+        assert(frame.title:GetText():find("Loot Rolls Plus", 1, true))
+        frame.title.mockGlyphWidth = nil
         frame.summaryButton:GetScript("OnEnter")(frame.summaryButton)
         assert(GameTooltip:IsOwned(frame.summaryButton))
         frame.summaryButton:GetScript("OnLeave")(frame.summaryButton)

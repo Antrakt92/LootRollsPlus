@@ -7,6 +7,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
     local DEFAULT_VISIBLE, MAX_VISIBLE = 10, 25
     local MAIN_WIDTH = 305
     local SYMBOL_WIDTH = 23
+    local TITLE_LEFT, TAB_RIGHT, TAB_GAP, SUMMARY_GAP = 25, 4, 4, 3
     local WINDOW_PADDING, COMPACT_PADDING = 34, 26
     local function ListPadding()
         return ui.db and ui.db.compactItems and COMPACT_PADDING or WINDOW_PADDING
@@ -105,8 +106,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         main.context:SetPoint("BOTTOMRIGHT", -20, 1)
         main.context:SetJustifyH("LEFT")
         main.context:SetWordWrap(false)
-        title:SetPoint("TOPLEFT", 25, -5)
-        title:SetText("|cffe5edf3Loot Rolls Plus|r")
+        title:SetTextColor(0.90, 0.93, 0.95)
         local quick = CreateFrame("Button", "LootRollsPlusQuickCompact", main)
         quick:SetSize(18, 18)
         quick:SetPoint("TOPLEFT", 4, -2)
@@ -225,11 +225,11 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
 
     local histBtn = Tab("LootRollsPlusHistoryTab", function() return L.history end,
         {{-5,4,2,2}, {-5,0,2,2}, {-5,-4,2,2}, {2,4,9,2}, {2,0,9,2}, {2,-4,9,2}})
-    histBtn:SetPoint("TOPRIGHT", main, "TOPRIGHT", -4, -3)
+    histBtn:SetPoint("TOPRIGHT", main, "TOPRIGHT", -TAB_RIGHT, -3)
 
     local optBtn = Tab("LootRollsPlusOptionsTab", function() return L.options end,
         {{0,3,13,2}, {0,-3,13,2}, {-3,3,3,5}, {3,-3,3,5}})
-    optBtn:SetPoint("RIGHT", histBtn, "LEFT", -4, 0)
+    optBtn:SetPoint("RIGHT", histBtn, "LEFT", -TAB_GAP, 0)
 
     do
         main.summaryButton = Tab("LootRollsPlusSummaryTab", function() return Label("Summary", "Итоги") end,
@@ -237,7 +237,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
                 return ns.groups.id and Label("Wins in the last group", "Выигрыши в последней группе")
                     or Label("Wins on the latest date with rolls", "Выигрыши за последний день с роллами")
             end)
-        main.summaryButton:SetPoint("RIGHT", optBtn, "LEFT", -3, 0)
+        main.summaryButton:SetPoint("RIGHT", optBtn, "LEFT", -SUMMARY_GAP, 0)
         main.more = TextButton(function() return main.moreLabel or "" end, main, "LootRollsPlusMoreRolls")
         main.more:SetPoint("LEFT", main.quick, "RIGHT", 3, 0)
         main.more:Hide()
@@ -305,6 +305,20 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         return 3 * SYMBOL_WIDTH
     end
 
+    function ui.FitListTitle(title, width, shortcut)
+        local left = TITLE_LEFT + (shortcut and shortcut:IsShown() and shortcut:GetWidth() + 3 or 0)
+        local available = width - left - main:MinimumNavigationWidth() - TAB_RIGHT - TAB_GAP - SUMMARY_GAP - 2
+        local name = "Loot Rolls Plus"
+        local measured = display.MeasureText(title, name)
+        if measured and measured > available then name = "LRP" end
+        title:SetPoint("TOPLEFT", left, -5)
+        title:SetWidth(math.max(1, available))
+        title:SetJustifyH("LEFT")
+        title:SetWordWrap(false)
+        title:SetText(name)
+        title:SetShown(available > 0)
+    end
+
     local function FitRows(height)
         return math.max(1, math.min(MAX_VISIBLE, math.floor((height - ListPadding() + 0.01) / ROW_H)))
     end
@@ -344,7 +358,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         if self.auxWidth ~= width then
             self.tabInset = KeepMainTopRight(width, false, math.max(minHeight, self:GetHeight())) or 0
         end
-        histBtn:SetPoint("TOPRIGHT", self, "TOPRIGHT", -4 - self.tabInset, -3)
+        histBtn:SetPoint("TOPRIGHT", self, "TOPRIGHT", -TAB_RIGHT - self.tabInset, -3)
         self.auxWidth, self.auxMin, self.auxResizable = width, minHeight, minWidth ~= nil
         self.minWidth, self.maxWidth = minWidth, maximum
         self:SetScript("OnUpdate", nil)
@@ -381,7 +395,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
             second:SetPoint("LEFT", first, "RIGHT", 4, 0)
         else
             first:SetPoint("TOPLEFT", self, "TOPLEFT", 4, -3)
-            second:SetPoint("TOPRIGHT", self, "TOPRIGHT", -4, -3)
+            second:SetPoint("TOPRIGHT", self, "TOPRIGHT", -TAB_RIGHT, -3)
         end
     end
 
@@ -391,7 +405,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
 
     function main:LeaveAuxiliary()
         self.tabInset = nil
-        histBtn:SetPoint("TOPRIGHT", self, "TOPRIGHT", -4, -3)
+        histBtn:SetPoint("TOPRIGHT", self, "TOPRIGHT", -TAB_RIGHT, -3)
         self.auxWidth, self.auxMin, self.auxResizable, self.minWidth = nil, nil, nil, nil
         self:ApplyListStyle()
         self:RefreshListLayout()
@@ -446,7 +460,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         end
         if math.abs(self:GetWidth() - width) > 0.01 then self:SetWidth(width) end
         self.listWidth, self.listMinimum = width, minimum
-        self.title:SetShown(not self.more:IsShown() and width >= buttons + display.LabelWidth(self.title) + 4)
+        ui.FitListTitle(self.title, width, self.more)
         -- Share a single name column so warnings and long rolls still fit.
         local extra = extendNames and math.max(0, width - withPlayer - inset) or 0
         for i = 1, visible do
