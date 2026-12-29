@@ -108,7 +108,7 @@ function ns.CreateDropInspections(ui, inspector, pendingItems, HasRoll)
         local function IsStillEligible(job, name)
             local entry = job.entry
             -- The final all-pass update can arrive without a replacement roster.
-            if entry.allpassed then return false end
+            if entry.allpassed or entry.groupID ~= ns.groups.id then return false end
             local current = seen[entry] and seen[entry][job.name]
             if not current or (current.requireGUID and not ui.capture:GetParticipantGUID(entry, name)) then return false end
             if entry.done and entry.winner == name then return true end
@@ -207,7 +207,8 @@ function ns.CreateDropInspections(ui, inspector, pendingItems, HasRoll)
         end
 
         QueueDropInspections = function(entry)
-            if entry.legacy or entry.ambiguous or entry.stale or entry.closed or time() - entry.t > 180 then return end
+            if entry.legacy or entry.ambiguous or entry.stale or entry.closed or entry.groupID ~= ns.groups.id
+                or time() - entry.t > 180 then return end
             local tried = seen[entry] or {}
             seen[entry] = tried
             -- A late reply for an earlier name-only request must not be accepted
@@ -261,11 +262,21 @@ function ns.CreateDropInspections(ui, inspector, pendingItems, HasRoll)
                 previous[phase] = job.token
                 if phase == "winner" then table.insert(jobs, 1, job) else jobs[#jobs + 1] = job end
             end
+            local winnerGUID
             if entry.done then
                 Add(entry.winner, entry.winnerClass, "winner")
-            else
+                if entry.winner and not entry.allpassed then
+                    winnerGUID = ui.capture:GetParticipantGUID(entry, entry.winner)
+                end
+            end
+            -- The first readable roster can arrive with the award. Only start
+            -- new checks for confirmed, distinct Need voters from this group.
+            if not entry.done or winnerGUID then
                 for _, roll in ipairs(entry.rolls) do
-                    if roll.type == "need" then Add(roll.name, roll.class, "need") end
+                    if roll.type == "need" and not roll.isWinner and roll.name ~= entry.winner then
+                        local guid = winnerGUID and ui.capture:GetParticipantGUID(entry, roll.name)
+                        if not entry.done or (guid and guid ~= winnerGUID) then Add(roll.name, roll.class, "need") end
+                    end
                 end
             end
             Schedule()

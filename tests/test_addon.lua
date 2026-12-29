@@ -4234,6 +4234,44 @@ end
 do
     local oldCombat = InCombatLockdown
     function InCombatLockdown() return false end
+    for index, scenario in ipairs({"finalOnly", "lateGUID", "unbound", "previousGroup", "old", "switched", "inflight"}) do
+        LootRollsPlusCharDB.recentGroup = nil
+        LootRollsPlusCharDB.days = {}
+        C_LootHistory.GetSortedDropsForEncounter = function() return {} end
+        function GetNumGroupMembers() return 2 end
+        loadAddon(true)
+        local key = 74010 + index
+        wallTime, historyTime = wallTime + 1, historyTime + 1
+        local mage = {playerName = "Other Mage", playerClass = "MAGE", state = 0, roll = 70}
+        local self = {playerName = "Self", playerClass = "PALADIN", playerGUID = "Player-Test", state = 0, roll = 98}
+        local drop = {lootListKey = key, itemHyperlink = cloth, startTime = historyTime, rollInfos = {mage, self}}
+        drops[key], inspectedUnit = drop, nil
+        if scenario == "lateGUID" then fire("LOOT_HISTORY_UPDATE_DROP", 20, key) end
+        if scenario == "previousGroup" then latestNS.groups:Join(1, "Party-New", {1}, historyTime) end
+        if scenario == "old" then historyTime = historyTime + 181 end
+        if scenario ~= "unbound" then mage.playerGUID = "Player-Mage" end
+        drop.winner = self
+        fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
+        local entry = nextVisibleRow(LootRollsPlusFrame).entry
+        for i = 1, 4 do
+            if (i == 2 and scenario == "switched") or (i == 3 and scenario == "inflight") then
+                if scenario == "inflight" then assert(inspectedUnit == "party1") end
+                latestNS.groups:Join(1, "Party-New", {1}, historyTime)
+                inspectedUnit = nil
+            end
+            timerNow = timerNow + 0.5
+            flushTimers()
+            if i == 1 and scenario == "finalOnly" then assert(entry.inspections.Self.atDrop and not inspectedUnit) end
+        end
+        fire("INSPECT_READY", "Player-Mage")
+        local saved = entry.inspections and entry.inspections["Other Mage"]
+        if scenario == "finalOnly" or scenario == "lateGUID" then
+            assert(saved and saved.atDrop and saved.links[1] == memberItem, "missing final Need gear: " .. scenario)
+        else
+            assert(not saved and not inspectedUnit, "ineligible final vote inspected: " .. scenario)
+        end
+    end
+    LootRollsPlusCharDB.recentGroup = nil
     for index, scenario in ipairs({"queuedNeed", "pendingNeed", "pendingWinner", "needWins", "queuedPass", "pendingPass"}) do
         local allPassed = scenario == "queuedPass" or scenario == "pendingPass"
         LootRollsPlusCharDB.days = {}
