@@ -96,8 +96,12 @@ function ns.CreateHistoryView(ui, main)
     end
 
     local function ApplyHistorySize()
-        main:EnterAuxiliary(HISTORY_WIDTH, 153)
-        hist:SetWidth(HISTORY_WIDTH)
+        if hist.totals then
+            main:EnterAuxiliary(ui.db.summaryWidth or HISTORY_WIDTH, HISTORY_TOP + HISTORY_BOTTOM + 2 * ROW_H + 4, 320)
+        else
+            main:EnterAuxiliary(HISTORY_WIDTH, 153)
+        end
+        hist:SetWidth(main:GetWidth())
     end
     local historyGrip = ui.CreateResizeGrip(hist, "LootRollsPlusHistoryResizeGrip", FitHistory)
 

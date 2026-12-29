@@ -267,6 +267,7 @@ function ns.CreateOptions(ui, main, hist, details)
             size:SetPoint("TOPRIGHT", -12, -104)
             size:SetScript("OnClick", function()
                 ui.db.windowWidth, ui.db.compactWidth, ui.db.windowHeight = nil, nil, nil
+                ui.db.summaryWidth, ui.db.summaryHeight = nil, nil
                 ui.ApplyWindowHeight()
             end)
             fresh:SetScript("OnEnter", function(self)

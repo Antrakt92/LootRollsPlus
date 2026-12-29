@@ -300,9 +300,16 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         return finite(screen) and math.max(main.auxMin or MIN_WINDOW_HEIGHT, math.min(screen - 16, MAX_WINDOW_HEIGHT)) or MAX_WINDOW_HEIGHT
     end
 
+    local function WidthLimit(minimum)
+        local screen = ns.ReadAPI(UIParent.GetWidth, UIParent)
+        return math.max(minimum, math.min(600, finite(screen) and screen - 16 or 600))
+    end
+
     local function ApplyWindowHeight()
-        local latest = not ui.db.windowHeight and Latest(DEFAULT_VISIBLE)
-        local height = ui.db.windowHeight or WINDOW_PADDING + math.max(1, #latest) * ROW_H
+        local height = main.auxResizable and ui.db.summaryHeight or ui.db.windowHeight
+        if not height then
+            height = WINDOW_PADDING + math.max(1, #Latest(DEFAULT_VISIBLE)) * ROW_H
+        end
         if main.expanded and not main.auxWidth then
             local expanded = math.min(WindowHeightLimit(), WINDOW_PADDING + main.expanded * ROW_H)
             if expanded > height then height = expanded else main.expanded = nil end
@@ -310,13 +317,16 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         main:SetHeight(math.min(WindowHeightLimit(), math.max(main.auxMin or MIN_WINDOW_HEIGHT, height)))
     end
 
-    function main:EnterAuxiliary(width, minHeight)
+    function main:EnterAuxiliary(width, minHeight, minWidth)
+        local maximum = minWidth and WidthLimit(minWidth) or width
+        if minWidth then width = math.max(minWidth, math.min(width, maximum)) end
         if not self.auxWidth then
             local right, top = ns.ReadAPI(self.GetRight, self), ns.ReadAPI(self.GetTop, self)
             if finite(right) and finite(top) then self.listAnchor = {right, top} end
             KeepMainTopRight(width, false, math.max(minHeight, self:GetHeight()))
         end
-        self.auxWidth, self.auxMin, self.minWidth = width, minHeight, nil
+        self.auxWidth, self.auxMin, self.auxResizable = width, minHeight, minWidth ~= nil
+        self.minWidth, self.maxWidth = minWidth, maximum
         SetNarrowHeader(false)
         self:SetScript("OnUpdate", nil)
         self:HeaderVisibility(true)
@@ -326,14 +336,14 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         self.more:Hide()
         self.rule:Hide()
         self:ApplyListStyle()
-        self:SetResizeBounds(width, minHeight, width, WindowHeightLimit())
+        self:SetResizeBounds(minWidth or width, minHeight, maximum, WindowHeightLimit())
         self:SetWidth(width)
         ApplyWindowHeight()
         self.title:SetShown(false)
     end
 
     function main:LeaveAuxiliary()
-        self.auxWidth, self.auxMin = nil, nil
+        self.auxWidth, self.auxMin, self.auxResizable, self.minWidth = nil, nil, nil, nil
         self:ApplyListStyle()
         self:RefreshListLayout()
         if self.listAnchor then
@@ -374,8 +384,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
                 extendNames = extendNames or row.extendedName
             end
         end
-        local screen = ns.ReadAPI(UIParent.GetWidth, UIParent)
-        local maximum = math.max(buttons, math.min(600, finite(screen) and screen - 16 or 600))
+        local maximum = WidthLimit(buttons)
         minimum = math.min(minimum, maximum)
         local preferred = ui.db.compactItems and (ui.db.compactWidth or 190) or ui.db.windowWidth or MAIN_WIDTH
         local width = math.max(minimum, math.min(maximum, self.dragRows and self:GetWidth() or preferred))
@@ -464,12 +473,12 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
 
     -- Keep the top left fixed while dragging, then restore the right edge
     -- anchor used by compact mode and the auxiliary panels.
-    local function ResizeList(handle)
-        if main.auxWidth or not main.minWidth then return end
+    local function ResizeWindow(handle)
+        if not main.minWidth or handle.summaryDrag ~= main.auxResizable then return end
         local x, y = Cursor()
         if not x then return end
         local width = math.max(main.minWidth, math.min(main.maxWidth, handle.startWidth + (x - handle.x) / handle.scale))
-        local height = math.max(MIN_WINDOW_HEIGHT, math.min(WindowHeightLimit(), handle.startHeight + (handle.y - y) / handle.scale))
+        local height = math.max(main.auxMin or MIN_WINDOW_HEIGHT, math.min(WindowHeightLimit(), handle.startHeight + (handle.y - y) / handle.scale))
         if math.abs(width - main:GetWidth()) < 0.01 and math.abs(height - main:GetHeight()) < 0.01 then return end
         if not handle.moved then
             main:ClearAllPoints()
@@ -491,27 +500,30 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
             self.dragging = true
             self.startHeight, self.startWidth = main:GetHeight(), main:GetWidth()
             self.listDrag = not main.auxWidth and not fitHistory
+            self.summaryDrag = main.auxResizable
             if self.listDrag then
                 main.expanded = nil
                 main.dragRows = FitRows(self.startHeight)
+            end
+            if self.listDrag or self.summaryDrag then
                 local x, y = Cursor()
                 local scale = ns.ReadAPI(main.GetEffectiveScale, main)
                 local left, top = ns.ReadAPI(main.GetLeft, main), ns.ReadAPI(main.GetTop, main)
                 if x and finite(scale) and scale > 0 and finite(left) and finite(top) then
                     self.x, self.y, self.scale = x, y, scale
                     self.left, self.top = left, top
-                    self:SetScript("OnUpdate", ResizeList)
+                    self:SetScript("OnUpdate", ResizeWindow)
                     return
                 end
             end
-            main:StartSizing(self.listDrag and "BOTTOMRIGHT" or "BOTTOM")
+            main:StartSizing((self.listDrag or self.summaryDrag) and "BOTTOMRIGHT" or "BOTTOM")
         end)
         function handle:StopHeightDrag()
             if not self.dragging then return end
             self.dragging = nil
             if self.x then
                 self:SetScript("OnUpdate", nil)
-                ResizeList(self)
+                ResizeWindow(self)
                 self.x, self.y, self.scale = nil, nil, nil
                 if self.moved and not main.auxWidth then KeepMainTopRight() end
                 self.moved = nil
@@ -519,11 +531,14 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
                 main:StopMovingOrSizing()
             end
             if fitHistory and panel:IsVisible() then KeepMainTopRight() end
-            if math.abs(main:GetHeight() - self.startHeight) > 0.5 then ui.db.windowHeight = math.floor(main:GetHeight() + 0.5) end
+            if math.abs(main:GetHeight() - self.startHeight) > 0.5 then
+                ui.db[self.summaryDrag and "summaryHeight" or "windowHeight"] = math.floor(main:GetHeight() + 0.5)
+            end
+            if (self.listDrag or self.summaryDrag) and math.abs(main:GetWidth() - self.startWidth) > 0.5 then
+                local key = self.summaryDrag and "summaryWidth" or ui.db.compactItems and "compactWidth" or "windowWidth"
+                ui.db[key] = math.floor(main:GetWidth() + 0.5)
+            end
             if self.listDrag then
-                if math.abs(main:GetWidth() - self.startWidth) > 0.5 then
-                    ui.db[ui.db.compactItems and "compactWidth" or "windowWidth"] = math.floor(main:GetWidth() + 0.5)
-                end
                 main.dragRows = nil
                 ui.refresh()
             end
@@ -533,7 +548,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
             if button == "LeftButton" then
                 self:StopHeightDrag()
             elseif button == "RightButton" and ui.db and not ui.db.lockList and not self.dragging then
-                ui.db.windowHeight = nil
+                ui.db[main.auxResizable and "summaryHeight" or "windowHeight"] = nil
                 ApplyWindowHeight()
                 if fitHistory then fitHistory() else ui.refresh() end
             end
@@ -544,7 +559,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         end)
         handle:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            GameTooltip:AddLine(main.auxWidth and Label("Drag to change height", "Перетащи, чтобы изменить высоту")
+            GameTooltip:AddLine(main.auxWidth and not main.auxResizable and Label("Drag to change height", "Перетащи, чтобы изменить высоту")
                 or Label("Drag to resize", "Перетащи, чтобы изменить размер"))
             GameTooltip:AddLine(Label("Right-click for automatic height", "ПКМ возвращает автоматическую высоту"))
             ns.Appearance.StyleTooltip(GameTooltip, 1)
@@ -567,9 +582,10 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         end) then panel:Hide() end
     end
 
-    main:SetScript("OnSizeChanged", function(_, _, height)
+    main:SetScript("OnSizeChanged", function(_, width, height)
         if main.history and main.history:IsShown() then
-            main.history:SetHeight(height)
+            if main.auxResizable then main.auxWidth = width end
+            main.history:SetSize(width, height)
             return
         end
         local picker = main.options and main.options.appearancePicker
@@ -590,8 +606,11 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
 
     function main:NormalizeDimensions(db)
         db.compactItems = db.compactItems == true
-        for _, key in ipairs({"windowWidth", "compactWidth"}) do
+        for _, key in ipairs({"windowWidth", "compactWidth", "summaryWidth"}) do
             if not finite(db[key]) or db[key] < 190 or db[key] > 600 then db[key] = nil end
+        end
+        if not finite(db.summaryHeight) or db.summaryHeight < MIN_WINDOW_HEIGHT or db.summaryHeight > MAX_WINDOW_HEIGHT then
+            db.summaryHeight = nil
         end
         if not finite(db.windowHeight) or db.windowHeight < MIN_WINDOW_HEIGHT or db.windowHeight > MAX_WINDOW_HEIGHT then
             local rows = db.visibleRows

@@ -2659,6 +2659,38 @@ do
     query("needlecase")
     SlashCmdList.LOOTROLLSPLUS("history")
     assert(not box:IsShown() and not box.focused and not box:GetText():find("needlecase"))
+    do
+        local window, handle, db = LootRollsPlusFrame, LootRollsPlusHistoryResizeGrip, LootRollsPlusDB
+        local w, h, saved = window:GetWidth(), window:GetHeight(), db.windowHeight
+        click(LootRollsPlusSummaryTab)
+        assert(window.resizeBounds[1] < 430 and window.resizeBounds[3] > 430, "Summary must resize horizontally")
+        local x, y = 400, 300
+        GetCursorPosition = function() return x, y end
+        window.mockTop, window.mockLeft = 600, 60
+        handle:GetScript("OnMouseDown")(handle, "LeftButton")
+        x, y = x - 70, y + window:GetHeight() - 100
+        handle:GetScript("OnUpdate")(handle)
+        assert(window:GetWidth() == 360 and window:GetHeight() == 100)
+        window:GetScript("OnSizeChanged")(window, 360, 100)
+        assert(history:GetWidth() == 360 and history:GetHeight() == 100)
+        handle:GetScript("OnMouseUp")(handle, "LeftButton")
+        GetCursorPosition, window.mockTop, window.mockLeft = nil, nil, nil
+        assert(not handle:GetScript("OnUpdate") and db.windowHeight == saved)
+        click(LootRollsPlusHistoryTab)
+        assert(window:GetWidth() == w and window:GetHeight() == h)
+        click(LootRollsPlusSummaryTab)
+        assert(history:GetWidth() == 360 and history:GetHeight() == 100)
+        handle:GetScript("OnMouseDown")(handle, "LeftButton")
+        assert(window.sizingDirection == "BOTTOMRIGHT")
+        window:SetSize(window.resizeBounds[1], window.resizeBounds[2])
+        window:GetScript("OnSizeChanged")(window, window:GetWidth(), window:GetHeight())
+        fire("UI_SCALE_CHANGED")
+        assert(history:GetWidth() == 320 and history:GetHeight() == 78 and db.windowHeight == saved)
+        handle:GetScript("OnMouseUp")(handle, "RightButton")
+        assert(not db.summaryHeight and db.windowHeight == saved)
+        db.summaryWidth = nil
+        click(LootRollsPlusHistoryTab)
+    end
     click(LootRollsPlusSummaryTab)
     click(LootRollsPlusHistoryTab)
     openHistory()
