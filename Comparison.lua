@@ -10,7 +10,7 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
     local droppedTooltip, equippedTooltip, ReadMastercraftDisenchant, ShowComparisonTooltip =
         ns.CreateItemTooltips(details, pendingItems)
 
-    local detailEntry, detailDisenchant, detailPriceRetry
+    local detailEntry, detailDisenchant, detailPriceRetry, priceWatch
     local function RequestPrices(link)
         local request, full = pendingItems:Request(link)
         detailPriceRetry = full and "uncached" or request
@@ -39,7 +39,7 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
         detailEntry, selectedPlayer, selectedClass, inspectionState = nil, nil, nil, nil
         inspectionAttempt = nil
         self.participant = nil
-        detailDisenchant, detailPriceRetry = nil, nil
+        detailDisenchant, detailPriceRetry, priceWatch = nil, nil, nil
         details.liveComparison = nil
         droppedTooltip:Hide()
         equippedTooltip:Hide()
@@ -173,7 +173,8 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
                 status = inspectionMessages[class == "ambiguous" and "ambiguous" or "unavailable"]
             end
         end
-        if type(detailPriceRetry) == "table" and detailPriceRetry.loaded then
+        local loadedPrices = type(detailPriceRetry) == "table" and detailPriceRetry.loaded and detailPriceRetry
+        if loadedPrices then
             -- Vendor and auction prices need no access to the shared tooltip.
             droppedTooltip.shownLink = nil
             detailPriceRetry = not detailDisenchant and "tooltip" or nil
@@ -187,6 +188,21 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
         local equipped = equippedTooltip:SelectItem(snapshot)
         local changes = ns.Gear.StatChanges(detailEntry.link, equipped)
         local vendorPending = ShowComparisonTooltip(droppedTooltip, detailEntry.link, changes, detailDisenchant)
+        -- The load callback can precede GetItemInfo. Re-read only this open
+        -- comparison, without starting another load or taking a busy tooltip.
+        if loadedPrices and vendorPending and not priceWatch then
+            local token = {}
+            priceWatch = token
+            local function recheck()
+                if priceWatch ~= token then return end
+                detailPriceRetry = loadedPrices
+                DrawComparison()
+            end
+            C_Timer.After(0.5, recheck)
+            C_Timer.After(3, recheck)
+        elseif loadedPrices and not vendorPending then
+            priceWatch = nil
+        end
         -- Check once per click, even when a saved inspection made the right card
         -- ready before the drop's item metadata loaded. Zero is a valid price.
         if detailPriceRetry == "initial" or detailPriceRetry == "unpriced" then
@@ -249,8 +265,7 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
                     attempt.inspectedGUID = ns.InspectMemberGUID(name, class)
                 end
                 inspectionState = "itemPending"
-                local _, full = pendingItems:Request(entry.link)
-                attempt.waitingForCapacity = full
+                attempt.waitingForCapacity = pendingItems:RequestSlot(entry.link)
                 DrawComparison()
                 return
             elseif details.participant then
@@ -304,6 +319,7 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
         else
             if details.liveComparison then details:Hide() end
             details.participant = owner.participant
+            priceWatch = nil
             details.detailAnchor = anchor
             detailEntry, selectedPlayer, selectedClass, inspectionState = entry, nil, nil, nil
             droppedTooltip.shownLink = nil
@@ -450,8 +466,7 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
         -- Give a pinned tooltip first use of a freed request slot before redrawing the history rows.
         if comparisonNeedsItem() then
             if inspectionAttempt and inspectionAttempt.waitingForCapacity then
-                local _, full = pendingItems:Request(detailEntry.link)
-                inspectionAttempt.waitingForCapacity = full
+                inspectionAttempt.waitingForCapacity = pendingItems:RequestSlot(detailEntry.link)
             end
             if detailPriceRetry == "uncached" then RequestPrices(detailEntry.link) end
             if droppedTooltip.waitingForCapacity then pendingItems:Request(droppedTooltip.requestedLink) end

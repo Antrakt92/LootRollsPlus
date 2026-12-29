@@ -102,7 +102,8 @@ function ItemRequests:CheckMetadata(link, request)
     -- The 15s deadline frees capacity. A late callback still gets its two
     -- read-only checks, unless a newer load has taken over the same link.
     if (self.requests[link] and self.requests[link] ~= request) or not request.loaded or not self.view.worldReady()
-        or not (request.retryClass or request.retrySlot) or not self.view.isShown(link) then return end
+        or not (request.retryClass or request.retrySlot)
+        or not (self.view.isShown(link) or self.view.comparisonNeedsItem(link, request)) then return end
     local ready = false
     if request.retrySlot and not select(2, ns.HasInspectSlot(link)) then
         request.retrySlot, ready = nil, true
@@ -214,12 +215,16 @@ function ItemRequests:ClassifyGear(link, class, rollType, level)
     return kind
 end
 
+function ItemRequests:RequestSlot(link)
+    local request, full = self:Request(link)
+    self:WatchMetadata(link, request, "retrySlot", true)
+    return full
+end
+
 function ItemRequests:LiveItemHasSlot(link, waiting)
     local hasSlot, pending = ns.HasInspectSlot(link)
     if pending and (not self.metadataOnly or self.requests[link] or (waiting and waiting[link])) then
-        local request, atCapacity = self:Request(link)
-        self:WatchMetadata(link, request, "retrySlot", true)
-        if atCapacity then
+        if self:RequestSlot(link) then
             self.liveWaiting = self.liveWaiting or {}
             self.liveWaiting[link] = true
         end

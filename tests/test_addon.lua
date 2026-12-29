@@ -1758,6 +1758,30 @@ comparisonRow:GetScript("OnClick")(comparisonRow)
 contains(leftCard.value, "Item data unavailable")
 assert(rightCard.tooltipLink == equipped, "an unavailable drop should still show its saved comparison")
 comparisonRow:GetScript("OnClick")(comparisonRow)
+do
+    local loads, complete = 0
+    Item = {CreateFromItemLink = function()
+        return {ContinueOnItemLoad = function(_, callback) loads, complete = loads + 1, callback end}
+    end}
+    vendorPrice, auctionPrice, mastercraftValue = nil, nil, "no price"
+    comparisonRow:GetScript("OnClick")(comparisonRow)
+    assert(complete)()
+    flushTimers()
+    assert(#leftCard.doubleLines == 0)
+    vendorPrice, auctionPrice, mastercraftValue = 1976, 7500, "~14s 97c"
+    GameTooltip:SetOwner(foreignOwner, "ANCHOR_RIGHT")
+    timerNow = timerNow + 0.5
+    flushTimers()
+    assert(GameTooltip:IsOwned(foreignOwner) and #leftCard.doubleLines == 2,
+        "early item callbacks must not freeze prices or steal the shared tooltip")
+    GameTooltip:Hide()
+    flushTimers()
+    assert(#leftCard.doubleLines == 3 and leftCard.doubleLines[3][2] == mastercraftValue)
+    comparisonRow:GetScript("OnClick")(comparisonRow)
+    timerNow = timerNow + 16
+    flushTimers()
+    assert(loads == 1 and not leftCard:IsVisible())
+end
 local itemMetadata = C_Item.GetItemInfoInstant
 C_Item.GetItemInfoInstant = function() return nil end
 local coldSlotReady
@@ -2133,6 +2157,28 @@ local function savedResult(link, offset, name, class, choice, imported)
     return {link = link, t = wallTime + offset, done = true, legacy = imported, winner = name,
         winnerClass = class, winnerType = choice, winnerValue = 99,
         rolls = {{name = name, class = class, type = choice, value = 99, isWinner = not imported}}}
+end
+do
+    local cold = "|cff00ff00|Hitem:812345::::::::|h[Cold robe]|h|r"
+    LootRollsPlusCharDB.days = {[dayKey] = {savedResult(cold, 0, "Self", "PALADIN", "greed")}}
+    local instant, oldItem, ready, loads = C_Item.GetItemInfoInstant, Item, nil, 0
+    C_Item.GetItemInfoInstant = function() return nil end
+    Item = {CreateFromItemLink = function()
+        return {ContinueOnItemLoad = function(_, callback) loads, ready = loads + 1, callback end}
+    end}
+    loadAddon(true)
+    local row = nextVisibleRow(LootRollsPlusFrame)
+    row:GetScript("OnClick")(row)
+    assert(ready)()
+    flushTimers()
+    contains(LootRollsPlusEquippedTooltip.value, "Loading item")
+    C_Item.GetItemInfoInstant = function() return 812345, "Armor", "Cloth", "INVTYPE_CHEST", 84, 4, 1 end
+    timerNow = timerNow + 0.5
+    flushTimers()
+    flushTimers()
+    assert(loads == 1 and LootRollsPlusEquippedTooltip.tooltipLink == equipped,
+        "a Greed winner needs slot recovery even without a warning or live card")
+    C_Item.GetItemInfoInstant, Item = instant, oldItem
 end
 local amber = savedResult(cloth, -4, "OldPaladin Surname", "PALADIN", "need", true)
 local red = savedResult(shield, -3, "OldMage Surname", "MAGE", "need", true)
