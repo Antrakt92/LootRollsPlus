@@ -1829,10 +1829,13 @@ SlashCmdList.LOOTROLLSPLUS("config")
 local savedEquipment = comparisonRow.entry.inspections.Self
 comparisonRow.entry.inspections.Self = {
     class = "PALADIN", guid = "Player-Test", count = 1, links = {}, empty = {[1] = true},
+    atDrop = true, at = time(),
 }
 fire("PLAYER_ENTERING_WORLD", false, false)
 assert(leftCard.tooltipLink == cloth and not rightCard.tooltipLink)
 contains(rightCard.value, "Equipment slot is empty")
+contains(rightCard.value, "Inspected near the roll")
+contains(rightCard.value, date("%H:%M", comparisonRow.entry.inspections.Self.at))
 local cachedOffHand = "|cff00ff00|Hitem:4322::::::::|h[Equipped offhand]|h|r"
 ITEM_MOD_AGILITY_SHORT = "Agility"
 function C_Item.GetItemStats(link)
@@ -1850,7 +1853,7 @@ fire("PLAYER_ENTERING_WORLD", false, false)
 assert(rightCard.tooltipLink == equipped)
 contains(rightCard.footer, "1/2")
 contains(leftCard.footer, "+3 Agility")
-contains(leftCard.plainLines[#leftCard.plainLines - 1].value, "If equipped")
+contains(leftCard.plainLines[#leftCard.plainLines - 1].value, "Item differences")
 assert(#leftCard.doubleLines == 2, "stat changes must preserve vendor and auction prices")
 do
     local down, up = rightCard:GetScript("OnMouseDown"), rightCard:GetScript("OnMouseUp")
@@ -1877,12 +1880,13 @@ contains(leftCard.footer, "-2 Agility")
 fire("PLAYER_ENTERING_WORLD", false, false)
 assert(rightCard.tooltipLink == cachedOffHand, "refreshing the same comparison must retain the selected slot")
 comparisonRow.entry.inspections.Self = {class = "PALADIN", guid = "Player-Test", count = 2,
-    links = {[2] = cachedOffHand}, empty = {true}}
+    links = {[2] = cachedOffHand}, empty = {true}, atDrop = true, at = time()}
 fire("PLAYER_ENTERING_WORLD", false, false)
 assert(rightCard.tooltipLink == cachedOffHand, "a populated second slot should be the default over an empty first slot")
 rightCard:GetScript("OnMouseDown")(rightCard, "LeftButton")
 rightCard:GetScript("OnMouseUp")(rightCard, "LeftButton")
 contains(rightCard.value, "Equipment slot is empty")
+contains(rightCard.value, "Inspected near the roll")
 contains(rightCard.value, "1/2")
 assert(not leftCard.footer and #leftCard.doubleLines == 2, "empty slots must clear stale differences only")
 C_Item.GetItemStats, ITEM_MOD_AGILITY_SHORT = nil, nil

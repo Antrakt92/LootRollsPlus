@@ -1995,7 +1995,7 @@ local function ShowComparisonTooltip(tooltip, link, status, disenchant)
                 end
                 if status then
                     if self == droppedTooltip then
-                        self:AddLine(Label("If equipped", "При замене"), 1, 0.82, 0)
+                        self:AddLine(Label("Item differences", "Разница характеристик"), 1, 0.82, 0)
                     end
                     self:AddLine(status, 0.72, 0.72, 0.72, true)
                 end
@@ -2315,9 +2315,9 @@ local function DrawEquipped(equipped, status, state, historical)
     local snapshot, slot = equippedTooltip.snapshot, equippedTooltip.slot
     local empty = snapshot and snapshot.empty
     local equippedStatus = status
-    if equipped then
+    if equipped or (empty and empty[slot]) then
         equippedStatus = nil
-        if snapshot.atDrop or historical or state ~= "ready" then
+        if snapshot.atDrop or (historical and equipped) or state ~= "ready" then
             if snapshot.atDrop then
                 equippedStatus = Label("Inspected near the roll", "Осмотрено около времени розыгрыша")
             elseif state == "ready" then
@@ -2334,8 +2334,10 @@ local function DrawEquipped(equipped, status, state, historical)
                 end
             end
         end
-    elseif empty and empty[slot] then
-        equippedStatus = Label("Equipment slot is empty", "Слот экипировки пуст")
+        if not equipped then
+            local message = Label("Equipment slot is empty", "Слот экипировки пуст")
+            equippedStatus = equippedStatus and (message .. "\n" .. equippedStatus) or message
+        end
     elseif not equippedStatus then
         equippedStatus = inspectionMessages.noData
     end
