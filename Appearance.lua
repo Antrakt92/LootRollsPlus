@@ -558,7 +558,7 @@ function appearance.CreateField(parent, field, width)
         self.hovered = true
         fieldState(self)
         local hint = not language and comparisonHint()
-        if not self.expanded and (hint or textOverflows(self.text, width - 26)) then
+        if not self.expanded and (hint or textOverflows(self.text, self:GetWidth() - 26)) then
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
             GameTooltip:AddLine(self.text:GetText())
             if hint then GameTooltip:AddLine(hint, unpack(colors.white)) end

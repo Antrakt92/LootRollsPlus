@@ -900,10 +900,34 @@ do
     roster.party2 = other
 end
 
+local quickWinner = roll("Somebody Ashwood", "PALADIN", 3, 42)
+for _, nativeFirst in ipairs({true, false}) do
+    setDrops()
+    engine = new()
+    engine:Start()
+    local records = {}
+    for i = 1, 3 do
+        local key = 7400 + i
+        local current = drop(key, clock)
+        records[i] = current
+        setDrops(unpack(records))
+        if nativeFirst then emitDrop(engine, key) end
+        start(key)
+        if not nativeFirst then emitDrop(engine, key) end
+        current.rollInfos, current.winner = {quickWinner}, quickWinner
+        emitDrop(engine, key)
+        assert(#row == math.max(1, i - 1) and row[#row].capture == "history",
+            "cleared, already matched drop duplicated the next identical roll " .. i)
+        if i == 1 then
+            row = {}
+            engine:Reset()
+        end
+        advance(1)
+    end
+end
 setDrops()
 engine = new()
 engine:Start()
-local quickWinner = roll("Somebody Ashwood", "PALADIN", 3, 42)
 setDrops(drop(19, clock, {quickWinner}, quickWinner))
 emitDrop(engine, 19)
 advance(1)

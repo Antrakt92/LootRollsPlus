@@ -1546,12 +1546,13 @@ function ns.NewCapture(callbacks)
         participantGUIDs = setmetatable({}, { __mode = "k" })
         chatByID, chatByLink, coveredRolls, nativeActive, nativeCompleted = {}, {}, {}, {}, {}
         if available and started then
-            -- A partial baseline can omit cleared rolls. Keep only the generation
-            -- of each known drop so delayed updates cannot bring it back.
+            -- A cleared generation must stay ignored. A popup already matched
+            -- to it cannot compete for the next identical drop.
             for encounterID, entries in pairs(previous) do
                 local ignored = bucket(encounterID)
                 for key, slot in pairs(entries) do
-                    ignored[key] = { startTime = slot.startTime, identity = slot.identity, ignored = true }
+                    ignored[key] = { startTime = slot.startTime, identity = slot.identity,
+                        ignored = true, covered = slot.covered }
                 end
             end
             baseline()

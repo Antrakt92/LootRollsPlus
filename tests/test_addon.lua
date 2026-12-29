@@ -412,6 +412,18 @@ do
     local main, db = LootRollsPlusFrame, LootRollsPlusDB
     press(LootRollsPlusOptionsTab)
     assert(LootRollsPlusListSettings and LootRollsPlusListSettings:IsVisible(), "missing list settings")
+    do
+        local left, right = LootRollsPlusHoverShade.caption, LootRollsPlusTintItems
+        local language, font = LootRollsPlusOptionsLanguage, LootRollsPlusOptionsFont
+        left.mockGlyphWidth, language.label.mockGlyphWidth, font.label.mockGlyphWidth = 14, 14, 25
+        main.options:FitControls()
+        assert(right.lastPoint[2] > 28 + left:GetUnboundedStringWidthForText(left:GetText()))
+        assert(language:GetWidth() >= 112 and font:GetWidth() >= 100)
+        assert(main:GetWidth() >= right.lastPoint[2] + right.caption:GetStringWidth() + 28)
+        left.mockGlyphWidth, language.label.mockGlyphWidth, font.label.mockGlyphWidth = nil, nil, nil
+        main.options:FitControls()
+        assert(main:GetWidth() == 305 and language:GetWidth() == 84 and font:GetWidth() == 84)
+    end
     press(LootRollsPlusListSettings)
     assert(not LootRollsPlusClearHistory:IsVisible())
     LootRollsPlusFreshGroup:SetChecked(true)
@@ -489,7 +501,7 @@ do
     assert(options:IsVisible() and options.events.GLOBAL_MOUSE_DOWN)
     SlashCmdList.LOOTROLLSPLUS("histroy")
     assert(options:IsVisible() and not LootRollsPlusDB.hidden, "a typo must not hide the window")
-    assert(originalHeight == 51 and not legacy:IsVisible() and grip:IsVisible() and main:GetHeight() == 153)
+    assert(originalHeight == 51 and not legacy:IsVisible() and grip:IsVisible() and main:GetHeight() == 164)
     mouseDown("LeftButton", LootRollsPlusShowLiveRolls)
     fire("PLAYER_ENTERING_WORLD", false, false)
     assert(options:IsVisible() and not legacy:IsVisible(), "a refresh exposed the list under Options")
@@ -2317,9 +2329,29 @@ do
     assert(rows[current] and count == 60 and not dateScroll:IsShown(), "search must span dates with a bounded first page")
     assert(not prev:IsShown() and nextPage:IsShown() and itemScroll:GetVerticalScroll() == 0)
     click(nextPage)
+    itemScroll:SetVerticalScroll(12)
+    click(LootRollsPlusOptionsTab)
+    click(LootRollsPlusOptionsTab)
+    assert(box:IsVisible() and box:GetText() == " NEEDLECASE  " and history.searchPage == 2,
+        "Options must return to the same search and page")
+    assert(itemScroll:GetVerticalScroll() == math.min(12, itemScroll:GetVerticalScrollRange()))
     rows, count = results()
     assert(rows[own] and not rows[current] and count == 7 and prev:IsShown() and not nextPage:IsShown(),
         "older matches must remain accessible through pagination")
+    box:SetText("")
+    click(LootRollsPlusOptionsTab)
+    click(LootRollsPlusOptionsTab)
+    timerNow = timerNow + 0.25
+    flushTimers()
+    assert(dateScroll:IsShown() and not prev:IsShown() and itemScroll:GetVerticalScroll() == 30)
+    box:SetText("needlecase")
+    local minimap = LootRollsPlusMinimapButton
+    minimap:GetScript("OnClick")(minimap, "RightButton")
+    minimap:GetScript("OnClick")(minimap, "LeftButton")
+    timerNow = timerNow + 0.25
+    flushTimers()
+    assert(results()[current] and itemScroll:GetVerticalScroll() == 0 and history.searchDateOffset == 30)
+    click(nextPage)
     click(prev)
     assert(results()[current], "Previous should return to the newest results")
     query("missing %")
@@ -2406,8 +2438,18 @@ do
     query("needlecase")
     SlashCmdList.LOOTROLLSPLUS("history")
     assert(not box:IsShown() and not box.focused and not box:GetText():find("needlecase"))
+    click(LootRollsPlusSummaryTab)
+    click(LootRollsPlusHistoryTab)
     openHistory()
     assert(dateScroll:IsShown() and itemScroll:GetVerticalScroll() == 35 and not results()[current])
+    for _, open in ipairs({function() SlashCmdList.LOOTROLLSPLUS("history") end,
+        function() LootRollsPlusMinimapButton:GetScript("OnClick")(LootRollsPlusMinimapButton, "LeftButton") end}) do
+        click(LootRollsPlusHistoryTab)
+        click(LootRollsPlusSummaryTab)
+        assert(history.totals)
+        open()
+        assert(history:IsVisible() and not history.totals and itemScroll:GetVerticalScroll() == 35)
+    end
     table.remove(recent)
     for i = #archived, archiveSize + 1, -1 do archived[i] = nil end
     selectDate(dateScroll, shortDate)

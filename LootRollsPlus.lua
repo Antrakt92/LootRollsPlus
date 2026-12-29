@@ -1568,7 +1568,7 @@ do
     box:SetMaxLetters(512)
     box:Hide()
 
-    local revision = 0
+    local revision, pending = 0, false
     local function changePage(page)
         hist.searchPage = page
         HideAttachedDetails(hist)
@@ -1579,9 +1579,13 @@ do
     hist.searchPrev:SetScript("OnClick", function() changePage(hist.searchPage - 1) end)
     hist.searchNext:SetScript("OnClick", function() changePage(hist.searchPage + 1) end)
 
-    local function applySearch()
+    local function currentTerms()
         local terms = box:IsShown() and ns.History.SearchTerms(box:GetText())
-        if needOnly.active and not terms then terms = {} end
+        return terms or (needOnly.active and {}) or nil
+    end
+    local function applySearch()
+        pending = false
+        local terms = currentTerms()
         if not terms and not hist.searchTerms then
             FitHistory()
             return
@@ -1609,6 +1613,7 @@ do
     end)
 
     local function closeSearch()
+        pending = false
         revision = revision + 1
         button.active = nil
         PaintButton(button)
@@ -1627,24 +1632,48 @@ do
         hist.searchNext:Hide()
         hist.searchPageText:Hide()
     end
+    function hist:SaveSearch()
+        if not box:IsShown() then return end
+        -- A navigation click can arrive before the text-change timer.
+        if pending then
+            revision = revision + 1
+            applySearch()
+        end
+        return {text = box:GetText(), page = self.searchPage, need = needOnly.active,
+            offset = scroll:GetVerticalScroll()}
+    end
+    function hist:OpenSearch(saved)
+        if saved then
+            box:SetText(saved.text)
+            needOnly.active = saved.need
+            PaintButton(needOnly)
+        end
+        button.active = true
+        PaintButton(button)
+        self.searchMemo = setmetatable({}, { __mode = "k" })
+        needOnly:Show()
+        box:Show()
+        if saved then
+            self.searchTerms = currentTerms()
+            self.searchPage = saved.page
+        else
+            FitHistory()
+            box:SetFocus()
+        end
+    end
     button:SetScript("OnClick", function()
         if box:IsShown() then
             closeSearch()
             applySearch()
             hist.searchMemo = nil
         else
-            button.active = true
-            PaintButton(button)
-            hist.searchMemo = setmetatable({}, { __mode = "k" })
-            needOnly:Show()
-            box:Show()
-            FitHistory()
-            box:SetFocus()
+            hist:OpenSearch()
         end
     end)
     box:HookScript("OnTextChanged", function()
         ns.Appearance.StyleText(box, box:GetText())
         if not box:IsShown() or not hist:IsShown() then return end
+        pending = true
         revision = revision + 1
         local requested = revision
         C_Timer.After(0.12, function()
@@ -1730,7 +1759,9 @@ end
 
 function hist.Toggle(totals)
     totals = totals == true
+    local saved = not totals and main.options.savedSearch
     main.options:Hide()
+    if hist:IsShown() and hist.totals ~= totals then hist:Hide() end
     if hist:IsShown() then
         hist:Hide()
     else
@@ -1742,20 +1773,23 @@ function hist.Toggle(totals)
         hist:Show()
         ApplyHistorySize()
         EnsureSelected()
+        if saved then hist:OpenSearch(saved) end
         BuildDayList()
         BuildEntries()
         FitHistory()
         if totals then
             scroll:SetVerticalScroll(0)
+        elseif saved then
+            scroll:SetVerticalScroll(math.min(saved.offset, scroll:GetVerticalScrollRange()))
         elseif selectedDay == hist.searchDate and hist.searchDateOffset then
             scroll:SetVerticalScroll(math.min(hist.searchDateOffset, scroll:GetVerticalScrollRange()))
         elseif selectedDay == hist.savedDay and hist.savedOffset then
             scroll:SetVerticalScroll(math.min(hist.savedOffset, scroll:GetVerticalScrollRange()))
         end
-        hist.searchDateOffset, hist.searchDate = nil, nil
+        if not totals and not hist.searchTerms then hist.searchDateOffset, hist.searchDate = nil, nil end
     end
 end
-histBtn:SetScript("OnClick", hist.Toggle)
+histBtn:SetScript("OnClick", function() hist.Toggle(hist.totals) end)
 main.summaryButton:SetScript("OnClick", function() hist.Toggle(true) end)
 
 local details = CreateFrame("Frame", "LootRollsPlusDetails", UIParent)
@@ -2840,10 +2874,10 @@ end
 local function ToggleOptions()
     if main.options:IsShown() then
         local restore = main.options.returnTo
-        main.options:Hide()
-        if restore then hist.Toggle(restore == "summary") end
+        if restore then hist.Toggle(restore == "summary") else main.options:Hide() end
     else
         main.options.returnTo = hist:IsShown() and (hist.totals and "summary" or "history") or nil
+        if hist:IsShown() then main.options.savedSearch = hist:SaveSearch() end
         hist:Hide()
         main:Show()
         main.options:Show()
@@ -2910,6 +2944,7 @@ function main:CreateDisplayControls(parent, anchor, point, x, y)
         end)
         button:SetScript("OnClick", function() self:SetWindowMode(mode) end)
         controls.modes[mode] = button
+        button.caption = label
         previousLabel = label
     end
 
@@ -2978,6 +3013,7 @@ function main:CreateAppearanceControls(parent, anchor, inline)
     local language = ns.Appearance.CreateField(parent, "uiLocale", inline and 84 or 180)
     local font = ns.Appearance.CreateField(parent, "fontID", inline and 84 or 180)
     if inline then
+        owner.language, owner.fontField = language, font
         font:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -6, -106)
         language:SetPoint("RIGHT", font, "LEFT", -5, 0)
         language.label:SetPoint("BOTTOMLEFT", language, "TOPLEFT", 0, 2)
@@ -3056,12 +3092,13 @@ do
         back:SetPoint("TOPLEFT", main, "TOPLEFT", 4, -3)
 
         local checks = {}
-        local function check(name, key, en, ru, y, x)
+        local function check(name, key, en, ru, y)
             local button = CreateFrame("CheckButton", "LootRollsPlus" .. name, controls, "UICheckButtonTemplate")
             checks[key] = button
             button:SetSize(20, 20)
-            button:SetPoint("TOPLEFT", x or 5, y)
+            button:SetPoint("TOPLEFT", 5, y)
             local caption = ns.Appearance.Text(button, nil, "OVERLAY", "GameFontHighlightSmall")
+            button.caption = caption
             caption:SetPoint("LEFT", button, "RIGHT", 3, 0)
             ns.Appearance.Bind(function()
                 caption:SetText(Label(en, ru))
@@ -3077,11 +3114,11 @@ do
         check("CompactItems", "compactItems", "Hide item names", "Скрывать названия предметов", -20)
         check("AutoHeader", "autoHeader", "Header on hover", "Шапка при наведении", -40)
         check("HoverShade", "hoverShade", "Darken on hover", "Затемнять при наведении", -60)
-        check("TintItems", "tintItems", "Quality color", "Цвет качества", -60, 174)
-        check("LockList", "lockList", "Lock window", "Закрепить окно", -40, 174)
+        check("TintItems", "tintItems", "Quality color", "Цвет качества", -60)
+        check("LockList", "lockList", "Lock window", "Закрепить окно", -40)
         check("WinSound", "winSound", "Win sound", "Звук победы", -80)
         local listen = TextButton(function() return Label("Listen", "Послушать") end, controls, "LootRollsPlusListen")
-        listen:SetPoint("TOPLEFT", 177, -82)
+        listen:SetPoint("TOPLEFT", checks.tintItems, "BOTTOMLEFT", 3, -2)
         listen:SetScript("OnClick", function() main:PlayWinSound() end)
         local style = TextButton(function() return Label("Style", "Оформление") end, controls, "LootRollsPlusListStyle")
         style:SetPoint("TOPLEFT", 8, -104)
@@ -3108,8 +3145,6 @@ do
         local choices = {}
         for i, preset in ipairs(presets) do
             local button = TextButton(function() return preset.name end, page, "LootRollsPlusPreset" .. preset.name)
-            button:SetPoint("TOP", page, "TOPLEFT", 51 + (i - 1) * 96, -2)
-            ns.Appearance.Bind(function() button:SetWidth(90) end)
             button:SetScript("OnClick", function()
                 applyPreset(preset)
                 page:Refresh()
@@ -3120,17 +3155,18 @@ do
             local text = ns.Appearance.Text(page, nil, "OVERLAY", "GameFontNormalSmall")
             text:SetPoint("LEFT", page, "TOPLEFT", 9, y)
             ns.Appearance.Bind(function() text:SetText(Label(en, ru)) end)
+            return text
         end
-        label("Background", "Фон", -32)
-        label("Opacity", "Непрозрачность", -52)
-        label("Border", "Рамка", -72)
+        local backgroundLabel = label("Background", "Фон", -32)
+        local opacityLabel = label("Opacity", "Непрозрачность", -52)
+        local borderLabel = label("Border", "Рамка", -72)
         local marks = {}
         local function swatches(key, y)
             local buttons = {}
             marks[key] = buttons
             for i, color in ipairs(palette) do
                 local b = CreateFrame("Button", nil, page)
-                b:SetPoint("TOPLEFT", 107 + 12 * (i - 1), y)
+                b:SetPoint("TOPLEFT", page, "TOPRIGHT", -190 + 12 * (i - 1), y)
                 b:SetSize(11, 15)
                 local rim = b:CreateTexture(nil, "BACKGROUND")
                 rim:SetAllPoints()
@@ -3150,7 +3186,7 @@ do
         swatches("listEdge", -65)
         local border = TextButton(function() return Label(unpack(borders[db and db.listBorder or 1] or borders[1])) end,
             page, "LootRollsPlusBorder")
-        border:SetPoint("RIGHT", page, "TOPLEFT", 103, -72)
+        border:SetPoint("RIGHT", page, "TOPRIGHT", -194, -72)
         border:SetScript("OnClick", function()
             db.listBorder = (db.listBorder + 1) % 3
             page:Refresh()
@@ -3158,7 +3194,7 @@ do
         local slider = CreateFrame("Slider", "LootRollsPlusOpacity", page)
         slider:SetOrientation("HORIZONTAL")
         slider:SetSize(135, 14)
-        slider:SetPoint("TOPLEFT", 151, -45)
+        slider:SetPoint("TOPRIGHT", -11, -45)
         slider:SetMinMaxValues(0, 100)
         slider:SetValueStep(1)
         slider:SetObeyStepOnDrag(true)
@@ -3187,6 +3223,9 @@ do
         sample:SetText("|cffa335eeLoot Rolls Plus|r")
         local result = ns.Appearance.Text(preview, nil, "OVERLAY", "GameFontNormalSmall")
         result:SetPoint("RIGHT", -8, 0)
+        sample:SetPoint("RIGHT", result, "LEFT", -5, 0)
+        sample:SetJustifyH("LEFT")
+        sample:SetWordWrap(false)
         ns.Appearance.Bind(function() result:SetText(RollText("need", 100) .. "    " .. Label("You", "Вы")) end)
         local function highlightPreset()
             for i, preset in ipairs(presets) do
@@ -3224,6 +3263,37 @@ do
                 end
             end
             paint(preview)
+        end
+        function opts:FitControls()
+            local function measure(region, value)
+                return math.ceil(display.MeasureText(region, value or region:GetText()) or display.LabelWidth(region))
+            end
+            local divider = math.max(174, 36 + math.max(measure(checks.autoHeader.caption),
+                measure(checks.hoverShade.caption), measure(checks.winSound.caption)))
+            for _, key in ipairs({"tintItems", "lockList"}) do
+                local button = checks[key]
+                button:ClearAllPoints()
+                button:SetPoint("TOPLEFT", divider, key == "lockList" and -40 or -60)
+            end
+            local edge = 0
+            for _, words in pairs(borders) do edge = math.max(edge, measure(border.text, Label(unpack(words)))) end
+            self.language:SetWidth(math.max(84, measure(self.language.label)))
+            self.fontField:SetWidth(math.max(84, measure(self.fontField.label)))
+            local width = math.max(MAIN_WIDTH, self.generalWidth(), 137 + self.language:GetWidth() + self.fontField:GetWidth(),
+                divider + 40 + math.max(measure(checks.tintItems.caption), measure(checks.lockList.caption), listen:GetWidth()),
+                44 + math.max(measure(fresh.caption), measure(checks.compactItems.caption)),
+                36 + measure(back.text, Label("List settings", "Вид списка")) + optBtn:GetWidth() + histBtn:GetWidth(),
+                215 + measure(backgroundLabel), 174 + measure(opacityLabel) + measure(percent, "100%"),
+                232 + measure(borderLabel) + edge, 36 + style:GetWidth() + size:GetWidth())
+            preview:SetWidth(width - 27)
+            local step = (width - 17) / 3
+            for i, button in ipairs(choices) do
+                button:ClearAllPoints()
+                button:SetPoint("TOP", page, "TOPLEFT", 3 + step * (i - 0.5), -2)
+                button:SetWidth(step - 6)
+            end
+            if main.auxWidth and width > main.auxWidth then KeepMainTopRight(width, true) end
+            main:EnterAuxiliary(width, 164)
         end
         function opts:ShowListSettings(show)
             self.appearancePicker:Hide()
@@ -3310,6 +3380,7 @@ do
             if details:IsShown() then DrawComparison() end
         end)
         choice.button = button
+        choice.caption = label
         previousPosition = label
     end
 
@@ -3326,13 +3397,20 @@ do
     end)
     main:CreateAppearanceControls(general, nil, true)
     main:CreateListSettings(opts, general)
+    function opts.generalWidth()
+        local modes, positions = 100, display.LabelWidth(positionHeading) + 108
+        for _, button in pairs(controls.modes) do modes = modes + display.LabelWidth(button.caption) end
+        for _, choice in ipairs(positionChoices) do positions = positions + display.LabelWidth(choice.caption) end
+        return math.max(modes, positions, 43 + display.LabelWidth(liveCheck.label))
+    end
+    ns.Appearance.Bind(function() if opts:IsShown() then opts:FitControls() end end)
     opts:SetScript("OnShow", function(self)
         self:RegisterEvent("GLOBAL_MOUSE_DOWN")
         optBtn.active = true
         PaintButton(optBtn)
         HideMainList()
         grip:SetShown(not db.lockList)
-        main:EnterAuxiliary(305, 153)
+        self:FitControls()
         self:ShowListSettings(false)
         main:RefreshDisplayControls()
         UpdatePositionOptions()
@@ -3340,6 +3418,7 @@ do
 
     opts:SetScript("OnHide", function(self)
         self.returnTo = nil
+        self.savedSearch = nil
         -- A hidden parent can trigger OnHide without clearing the child's shown flag.
         if self:IsShown() then self:Hide() end
         self.appearancePicker:Hide()
@@ -3415,7 +3494,7 @@ if Settings and type(Settings.RegisterCanvasLayoutCategory) == "function"
     historyButton:SetScript("OnClick", function()
         if not db then return end
         CloseSettings()
-        if not hist:IsShown() then hist.Toggle() end
+        if not hist:IsShown() or hist.totals then hist.Toggle() end
     end)
 
     local restore = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
