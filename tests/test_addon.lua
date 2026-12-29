@@ -433,6 +433,24 @@ do
     press(LootRollsPlusListStyle)
     press(LootRollsPlusPresetMinimal)
     assert(db.listBorder == 0 and db.listOpacity == 62)
+    do
+        local page = LootRollsPlusBorder:GetParent()
+        local counts = {listBackground = 0, listEdge = 0}
+        for _, button in ipairs(page.children) do
+            if button:GetWidth() == 11 and button:GetHeight() == 15 and button:GetScript("OnClick") then
+                local key = button.lastPoint[5] == -25 and "listBackground" or "listEdge"
+                counts[key] = counts[key] + 1
+                press(button)
+                assert(db[key] == counts[key], "swatch applied the wrong color")
+                if key == "listEdge" then assert(db.listBorder == 1, "an invisible border must be restored") end
+            end
+        end
+        assert(counts.listBackground == 15 and counts.listEdge == 15)
+        for value = 0, 100 do
+            LootRollsPlusOpacity:SetValue(value)
+            assert(db.listOpacity == value)
+        end
+    end
     press(LootRollsPlusPresetBlizzard)
     assert(db.listBorder == 2 and db.listOpacity == 98)
     press(LootRollsPlusPresetMidnight)
