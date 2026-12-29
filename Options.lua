@@ -191,7 +191,7 @@ function ns.CreateOptions(ui, main, hist, details)
             local size = not auxiliary and ui.db.listBorder or 1
             display.SetPanelBorder(panel, size == 2 and 2 or 1)
             local opacity = hovered and math.max(96, ui.db.listOpacity) or ui.db.listOpacity
-            panel:SetBackdropColor(bg[1], bg[2], bg[3], auxiliary and 0.7 or opacity / 100)
+            panel:SetBackdropColor(bg[1], bg[2], bg[3], auxiliary and 0.96 or opacity / 100)
             panel:SetBackdropBorderColor(edge[1], edge[2], edge[3], size == 0 and 0 or 1)
         end
 

@@ -413,6 +413,7 @@ do
     local main, db = LootRollsPlusFrame, LootRollsPlusDB
     press(LootRollsPlusOptionsTab)
     assert(LootRollsPlusListSettings and LootRollsPlusListSettings:IsVisible(), "missing list settings")
+    assert(main.background[4] >= 0.95, "Options must obscure text from underlying windows")
     do
         local style, back = LootRollsPlusListStyle, LootRollsPlusListSettings
         assert(style:IsVisible() and style.lastPoint[2] == back, "Style must be next to List settings in Options")
@@ -471,7 +472,7 @@ do
     assert(main.background[4] == 0 and main.border[4] == 0 and db.freshGroup)
     assert(legacy.icon:IsVisible() and not legacy.left:IsVisible() and legacy.player:IsVisible())
     press(LootRollsPlusHistoryTab)
-    assert(main.background[4] >= 0.7 and main.border[4] == 1)
+    assert(main.background[4] >= 0.95 and main.border[4] == 1)
     press(LootRollsPlusHistoryTab)
     assert(main.background[4] == 0)
     press(LootRollsPlusOpenListSettings)
