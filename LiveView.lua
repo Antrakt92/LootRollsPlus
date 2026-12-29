@@ -434,7 +434,7 @@ local function hideDetails()
         if details.card then details.card.selection:Hide() end
         details:Hide()
         details.card, details.entry, details.players = nil, nil, nil
-        details.filter = nil
+        details.filter, details.reading = nil, nil
     end
 end
 
@@ -501,7 +501,7 @@ local function newDetails()
             else
                 frame.filter = self.choice
             end
-            frame.offset = 0
+            frame.offset, frame.reading = 0, nil
             showDetails(frame.card, false)
             if view.OnPlacementChanged then view.OnPlacementChanged() end
         end)
@@ -534,8 +534,10 @@ local function newDetails()
     slider:SetThumbTexture("Interface\\Buttons\\UI-ScrollBar-Knob")
     frame.slider = slider
     slider:SetScript("OnValueChanged", function(_, value)
+        if frame.syncingSlider then return end
         local offset = math.floor(value + 0.5)
         if frame.players and offset ~= frame.offset then
+            frame.reading = nil
             frame.offset = offset
             drawDetailsRows(frame)
         end
@@ -647,10 +649,11 @@ local function positionDetails(frame, card)
 end
 
 local function readingOffset(frame, players, extra)
-    if extra == 0 or frame.offset == 0 then return 0 end
+    local offset = frame.reading and frame.reading.offset or frame.offset
+    if extra == 0 or offset == 0 then return 0 end
     -- Keep a stable row in place, without following a voter into a new rank.
     for rowIndex, row in ipairs(frame.rows) do
-        local old = row.livePlayer
+        local old = frame.reading and frame.reading[rowIndex] or row.livePlayer
         if not old then break end
         if old.guid or (old.name and not old.namesake and old.guid ~= false) then
             for index, player in ipairs(players) do
@@ -661,12 +664,20 @@ local function readingOffset(frame, players, extra)
             end
         end
     end
-    return math.min(frame.offset, extra)
+    return math.min(offset, extra)
 end
 
 showDetails = function(card, reset)
     details = details or newDetails()
     local entry = card.entry
+    if reset then
+        details.reading = nil
+    elseif not details.reading and details.offset > 0 and #entry.players < details.rosterSize then
+        -- Only keep anchors for positioning. Never render missing votes.
+        details.reading = {offset = details.offset, size = details.rosterSize}
+        for i, row in ipairs(details.rows) do details.reading[i] = row.livePlayer end
+    end
+    details.rosterSize = #entry.players
     if details.card and details.card ~= card then details.card.selection:Hide() end
     card.selection:Show()
     details.card, details.entry = card, entry
@@ -733,6 +744,7 @@ showDetails = function(card, reset)
     local emptyRoster = #entry.players == 0
     -- A transient unreadable snapshot must not reset the reading position.
     local offset = reset and 0 or (emptyRoster and details.offset or readingOffset(details, players, extra))
+    if details.reading and details.rosterSize >= details.reading.size then details.reading = nil end
     if details.visibleRows ~= visibleRows then
         local inset = visibleRows == 1 and 2 or 8
         local slider = details.slider
@@ -745,8 +757,10 @@ showDetails = function(card, reset)
     details.slider:SetShown(extra > 0)
     details:EnableMouseWheel(extra > 0)
     if extra > 0 then
+        details.syncingSlider = true
         details.slider:SetMinMaxValues(0, extra)
         details.slider:SetValue(offset)
+        details.syncingSlider = nil
     end
     if #players == 0 then
         details.empty:SetText(emptyRoster and (entry.hasHistory and messages.noResponses or messages.waitingForData) or messages.noMatchingRolls)

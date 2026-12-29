@@ -3657,6 +3657,29 @@ do
         assert(roster.slider:IsVisible() and roster.slider.maxValue == 38 - roster.visibleRows)
         roster.slider:SetValue(6)
         local anchor = roster.rows[1].livePlayer
+        local saved = raidEntry.players
+        -- Model a slider that reports clamping during a range change.
+        local setRange = roster.slider.SetMinMaxValues
+        roster.slider.SetMinMaxValues = function(self, low, high)
+            setRange(self, low, high)
+            if self.number > high then self:SetValue(high) end
+        end
+        raidEntry.players = {unpack(saved, 9, 21)}
+        auditView:Render({raidEntry}, true, false)
+        assert(roster.rows[1].livePlayer == anchor and roster.slider.number == 0)
+        roster.slider.SetMinMaxValues = setRange
+        raidEntry.players = saved
+        auditView:Render({raidEntry}, true, false)
+        assert(roster.rows[1].livePlayer == anchor and roster.offset == 6, "automatic clamping is not a user scroll")
+        raidEntry.players = {}
+        for _ = 1, 2 do
+            auditView:Render({raidEntry}, true, false)
+            assert(not roster.rows[1].livePlayer and not roster.range:IsShown())
+        end
+        raidEntry.players = {saved[1]}
+        auditView:Render({raidEntry}, true, false)
+        assert(roster.rows[1].livePlayer == saved[1] and not roster.rows[2].livePlayer)
+        raidEntry.players = saved
         local last = table.remove(raidEntry.players)
         table.insert(raidEntry.players, 1, {name = last.name, choice = "greed", roll = 100})
         auditView:Render({raidEntry}, true, false)
