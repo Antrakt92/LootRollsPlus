@@ -951,6 +951,22 @@ do
     assert(playerText:GetFont() == fontPath and LootRollsPlusDB.fontID == "test-jp",
         "reusing a row must clear the fallback without changing the saved font")
     local tooltip = CreateFrame("GameTooltip", nil, UIParent, "GameTooltipTemplate")
+    do
+        local previousTooltip = GameTooltip
+        GameTooltip = CreateFrame("GameTooltip", nil, UIParent, "GameTooltipTemplate")
+        function GameTooltip:AddLine(text)
+            self.plainLines = { self:CreateFontString() }
+            self.plainLines[1]:SetText(text)
+        end
+        for _, button in ipairs({ LootRollsPlusQuickCompact, LootRollsPlusMoreRolls }) do
+            button:GetScript("OnEnter")(button)
+            local line = GameTooltip:GetLeftLine(1)
+            assert(line:GetFont() == fontPath, "header tooltips must support the selected language")
+            GameTooltip:Hide()
+            assert(line:GetFont() == "Fonts\\FRIZQT__.TTF", "header tooltips must release the custom font")
+        end
+        GameTooltip = previousTooltip
+    end
     local untouched, styled = tooltip:CreateFontString(), tooltip:CreateFontString()
     tooltip.plainLines = { untouched, styled }
     latestNS.Appearance.StyleTooltip(tooltip, 2)

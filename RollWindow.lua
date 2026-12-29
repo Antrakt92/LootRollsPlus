@@ -105,6 +105,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         quick:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
             GameTooltip:AddLine(Label("Compact list", "Компактный список"))
+            ns.Appearance.StyleTooltip(GameTooltip, 1)
             GameTooltip:Show()
         end)
         quick:SetScript("OnLeave", ui.ReleaseTooltip)
@@ -211,6 +212,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
                     if activeEntries[entry] then GameTooltip:AddLine(entry.link) end
                 end
             end
+            ns.Appearance.StyleTooltip(GameTooltip, 1)
             GameTooltip:Show()
         end)
         main.more:SetScript("OnLeave", ui.ReleaseTooltip)
