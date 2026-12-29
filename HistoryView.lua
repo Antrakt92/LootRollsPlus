@@ -49,14 +49,19 @@ function ns.CreateHistoryView(ui, main)
 
     local function LayoutHistory()
         local top = HISTORY_TOP + (hist.searchBox:IsShown() and HISTORY_SEARCH_HEIGHT or 0)
-        local bottom = hist.searchPageText:IsShown() and HISTORY_BOTTOM + 3 or HISTORY_BOTTOM
+        local bottom = hist.totals and 4 or HISTORY_BOTTOM + (hist.searchPageText:IsShown() and 3 or 0)
         local viewport = math.max(1, hist:GetHeight() - top - bottom)
+        if hist.totals then
+            viewport = math.max(1, math.floor((viewport + 0.01) / ROW_H)) * ROW_H
+            if hist.summary and hist.summary.winners then hist.summary:FitTotals() end
+        end
         local showDates = not hist.totals and not hist.searchTerms and #dayKeys > 0
         local datesOverflow = showDates and math.floor(dayContent:GetHeight() - viewport) > 0
         local itemOverflow = math.floor(content:GetHeight() - viewport) > 0
+        local showBar = itemOverflow and (not hist.totals or viewport >= 60)
         local dateWidth = showDates and dayContent:GetWidth() or 0
-        local itemsLeft = 8 + dateWidth + (datesOverflow and SCROLL_GUTTER or 0) + (dateWidth > 0 and 4 or 0)
-        local itemWidth = hist:GetWidth() - itemsLeft - 10 - (itemOverflow and SCROLL_GUTTER or 0)
+        local itemsLeft = (hist.totals and 4 or 8) + dateWidth + (datesOverflow and SCROLL_GUTTER or 0) + (dateWidth > 0 and 4 or 0)
+        local itemWidth = hist:GetWidth() - itemsLeft - 10 - (showBar and SCROLL_GUTTER or 0)
         dayScroll:SetSize(math.max(1, dateWidth), viewport)
         dayScroll:ClearAllPoints()
         dayScroll:SetPoint("TOPLEFT", 8, -top)
@@ -66,7 +71,7 @@ function ns.CreateHistoryView(ui, main)
         scroll:SetSize(itemWidth, viewport)
         content:SetWidth(itemWidth)
         if dayScroll.ScrollBar then dayScroll.ScrollBar:SetShown(datesOverflow) end
-        if scroll.ScrollBar then scroll.ScrollBar:SetShown(itemOverflow) end
+        if scroll.ScrollBar then scroll.ScrollBar:SetShown(showBar) end
         if showDates and not datesOverflow then dayScroll:SetVerticalScroll(0) end
         if not itemOverflow then scroll:SetVerticalScroll(0) end
         for _, header in ipairs(visitHeaders) do
@@ -84,7 +89,8 @@ function ns.CreateHistoryView(ui, main)
 
     do
         local function step(frame, delta)
-            local target = math.max(0, frame:GetVerticalScroll() - delta * ROW_H * 2)
+            local rows = hist.totals and 1 or 2
+            local target = math.max(0, frame:GetVerticalScroll() - delta * ROW_H * rows)
             frame:SetVerticalScroll(math.min(target, math.max(0, frame:GetVerticalScrollRange())))
         end
         for _, frame in ipairs({scroll, dayScroll}) do
@@ -97,7 +103,7 @@ function ns.CreateHistoryView(ui, main)
 
     local function ApplyHistorySize()
         if hist.totals then
-            main:EnterAuxiliary(ui.db.summaryWidth or HISTORY_WIDTH, HISTORY_TOP + HISTORY_BOTTOM + 2 * ROW_H + 4, 320)
+            main:EnterSummary()
         else
             main:EnterAuxiliary(HISTORY_WIDTH, 153)
         end
@@ -162,8 +168,10 @@ function ns.CreateHistoryView(ui, main)
             if line then return line end
             line = CreateFrame("Frame", nil, summary)
             summary.lines[index] = line
-            line:SetPoint("TOPLEFT", 0, -(index - 1) * ROW_H)
-            line:SetPoint("TOPRIGHT", 0, -(index - 1) * ROW_H)
+            if index == 1 then
+                line:SetPoint("TOPLEFT")
+                line:SetPoint("TOPRIGHT")
+            end
             line:SetHeight(ROW_H)
             local bg = line:CreateTexture(nil, "BACKGROUND")
             bg:SetAllPoints()
@@ -195,12 +203,29 @@ function ns.CreateHistoryView(ui, main)
             line.player:SetWordWrap(false)
             return line
         end
-        function summary:Draw(visit, offset, winners)
+        local function inlineIcon(key)
+            if key == "won" or key == "pass" then return "" end
+            local icon = display.ChoiceIcon(key)
+            if icon ~= "" then return icon end
+            return key == "need" and "|TInterface\\Buttons\\UI-GroupLoot-Dice:11|t "
+                or "|TInterface\\Buttons\\UI-GroupLoot-Coin:11|t "
+        end
+        function summary:FitTotals(winners)
+            local inline = hist:GetWidth() < 300 or hist:GetHeight() < HISTORY_TOP + 4 + 3 * ROW_H
+            if not winners and self.inline == inline then return end
+            winners = winners or self.winners
+            self.inline, self.winners = inline, winners
+            local height = self:Draw(nil, 0, winners, inline)
+            self:SetShown(#winners > 0)
+            content:SetHeight(math.max(ROW_H, height))
+        end
+        function summary:Draw(visit, offset, winners, inline)
             local rows = winners or hist:VisitStats(visit)
             self:ClearAllPoints()
             self:SetPoint("TOPLEFT", 1, -offset)
             self:SetPoint("TOPRIGHT", -1, -offset)
             local title = lineAt(1)
+            title:SetShown(not inline)
             title.player:SetText(winners and (not ns.groups.id and dayKeys[#dayKeys] and ui.DayLabel(dayKeys[#dayKeys])
                 or Label("Summary", "Итоги")) or (#rows == 0 and L.noRolls or Label("This run", "Заход")))
             for _, key in ipairs(columns) do
@@ -208,10 +233,15 @@ function ns.CreateHistoryView(ui, main)
                 local label = key == "won" and Label("Won", "Побед") or display.ChoiceText(key)
                 title[key]:SetText(label)
                 local width = math.max(43, math.min(72, (display.MeasureText(title[key], label) or 39) + 4))
+                if inline then width = key == "won" and 20 or 28 end
                 title[key]:SetWidth(winners and key == "pass" and 1 or width)
             end
             for i, player in ipairs(rows) do
                 local line = lineAt(i + 1)
+                local y = -(inline and i - 1 or i) * ROW_H
+                line:ClearAllPoints()
+                line:SetPoint("TOPLEFT", 0, y)
+                line:SetPoint("TOPRIGHT", 0, y)
                 display.SetClassIcon(line.icon, line.unknown, player.name, player.class)
                 ns.Appearance.SetText(line.player, display.ColoredName(player.name, player.class))
                 for _, key in ipairs(columns) do
@@ -219,15 +249,16 @@ function ns.CreateHistoryView(ui, main)
                     line[key]:SetWidth(title[key]:GetWidth())
                     local value = player[winners and key ~= "won" and (key .. "Won") or key] or 0
                     line[key]:SetShown(not winners or key ~= "pass")
-                    line[key]:SetText(display.Tint(tostring(value), value == 0 and "ff888888" or color))
+                    local icon = inline and inlineIcon(key) or ""
+                    line[key]:SetText(icon .. display.Tint(tostring(value), value == 0 and "ff888888" or color))
                 end
                 line:Show()
             end
             for i = #rows + 2, #self.lines do self.lines[i]:Hide() end
-            local height = (#rows + 1) * ROW_H
-            self:SetHeight(height)
+            local height = (#rows + (inline and 0 or 1)) * ROW_H
+            self:SetHeight(math.max(ROW_H, height))
             self:Show()
-            return height + 4
+            return winners and height or height + 4
         end
     end
 
@@ -249,13 +280,9 @@ function ns.CreateHistoryView(ui, main)
                 end
             end
             hist.breakdown:SetText(Label("My wins", "Мои выигрыши") .. "  " .. own .. " / " .. finished)
-            local height = hist.summary:Draw(nil, 0, winners)
+            hist.summary:FitTotals(winners)
             historyEmpty:SetShown(#winners == 0)
             historyEmpty:SetText(#entries > 0 and Label("No winners yet", "Победителей пока нет") or L.noRolls)
-            if #winners == 0 then hist.summary:Hide() end
-            content:SetHeight(height)
-            main.summaryAutoHeight = HISTORY_TOP + HISTORY_BOTTOM + math.min(height, 11 * ROW_H + 4)
-            if not historyGrip.dragging and not ui.db.summaryHeight then ui.ApplyWindowHeight() end
             return
         end
         local groups, byVisit = {}, {}
@@ -738,6 +765,8 @@ function ns.CreateHistoryView(ui, main)
     end
 
     hist:SetScript("OnShow", function(self)
+        local size = self.totals and 10 or 15
+        historyGrip:SetSize(size, size)
         historyGrip:SetShown(not ui.db.lockList)
         self:RegisterEvent("GLOBAL_MOUSE_DOWN")
         MarkTab(self.totals, true)
@@ -753,7 +782,7 @@ function ns.CreateHistoryView(ui, main)
             self.savedDay, self.savedOffset = selectedDay, scroll:GetVerticalScroll()
         end
         MarkTab(self.totals, nil)
-        self.totals = nil
+        self.totals, self.summary.winners = nil, nil
         self.closeSearch()
         self.expandedVisit = nil
         main:LeaveAuxiliary()

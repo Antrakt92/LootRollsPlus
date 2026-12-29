@@ -318,14 +318,13 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
 
     local function ApplyWindowHeight()
         local height = ui.db.windowHeight
-        if main.auxResizable then height = ui.db.summaryHeight or main.summaryAutoHeight or main.auxMin end
         if not height then
             height = ListPadding() + math.max(1, #Latest(DEFAULT_VISIBLE)) * ROW_H
         end
-        if not main.auxWidth and ui.db.compactItems then
+        if (not main.auxWidth or main.auxResizable) and ui.db.compactItems then
             height = COMPACT_PADDING + FitRows(height) * ROW_H
         end
-        if main.expanded and not main.auxWidth then
+        if main.expanded and (not main.auxWidth or main.auxResizable) then
             local expanded = math.min(WindowHeightLimit(), ListPadding() + main.expanded * ROW_H)
             if expanded > height then height = expanded else main.expanded = nil end
         end
@@ -354,6 +353,10 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         self:SetWidth(width)
         ApplyWindowHeight()
         self.title:SetShown(false)
+    end
+
+    function main:EnterSummary()
+        self:EnterAuxiliary(self.listWidth or self:GetWidth(), ListPadding() + ROW_H, self.listMinimum or 190)
     end
 
     function main:LeaveAuxiliary()
@@ -410,7 +413,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
             self:SetResizeBounds(minimum, minHeight, maximum, limit)
         end
         if math.abs(self:GetWidth() - width) > 0.01 then self:SetWidth(width) end
-        self.listWidth = width
+        self.listWidth, self.listMinimum = width, minimum
         self.title:SetShown(not self.more:IsShown() and width >= buttons + display.LabelWidth(self.title) + 4)
         -- Share a single name column so warnings and long rolls still fit.
         local extra = extendNames and math.max(0, width - withPlayer - inset) or 0
@@ -550,10 +553,18 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
             end
             if fitHistory and panel:IsVisible() then KeepMainTopRight() end
             if math.abs(main:GetHeight() - self.startHeight) > 0.5 then
-                ui.db[self.summaryDrag and "summaryHeight" or "windowHeight"] = math.floor(main:GetHeight() + 0.5)
+                ui.db.windowHeight = math.floor(main:GetHeight() + 0.5)
+                if self.summaryDrag then
+                    main.expanded = nil
+                    ApplyWindowHeight()
+                end
             end
             if (self.listDrag or self.summaryDrag) and math.abs(main:GetWidth() - self.startWidth) > 0.5 then
-                local key = self.summaryDrag and "summaryWidth" or ui.db.compactItems and "compactWidth" or "windowWidth"
+                if self.summaryDrag then
+                    main.listWidth = main:GetWidth()
+                    main.listAnchor = nil
+                end
+                local key = ui.db.compactItems and "compactWidth" or "windowWidth"
                 ui.db[key] = math.floor(main:GetWidth() + 0.5)
             end
             if self.listDrag then
@@ -566,7 +577,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
             if button == "LeftButton" then
                 self:StopHeightDrag()
             elseif button == "RightButton" and ui.db and not ui.db.lockList and not self.dragging then
-                ui.db[main.auxResizable and "summaryHeight" or "windowHeight"] = nil
+                ui.db.windowHeight = nil
                 ApplyWindowHeight()
                 if fitHistory then fitHistory() else ui.refresh() end
             end
@@ -624,12 +635,10 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
 
     function main:NormalizeDimensions(db)
         db.compactItems = db.compactItems ~= false
-        for _, key in ipairs({"windowWidth", "compactWidth", "summaryWidth"}) do
+        for _, key in ipairs({"windowWidth", "compactWidth"}) do
             if not finite(db[key]) or db[key] < 190 or db[key] > 600 then db[key] = nil end
         end
-        if not finite(db.summaryHeight) or db.summaryHeight < MIN_WINDOW_HEIGHT or db.summaryHeight > MAX_WINDOW_HEIGHT then
-            db.summaryHeight = nil
-        end
+        db.summaryWidth, db.summaryHeight = nil, nil
         if not finite(db.windowHeight) or db.windowHeight < COMPACT_PADDING + ROW_H or db.windowHeight > MAX_WINDOW_HEIGHT then
             local rows = db.visibleRows
             db.windowHeight = finite(rows) and rows >= 1 and rows <= MAX_VISIBLE

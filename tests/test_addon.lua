@@ -2700,23 +2700,22 @@ do
         click(LootRollsPlusSummaryTab)
         assert(window.summaryButton:IsVisible() and window.summaryButton.active and not LootRollsPlusHistoryTab.active)
         assert(history.breakdown.lastPoint[2] == window.summaryButton)
-        assert(history:GetHeight() == math.max(78, math.min(231, 40 + itemScroll.scrollChild:GetHeight())),
-            "automatic Summary height must follow winners independently of list height")
+        assert(history:GetWidth() == w and history:GetHeight() == h, "Summary must fit the current list")
         assert(window.resizeBounds[1] < 430 and window.resizeBounds[3] > 430, "Summary must resize horizontally")
         local x, y = 400, 300
         GetCursorPosition = function() return x, y end
         window.mockTop, window.mockLeft = 600, 60
         handle:GetScript("OnMouseDown")(handle, "LeftButton")
-        x, y = x - 70, y + window:GetHeight() - 100
+        x, y = x + 360 - w, y + window:GetHeight() - 100
         handle:GetScript("OnUpdate")(handle)
         assert(window:GetWidth() == 360 and window:GetHeight() == 100)
         window:GetScript("OnSizeChanged")(window, 360, 100)
         assert(history:GetWidth() == 360 and history:GetHeight() == 100)
         handle:GetScript("OnMouseUp")(handle, "LeftButton")
         GetCursorPosition, window.mockTop, window.mockLeft = nil, nil, nil
-        assert(not handle:GetScript("OnUpdate") and db.windowHeight == saved)
+        assert(not handle:GetScript("OnUpdate") and db.windowHeight == 100 and db.windowWidth == 360)
         click(LootRollsPlusSummaryTab)
-        assert(window:GetWidth() == w and window:GetHeight() == h)
+        assert(window:GetWidth() == 360 and window:GetHeight() == 100)
         click(LootRollsPlusSummaryTab)
         assert(history:GetWidth() == 360 and history:GetHeight() == 100)
         handle:GetScript("OnMouseDown")(handle, "LeftButton")
@@ -2724,10 +2723,10 @@ do
         window:SetSize(window.resizeBounds[1], window.resizeBounds[2])
         window:GetScript("OnSizeChanged")(window, window:GetWidth(), window:GetHeight())
         fire("UI_SCALE_CHANGED")
-        assert(history:GetWidth() == 320 and history:GetHeight() == 78 and db.windowHeight == saved)
+        assert(history:GetWidth() == 245 and history:GetHeight() == 51 and db.windowHeight == 51)
         handle:GetScript("OnMouseUp")(handle, "RightButton")
-        assert(not db.summaryHeight and db.windowHeight == saved)
-        db.summaryWidth = nil
+        assert(not db.windowHeight)
+        db.windowWidth, db.windowHeight = nil, saved
         click(LootRollsPlusSummaryTab)
         assert(not history:IsShown() and not window.summaryButton.active)
         click(LootRollsPlusOptionsTab)
@@ -6080,9 +6079,23 @@ do
         press(LootRollsPlusSummaryTab)
         local summary = LootRollsPlusHistory.summary
         assert(summary:IsVisible() and summary.lines[2]:IsShown())
+        assert(not summary.lines[1]:IsShown() and summary:GetHeight() == 17, "one-row summary must show a winner, not just headings")
+        assert(LootRollsPlusHistoryScroll:GetHeight() == 17, "small Summary should show complete rows")
+        do
+            local scroll = LootRollsPlusHistoryScroll
+            summary:SetHeight(3 * 17)
+            scroll.scrollChild:SetHeight(summary:GetHeight())
+            local wheel = scroll:GetScript("OnMouseWheel")
+            for _, expected in ipairs({17, 34, 34}) do
+                wheel(scroll, -1)
+                assert(scroll:GetVerticalScroll() == expected, "Summary must scroll one winner per notch")
+            end
+            LootRollsPlusHistory:GetScript("OnMouseWheel")(LootRollsPlusHistory, 2)
+            assert(scroll:GetVerticalScroll() == 0)
+        end
         fire("GROUP_JOINED", 1, "Party-F")
         assert(not summary:IsShown(), "new group must clear visible totals")
-        assert(LootRollsPlusFrame:GetHeight() == 78, "empty totals should shrink back to the minimum")
+        assert(LootRollsPlusFrame:GetHeight() == 51, "empty totals should retain the list height")
         press(LootRollsPlusSummaryTab)
         db.freshGroup = true
         local frame, more = LootRollsPlusFrame, LootRollsPlusMoreRolls
@@ -6092,6 +6105,10 @@ do
         db.windowHeight = nil
         LootRollsPlusFrame:RefreshListLayout()
         assert(frame:GetHeight() == 26 + 5 * 17, "compact five-row list must have a four-pixel footer")
+        local compactWidth = frame:GetWidth()
+        press(LootRollsPlusSummaryTab)
+        assert(frame:GetWidth() == compactWidth and frame:GetHeight() == 111)
+        press(LootRollsPlusSummaryTab)
         db.windowHeight = 51
         frame:RefreshListLayout()
         local restingWidth = frame:GetWidth()
