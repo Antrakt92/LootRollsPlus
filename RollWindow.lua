@@ -362,8 +362,9 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         if not main:IsShown() then main:FitListWidth(0) return end
         pendingItems:KeepLiveWarnings()
         local limit = main.dragRows or FitRows(main:GetHeight())
-        if main.lastGroup ~= ns.groups.id or main.filtered ~= ui.db.freshGroup then main.skip = 0 end
-        main.lastGroup, main.filtered = ns.groups.id, ui.db.freshGroup
+        local filteredGroup = ui.db.freshGroup == true and ns.groups.id
+        if main.filteredGroup ~= filteredGroup then main.skip = 0 end
+        main.filteredGroup = filteredGroup
         local skip = main.skip or 0
         local anchor = not scrolling and skip > 0 and mainRows[1] and mainRows[1].entry
         local latest, active, offset = Latest(limit + 1, skip, anchor)

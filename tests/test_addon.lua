@@ -5816,6 +5816,16 @@ do
             end
             record(9831)
             assert(list:GetVerticalScroll() == 0, "newest drops remain visible at the top")
+            local panel = LootRollsPlusHistory
+            for _, surface in ipairs({list, panel}) do
+                local wheel = surface:GetScript("OnMouseWheel")
+                wheel(surface, -1)
+                assert(list:GetVerticalScroll() == 34, "History should scroll by two rows")
+                wheel(surface, -100)
+                assert(list:GetVerticalScroll() == list:GetVerticalScrollRange())
+                wheel(surface, 100)
+                assert(list:GetVerticalScroll() == 0)
+            end
             list:SetVerticalScroll(21 + 7 * 17 + 5)
             local before = assert(position(9824))
             record(9832)
@@ -5827,6 +5837,28 @@ do
             contains(table.concat(tooltip, " "), "Everyone passed")
             assert(not table.concat(tooltip, " "):find("Need", 1, true))
             row:GetScript("OnLeave")(row)
+            SlashCmdList.LOOTROLLSPLUS("history")
+            local frame = LootRollsPlusFrame
+            db.windowHeight, db.freshGroup = 51, false
+            record(9833)
+            frame:GetScript("OnMouseWheel")(frame, -8)
+            recent(9825)
+            categories = {1}
+            fire("GROUP_JOINED", 1, "Party-A")
+            record(9834)
+            recent(9825) -- Keep browsing when the player did not request a fresh list.
+            db.freshGroup = true
+            record(9835)
+            recent(9835)
+            frame:GetScript("OnMouseWheel")(frame, -1)
+            recent(9834)
+            categories = nil
+            fire("GROUP_JOINED", 1, "Party-B")
+            record(9836)
+            record(9837)
+            categories = {1}
+            fire("GROUP_ROSTER_UPDATE")
+            recent(9837) -- Only a filtered list should jump to the new group's latest drop.
             return
         end
         record(9910, true)
