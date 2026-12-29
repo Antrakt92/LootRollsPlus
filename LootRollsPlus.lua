@@ -181,15 +181,25 @@ function pendingItems:HasRoom()
 end
 
 function pendingItems:DeferWarning(link, class)
-    if not self.deferred[link] and self.deferredCount < MAX_PENDING_ITEMS then
+    if self.deferred[link] then return end
+    if self.deferredCount < MAX_PENDING_ITEMS then
         self.deferred[link] = class
         self.deferredCount = self.deferredCount + 1
+    elseif self.historyRow then
+        -- Reuse the displayed rows for overflow instead of growing the request queue.
+        self.overflowSeen = self.overflowSeen or {}
+        if self.overflowSeen[link] then return end
+        self.overflowSeen[link] = true
+        self.historyRow.waitingClass = class
+        self.nextRow = self.nextRow or self.historyIndex
     end
 end
 
 function pendingItems:KeepLiveWarnings()
     -- A metadata-only redraw cannot rebuild the queue below.
-    if self.metadataOnly or self.deferredCount == 0 then return end
+    if self.metadataOnly then return end
+    self.nextRow = nil
+    if self.deferredCount == 0 then return end
     local deferred = self.deferred
     self.deferred, self.deferredCount = {}, 0
     -- Recent and History rows will queue their own warnings during this redraw.
@@ -210,7 +220,7 @@ end
 function pendingItems:ResumeWaitingRequests(link, request)
     if self:NeedsForegroundRefresh(link, request) then
         queueRefresh(nil, nil, true)
-    elseif self.deferredCount > 0 and not self.warningRetryQueued then
+    elseif (self.deferredCount > 0 or self.nextRow) and not self.warningRetryQueued then
         self.warningRetryQueued = true
         C_Timer.After(0, function()
             self.warningRetryQueued = nil
@@ -223,7 +233,9 @@ end
 -- The item callback can precede the slot and armor metadata. Check the
 -- existing load only, without queuing a new one or polling hidden rows.
 function pendingItems:CheckMetadata(link, request)
-    if self[link] ~= request or not request.loaded or not worldReady
+    -- The 15s deadline frees capacity. A late callback still gets its two
+    -- read-only checks, unless a newer load has taken over the same link.
+    if (self[link] and self[link] ~= request) or not request.loaded or not worldReady
         or not (request.retryClass or request.retrySlot) or not self.isShown(link) then return end
     local ready = false
     if request.retrySlot and not select(2, ns.HasInspectSlot(link)) then
@@ -236,9 +248,9 @@ function pendingItems:CheckMetadata(link, request)
 end
 
 function pendingItems:WatchMetadata(link, request, field, value)
-    if not request or not request.loaded or self[link] ~= request then return end
-    request[field] = value
-    if request.rechecks then return end
+    if not request or (self[link] and self[link] ~= request) then return end
+    if field then request[field] = value end
+    if not request.loaded or request.rechecks then return end
     request.rechecks = true
     local function check() self:CheckMetadata(link, request) end
     C_Timer.After(0.5, check)
@@ -268,8 +280,13 @@ local function RequestItemData(link, warningClass)
                     if current and not request.loaded then pendingItems.active = pendingItems.active - 1 end
                     request.loaded = true
                     -- Deduplicate until the existing timeout even when instant metadata remains incomplete.
-                    if request.warningClass and select(2, ns.Gear.Classify(link, request.warningClass, "need")) then
-                        pendingItems:WatchMetadata(link, request, "retryClass", request.warningClass)
+                    local class = request.warningClass or request.retryClass
+                    request.retryClass = class and select(2, ns.Gear.Classify(link, class, "need")) and class
+                    request.retrySlot = request.retrySlot and select(2, ns.HasInspectSlot(link))
+                    if request.retryClass or request.retrySlot then
+                        pendingItems:WatchMetadata(link, request)
+                    end
+                    if request.warningClass and request.retryClass then
                         if current then pendingItems:ResumeWaitingRequests(link, request) end
                     else
                         queueRefresh(nil, true, true)
@@ -292,7 +309,9 @@ local function RequestItemData(link, warningClass)
 end
 
 function pendingItems:RetryWarnings()
-    if not worldReady or self.deferredCount == 0 or not self:HasRoom() then return end
+    if not worldReady or not self:HasRoom() then return end
+    if self.nextRow then self:RefillHistory() end
+    if self.deferredCount == 0 then return end
     local deferred = self.deferred
     self.deferred, self.deferredCount = {}, 0
     -- Request deferred visible links without redrawing all the timed-out rows.
@@ -302,6 +321,8 @@ function pendingItems:RetryWarnings()
             if full then self:DeferWarning(link, class) end
         end
     end
+    -- If every registration failed, no callback will wake the next batch.
+    if self.nextRow and self:HasRoom() then self:ResumeWaitingRequests() end
 end
 
 local function ClassifyGear(link, class, rollType, level)
@@ -332,7 +353,9 @@ end
 
 local function ParticipantLines(e)
     local sorted = {}
-    for _, r in ipairs(e.rolls) do sorted[#sorted + 1] = r end
+    for _, r in ipairs(e.rolls) do
+        if ns.History.IsCurrentVote(e, r) then sorted[#sorted + 1] = r end
+    end
     local winnerRoll
     if e.winner then
         local index
@@ -486,6 +509,7 @@ end
 
 local function StatusText(e)
     if e.ambiguous then return Label("Overlapping rolls", "Совпавшие розыгрыши") end
+    if e.allpassed and not e.winner then return "|cff909090" .. L.allPassed .. "|r" end
     local counts, needCount = {}, 0
     local firstNeed, firstRank, warning, winnerWarning
     local winnerClass = e.winnerClass
@@ -520,7 +544,6 @@ local function StatusText(e)
         end
         return RollText(e.winnerType, e.winnerValue), winnerWarning, e.winner, winnerClass
     end
-    if e.allpassed then return "|cff909090" .. L.allPassed .. "|r" end
     if not IsActive(e) then return Label("Result unavailable", "Результат неизвестен"), warning end
     if firstNeed then
         local more = needCount > 1 and (" +" .. (needCount - 1)) or ""
@@ -821,6 +844,21 @@ local optBtn = TextButton(function() return L.options end, main, "LootRollsPlusO
 optBtn:SetPoint("RIGHT", histBtn, "LEFT", -4, 0)
 
 local mainRows, histRows = {}, {}
+
+function pendingItems:RefillHistory()
+    while self.deferredCount < MAX_PENDING_ITEMS do
+        local row = histRows[self.nextRow]
+        if not row or not row.entry or not row:IsVisible() then
+            self.nextRow = nil
+            break
+        end
+        self.nextRow = self.nextRow + 1
+        if row.waitingClass then
+            self:DeferWarning(row.entry.link, row.waitingClass)
+            row.waitingClass = nil
+        end
+    end
+end
 
 do
     main.summaryButton = TextButton(function() return Label("Summary", "Итоги") end, main, "LootRollsPlusSummaryTab")
@@ -1429,7 +1467,7 @@ do
     end
 end
 
-local function BuildEntries(presentationOnly)
+local function BuildEntries(presentationOnly, keepPosition)
     if hist.totals then
         ReleaseRows(histRows, 1)
         for _, header in ipairs(visitHeaders) do header:Hide() end
@@ -1515,6 +1553,18 @@ local function BuildEntries(presentationOnly)
 
     pendingItems:KeepLiveWarnings()
     hist.summary:Hide()
+    -- Save the entry before reusing its row. New visit headers can also
+    -- change the distance from the top, even for a single incoming drop.
+    local anchor, inset, target
+    local top = scroll:GetVerticalScroll()
+    if keepPosition and top > 0 then
+        for _, row in ipairs(histRows) do
+            if row.entry and row.offset + ROW_H > top then
+                anchor, inset = row.entry, top - row.offset
+                break
+            end
+        end
+    end
     local rowIndex, headerIndex, offset = 0, 0, 0
     for groupIndex, group in ipairs(groups) do
         if groupIndex > 1 then offset = offset + 4 end
@@ -1574,6 +1624,8 @@ local function BuildEntries(presentationOnly)
             end
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", 0, -offset)
+            row.offset = offset
+            if e == anchor then target = offset + inset end
             local participant = participants[e]
             if row == hoverRow and (row.entry ~= e or row.participant ~= participant) then
                 ReleaseTooltip(row)
@@ -1586,10 +1638,14 @@ local function BuildEntries(presentationOnly)
             local item = "|cff9a9a9a" .. prefix .. "|r " .. e.link
             local source = ItemLine(e)
             if source then item = item .. "|cff9a9a9a" .. ns.Locale.Separator() .. MarkupText(source) .. "|r" end
+            if not pendingItems.metadataOnly then row.waitingClass = nil end
+            pendingItems.historyRow, pendingItems.historyIndex = row, rowIndex
             FillRow(row, e, item, participant)
+            pendingItems.historyRow, pendingItems.historyIndex = nil, nil
             offset = offset + ROW_H
         end
     end
+    pendingItems.overflowSeen = nil
     ReleaseRows(histRows, rowIndex + 1)
     if not hist.summary:IsShown() then hist.expandedVisit = nil end
     for index = headerIndex + 1, #visitHeaders do visitHeaders[index]:Hide() end
@@ -1598,6 +1654,9 @@ local function BuildEntries(presentationOnly)
     historyEmpty:SetText(empty)
     historyEmpty:SetShown(rowIndex == 0)
     content:SetHeight(math.max(offset, ROW_H))
+    if target and target ~= top then
+        scroll:SetVerticalScroll(math.max(0, math.min(target, scroll:GetVerticalScrollRange())))
+    end
 end
 
 hist.myWins = TextButton(function() return Label("My wins", "Мои выигрыши") end, hist, "LootRollsPlusMyWins")
@@ -2816,11 +2875,11 @@ refresh = function(key, presentationOnly)
     if hist:IsShown() then
         local changedDay = EnsureSelected()
         if key and not changedDay then
-            if hist.totals or hist.searchTerms or key == selectedDay or hist.expandedVisit then BuildEntries() end
+            if hist.totals or hist.searchTerms or key == selectedDay or hist.expandedVisit then BuildEntries(false, true) end
             UpdateDayCount(key)
         else
             BuildDayList()
-            BuildEntries(presentationOnly and not changedDay)
+            BuildEntries(presentationOnly and not changedDay, not changedDay)
         end
         FitHistory()
     end

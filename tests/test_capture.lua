@@ -157,6 +157,14 @@ right.rollInfos = secret
 right.allPassed = true
 engine:HandleEvent("LOOT_HISTORY_UPDATE_ENCOUNTER", 7)
 assert(row[2].allpassed and row[2].done and #row[2].rolls == 1)
+right.winner = {playerName = secret, playerGUID = secret}
+emitDrop(engine, right.lootListKey)
+assert(row[2].allpassed and not row[2].winner, "a masked winner table must not revive an earlier Need")
+right.allPassed = secret
+emitDrop(engine, right.lootListKey)
+assert(row[2].allpassed, "a masked result cannot revoke an earlier all-pass")
+right.allPassed = true
+right.winner = nil
 emitDrop(engine, secret)
 emitDrop(engine, 0/0)
 
@@ -2636,5 +2644,94 @@ do
     advance(0.25)
     assert(#row == 1 and row[1].capture == "history" and row[1].groupID == 2,
         "a late link must not duplicate a completed roll after group confirmation")
+end
+do
+    setDrops()
+    local capture = new()
+    capture:Start()
+    wall = math.ceil(wall)
+    local winner = roll("Myself", "WARRIOR", 0, 91)
+    winner.playerGUID = "Player-Other"
+    local item = drop(994, clock, {winner}, winner)
+    setDrops(item)
+    emitDrop(capture, 994)
+    local saved = row[1]
+    local function mineAfterReload()
+        local day = "2026-11-14"
+        local days = {[day] = {saved}}
+        ns.History.NormalizeDays(days, function() return day end)
+        assert(days[day][1] == saved)
+        return ns.History.IsPlayerWin(saved, "Myself Ember", "Myself", "WARRIOR", "Player-Self")
+    end
+    assert(not mineAfterReload(), "a namesake's win must not become mine when session GUIDs expire")
+    winner.playerGUID = "Player-Self"
+    item.rollInfos[2] = roll("Myself Other", "WARRIOR", 5)
+    emitDrop(capture, 994)
+    assert(mineAfterReload(), "a corrected winner GUID must replace the earlier decision")
+    item.rollInfos[2] = nil
+    emitDrop(capture, 994)
+    item.winner, item.allPassed = nil, true
+    local pass = roll("Myself", "WARRIOR", 5)
+    local other = roll("Myself", "WARRIOR", 5)
+    other.playerGUID = "Player-Other"
+    for _, partial in ipairs({secret, {}, {pass, secret}, {winner}, {other}, {roll("Myself", secret, 5)}}) do
+        item.rollInfos = partial
+        emitDrop(capture, 994)
+        assert(saved.winnerValue == 91 and saved.rolls[1].isWinner and mineAfterReload(),
+            "an incomplete or contradictory correction cannot erase the last confirmed result")
+    end
+    item.rollInfos = {pass}
+    for _, partial in ipairs({secret, {}, {playerName = secret, playerGUID = secret}, {playerName = "Myself"}}) do
+        item.winner = partial
+        emitDrop(capture, 994)
+        assert(saved.rolls[1].isWinner and mineAfterReload() and #ns.History.GroupWins({saved}) == 1,
+            "a partial winner table cannot authorize a conflicting all-pass roster")
+    end
+    item.winner, item.rollInfos = winner, {winner}
+    winner.roll = 93
+    emitDrop(capture, 994)
+    assert(saved.winnerValue == 93, "a complete winner correction takes priority over an old all-pass flag")
+    item.rollInfos = {other}
+    item.winner = nil
+    oldEntry = saved
+    capture = new()
+    capture:Start()
+    oldEntry = nil
+    assert(saved.rolls[1].isWinner and mineAfterReload(), "a namesake's Pass cannot erase my win after reload")
+    roster.player[5] = secret
+    emitDrop(capture, 994)
+    roster.player[5] = "Player-Self"
+    assert(saved.rolls[1].isWinner, "wait for a readable player identity before discarding a confirmed win")
+    pass.playerGUID = "Player-Self"
+    item.rollInfos = {pass}
+    emitDrop(capture, 994)
+    assert(saved.done and saved.allpassed and not saved.winner and not saved.winnerClass
+        and not saved.winnerValue and not saved.winnerType and saved.rolls[1].type == "pass"
+        and not mineAfterReload() and #ns.History.GroupWins({saved}) == 0,
+        "a complete all-pass correction must replace the old winner in both History and Summary")
+    winner.playerGUID = "Player-Other"
+    item.winner, item.rollInfos, item.allPassed = winner, {winner}, false
+    emitDrop(capture, 994)
+    assert(not saved.allpassed and saved.winnerValue == 93 and not mineAfterReload())
+    saved.inspections = {Myself = {guid = "Player-Other", atDrop = true, links = {link}}}
+    item.winner, item.allPassed = nil, true
+    other.playerGUID = "Player-Third"
+    item.rollInfos = {other}
+    oldEntry = saved
+    capture = new()
+    capture:Start()
+    oldEntry = nil
+    assert(saved.winnerValue == 93, "a restored inspection rules out another namesake's Pass")
+    other.playerGUID = "Player-Other"
+    emitDrop(capture, 994)
+    assert(saved.allpassed and not saved.winner)
+    local masked = drop(995, clock, {}, {playerName = secret, playerGUID = secret})
+    masked.allPassed = true
+    setDrops(masked)
+    emitDrop(capture, 995)
+    assert(#row == 1 and row[1].allpassed, "a partial winner table must not swallow a new drop")
+    masked.winner, masked.rollInfos, masked.allPassed = winner, {winner}, false
+    emitDrop(capture, 995)
+    assert(#row == 1 and not row[1].allpassed and row[1].winnerValue == 93)
 end
 print("Capture tests passed")

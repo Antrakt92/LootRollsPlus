@@ -5305,7 +5305,7 @@ end
 
 do
     local originalItem, originalInstant = Item, C_Item.GetItemInfoInstant
-    local function verifyMetadata(surface, early)
+    local function verifyMetadata(surface, early, callbackDelay)
         local callbacks, requests = {}, {}
         local cold = "|Hitem:500321|h[Cold shield]|h"
         local unrelated = "|Hitem:500322|h[Old shield]|h"
@@ -5353,15 +5353,24 @@ do
         end
         local finish = assert(callbacks[cold])
         if early then
+            if callbackDelay then
+                timerNow = timerNow + callbackDelay
+                flushTimers()
+            end
             finish()
             flushTimers()
+            if callbackDelay then
+                -- Cross the request deadline before the first metadata recheck.
+                timerNow = timerNow + 0.2
+                flushTimers()
+            end
             loaded[cold] = true
             timerNow = timerNow + early
             flushTimers()
             flushTimers()
-            assert(requests[cold] == 1, "an early callback must not rearm the load")
+            assert(requests[cold] == 1, "partial metadata must not rearm the load")
             assert(surface == "live" and visible.entry.canInspect or surface ~= "live" and visible.alert:IsVisible(),
-                "missing metadata after an early item callback on " .. surface)
+                "missing metadata on " .. surface .. " after callback at " .. (callbackDelay or 0))
             return
         end
         timerNow = timerNow + 16
@@ -5387,6 +5396,8 @@ do
         verifyMetadata(surface)
         verifyMetadata(surface, 1)
         verifyMetadata(surface, 16)
+        verifyMetadata(surface, 1, 14.9)
+        verifyMetadata(surface, 1, 16)
     end
     Item, C_Item.GetItemInfoInstant = originalItem, originalInstant
 end
@@ -5438,13 +5449,20 @@ do
 end
 
 do
-    local function verifyWarningRequests(otherDate, incompleteCallback, saturatedDate, early, withLive)
+    local function verifyWarningRequests(otherDate, incompleteCallback, saturatedDate, early, withLive, failBatch)
         local recentDay, previousDay = date("%Y-%m-%d", wallTime), date("%Y-%m-%d", wallTime - 86400)
         local recent, requests, total = {}, {}, 0
         local limit = incompleteCallback and 200 or 100
         local shieldLink = "|Hitem:720001|h[Uncached shield]|h"
         local target = savedResult(shieldLink, otherDate and -86400 or 0, "Mage", "MAGE", "need")
         if not otherDate then recent[1] = target end
+        local overflow = saturatedDate and not otherDate
+        if overflow then
+            for id = 1, 202 do
+                local link = ("|Hitem:%d|h[Repeated item]|h"):format(730000 + id % 101)
+                recent[#recent + 1] = savedResult(link, 0, "Mage", "MAGE", "need")
+            end
+        end
         for id = 710001, 710000 + (saturatedDate and 201 or limit) do
             local link = ("|Hitem:%d|h[Uncached item]|h"):format(id)
             recent[#recent + 1] = savedResult(link, 0, "Mage", "MAGE", "need")
@@ -5456,6 +5474,7 @@ do
         Item = {CreateFromItemLink = function(_, link)
             return {ContinueOnItemLoad = function(_, callback)
                 requests[link], total = callback, total + 1
+                if failBatch and total > 100 and total <= 200 then error("item unavailable") end
                 if incompleteCallback then callback() end
             end}
         end}
@@ -5488,16 +5507,20 @@ do
             flushTimers()
             flushTimers()
         end
-        for _ = 1, 3 do
+        for _ = 1, overflow and 7 or 3 do
             timerNow = timerNow + 15
             flushTimers()
             flushTimers()
         end
         assert(requests[shieldLink], "visible history warnings must retry when the item load cap frees up")
         if withLive then assert(requests[live], "a metadata refresh must not forget a waiting live item") end
-        assert(total == limit + (withLive and 2 or 1), "exhausted item metadata must not refill the cap: " .. total)
-        if otherDate then
-            local row = nextVisibleRow(history.scrollChild)
+        local expected = overflow and #recent - 101 or limit + 1
+        assert(total == expected + (withLive and 1 or 0), "exhausted item metadata must not refill the cap: " .. total)
+        if otherDate or saturatedDate then
+            local row
+            for _, candidate in ipairs(history.scrollChild.children) do
+                if candidate.entry == target then row = candidate break end
+            end
             assert(row.entry.link == shieldLink and not row.alert:IsShown())
             C_Item.GetItemInfoInstant = function(link)
                 if link == shieldLink then return 720001, "Armor", "Shield", "INVTYPE_SHIELD", 84, 4, 6 end
@@ -5509,6 +5532,8 @@ do
     end
     verifyWarningRequests(true, false)
     verifyWarningRequests(true, false, true)
+    verifyWarningRequests(false, false, true)
+    verifyWarningRequests(false, false, true, false, false, true)
     verifyWarningRequests(false, false)
     verifyWarningRequests(false, true)
     verifyWarningRequests(false, true, false, true)
@@ -5538,7 +5563,7 @@ do
 end
 
 do
-    local function verifyRecentGroups()
+    local function verifyRecentGroups(checkScroll)
         local categories
         C_PartyInfo = {GetActiveCategories = function() return categories end}
         LootRollsPlusCharDB = {days = {}, importedInspector = true}
@@ -5565,6 +5590,31 @@ do
         loadAddon(false)
         local db, char = LootRollsPlusDB, LootRollsPlusCharDB
         local first = date("%Y-%m-%d", wallTime)
+        if checkScroll then
+            for key = 9800, 9830 do record(key) end
+            local _, _, list = openHistory()
+            local function position(key)
+                for _, row in ipairs(list.scrollChild.children) do
+                    if row.entry and row.entry.lootListKey == key then
+                        return -row.lastPoint[3] - list:GetVerticalScroll()
+                    end
+                end
+            end
+            record(9831)
+            assert(list:GetVerticalScroll() == 0, "newest drops remain visible at the top")
+            list:SetVerticalScroll(21 + 7 * 17 + 5)
+            local before = assert(position(9824))
+            record(9832)
+            assert(position(9824) == before, "History must keep the partially visible row in place")
+            local row = nextVisibleRow(list.scrollChild)
+            -- A masked final roster can leave an earlier Need in the saved votes.
+            row.entry.rolls = {{name = "Mage", class = "MAGE", type = "need"}}
+            row:GetScript("OnEnter")(row)
+            contains(table.concat(tooltip, " "), "Everyone passed")
+            assert(not table.concat(tooltip, " "):find("Need", 1, true))
+            row:GetScript("OnLeave")(row)
+            return
+        end
         record(9910, true)
         fire("GROUP_JOINED", 1, "Party-A")
         record(9911)
@@ -5682,6 +5732,7 @@ do
         assert(not more:IsShown())
         press(LootRollsPlusQuickCompact)
     end
+    verifyRecentGroups(true)
     verifyRecentGroups()
 end
 do

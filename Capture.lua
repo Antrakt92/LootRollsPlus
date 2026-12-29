@@ -193,6 +193,36 @@ local function coversRoster(newRolls, previous)
     return true
 end
 
+-- Do not replace a confirmed winner or its votes with a partial all-pass refresh.
+local function confirmsAllPassed(raw, states, entry, winnerGUID)
+    if isSecret(raw.winner) or raw.winner ~= nil or not clean(raw.rollInfos, "table") then return false end
+    local passes, found = {}, not entry.winner
+    for _, vote in ipairs(raw.rollInfos) do
+        local roll = readRoll(vote, states)
+        if not roll or not roll.name or roll.type ~= "pass" or isSecret(vote.isWinner)
+            or vote.isWinner == true then return false end
+        if roll.name == entry.winner then
+            local guid = nonempty(vote.playerGUID)
+            if guid and not winnerGUID then
+                -- On reload the session binding is gone. Check any remaining identity evidence.
+                local saved = entry.inspections and entry.inspections[entry.winner]
+                winnerGUID = saved and saved.atDrop and nonempty(saved.guid)
+                local own = clean(entry.wonByPlayer, "boolean")
+                if own ~= nil and not winnerGUID then
+                    local playerGUID = nonempty(read(UnitGUID, "player"))
+                    if not playerGUID or (guid == playerGUID) ~= own then return false end
+                end
+            end
+            if found or isSecret(vote.playerGUID) or isSecret(vote.playerClass)
+                or (guid and winnerGUID and guid ~= winnerGUID)
+                or (roll.class and entry.winnerClass and roll.class ~= entry.winnerClass) then return false end
+            found = true
+        end
+        passes[#passes + 1] = roll
+    end
+    return found and #passes > 0 and coversRoster(passes, entry.rolls)
+end
+
 -- Only combine names after FindWinningLootRoll has proved they identify one
 -- player. Keep the surname in the archive once session GUIDs are gone.
 function ns.LootWinnerName(winnerName, rollName)
@@ -1171,6 +1201,22 @@ function ns.NewCapture(callbacks)
             if restrictedWinner then candidateGUID = false end
             winningRoll = ns.FindWinningLootRoll(raw.rollInfos, winnerName, candidateGUID, winnerClass, slot)
         end
+        local disputedWinner = false
+        if allpassed and winnerInfo then
+            -- A stale all-pass flag can accompany a corrected, independently confirmed winner.
+            local vote = readRoll(winningRoll, states)
+            if not vote or vote.type == "pass" or vote.type == "undecided" then
+                if entry.done then return false end
+                -- Publish a new drop once even if the winner table is masked.
+                winnerInfo, winningRoll, winnerName, winnerGUID = nil, nil, nil, nil
+                disputedWinner = true
+            end
+        elseif allpassed and entry.done and not entry.allpassed
+            and not confirmsAllPassed(raw, states, entry, slot.winnerGUID) then
+            return false
+        elseif entry.allpassed and winnerInfo and not winnerName and not winningRoll then
+            return false
+        end
         local presentationWinner = winningRoll
         if not presentationWinner and not winnerInfo and not allpassed and entry.winner then
             local presentationGUID = slot.winnerGUID
@@ -1221,7 +1267,7 @@ function ns.NewCapture(callbacks)
         -- within this drop's existing retry window. The winner can arrive first.
         local expected = math.max(#entry.rolls, pending and slot.expectedVotes or 0)
         slot.expectedVotes = (not rolls or #rolls < expected) and expected or nil
-        local complete = rosterComplete and not retryDetails and not slot.expectedVotes
+        local complete = rosterComplete and not retryDetails and not slot.expectedVotes and not disputedWinner
         if slot.restoredChoiceChanges and (not rosterComplete or not coversRoster(rolls, entry.rolls) or missingSaved) then
             -- A readable subset does not prove that a saved participant should be removed.
             useCurrentRolls, complete = false, false
@@ -1281,6 +1327,7 @@ function ns.NewCapture(callbacks)
                 end
                 slot.winnerState = winnerType and winnerState or nil
                 entry.winner = winnerName
+                entry.wonByPlayer = nil
                 entry.winnerClass = winnerClass
                 entry.winnerType = winnerType
                 entry.winnerValue = winnerValue
@@ -1288,6 +1335,7 @@ function ns.NewCapture(callbacks)
             elseif sameIdentity or not entry.winner or (winnerName and winnerName == entry.winner) then
                 if winnerGUID then slot.winnerGUID = winnerGUID end
                 local classChanged = winnerClass and entry.winnerClass and winnerClass ~= entry.winnerClass
+                if classChanged then entry.wonByPlayer = nil end
                 local choiceChanged = winnerType and ((entry.winnerType and winnerType ~= entry.winnerType)
                     or (slot.winnerState and winnerState ~= slot.winnerState))
                 if winnerType then slot.winnerState = winnerState end
@@ -1305,9 +1353,19 @@ function ns.NewCapture(callbacks)
                     changed = true
                 end
             end
+            -- History is per character. Preserve the verdict without saving another player's GUID.
+            if winnerGUID and winnerName and winnerName == entry.winner then
+                local playerGUID = nonempty(read(UnitGUID, "player"))
+                if playerGUID and entry.wonByPlayer ~= (winnerGUID == playerGUID) then
+                    entry.wonByPlayer = winnerGUID == playerGUID
+                    changed = true
+                end
+            end
             if not entry.done or entry.allpassed or entry.closed then changed = true end
             entry.done, entry.allpassed, entry.closed = true, false, nil
-        elseif allpassed and not entry.done then
+        elseif allpassed and not entry.allpassed then
+            entry.winner, entry.winnerClass, entry.winnerType, entry.winnerValue, entry.wonByPlayer = nil, nil, nil, nil, nil
+            slot.winnerGUID, slot.winnerState, slot.winnerAlias, slot.maskedWinner = nil, nil, nil, nil
             entry.done, entry.allpassed, entry.closed = true, true, nil
             changed = true
         end

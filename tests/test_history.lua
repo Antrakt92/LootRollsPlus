@@ -58,6 +58,11 @@ do
     assert(#search("twin", true) == 0, "avoid attributing a duplicate name to one player")
     assert(#search("tank", true) == 4, "search spans both visits and includes winners missing from the roster")
     assert(#search("Bear ёж") == 0)
+    pass.rolls[2] = {name = "FormerNeed", type = "need"}
+    assert(#search("FormerNeed") == 0, "a stale Need must not resurface through a participant search")
+    pass.rolls[2] = {name = "FormerNeed", type = "pass"}
+    assert(search("FormerNeed")[1].participant == pass.rolls[2], "confirmed passes remain searchable")
+    pass.rolls[2] = nil
     first.rolls[1].type = "greed"
     assert(#search("ёж", true) == 1, "late corrections must not use a stale vote cache")
     first.rolls[1].name = "Changed"

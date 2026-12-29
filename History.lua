@@ -136,7 +136,7 @@ local function normalizeInspections(inspections)
     end
 end
 
-local entryFlags = {"legacy", "done", "allpassed", "closed", "stale", "ambiguous"}
+local entryFlags = {"legacy", "done", "allpassed", "closed", "stale", "ambiguous", "wonByPlayer"}
 local MAX_VISIT_ID = 2 ^ 53 - 1
 
 local function validVisitID(value)
@@ -474,6 +474,11 @@ function History.IsPlayerWin(entry, fullName, shortName, playerClass, playerGUID
     if playerClass and winnerClass and winnerClass ~= playerClass then return false end
     local guid = participantIdentity(entry, winner, participantGUID)
     if guid == false or (playerGUID and guid and guid ~= playerGUID) then return false end
+    local confirmed = guid and playerGUID == guid
+    if not confirmed and entry.capture == "history" then
+        if entry.wonByPlayer == false then return false end
+        confirmed = entry.wonByPlayer == true
+    end
     local found = false
     for _, roll in ipairs(entry.rolls or {}) do
         local name = plainText(roll.name)
@@ -482,11 +487,16 @@ function History.IsPlayerWin(entry, fullName, shortName, playerClass, playerGUID
             found = true
             local class = plainText(roll.class)
             if playerClass and class and class ~= playerClass then return false end
-        elseif not exact and name and firstName(name) == shortName and not (guid and playerGUID == guid) then
+        elseif not exact and name and firstName(name) == shortName and not confirmed then
             return false
         end
     end
     return true
+end
+
+-- A masked final roster can leave an earlier Need or Greed in the archive.
+function History.IsCurrentVote(entry, roll)
+    return not entry.allpassed or roll.type == "pass"
 end
 
 -- Count only attributable votes. The winner can arrive separately from the roster.
@@ -534,7 +544,7 @@ end
 local function voteType(entry, roll, won)
     if won and entry.winnerType then return entry.winnerType end
     if won and roll.type == "pass" then return end
-    if not entry.allpassed or roll.type == "pass" then return roll.type end
+    if History.IsCurrentVote(entry, roll) then return roll.type end
 end
 
 local visitTotals = {"need", "greed", "pass", "won", "needWon", "greedWon"}
@@ -813,7 +823,8 @@ local function matchEntry(entry, terms, memo, needOnly, cache, participantGUID)
     end
     local found
     for name, roll in pairs(roster) do
-        if roll and (not needOnly or voteType(entry, roll, name == winner) == "need")
+        if roll and History.IsCurrentVote(entry, roll)
+            and (not needOnly or voteType(entry, roll, name == winner) == "need")
             and matchesSearch(context .. " " .. foldSearchText(name), terms) then
             -- A partial name or an item search can match several players. Keep the
             -- normal winner on that row instead of arbitrarily picking a participant.
