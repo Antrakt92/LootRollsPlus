@@ -1,13 +1,15 @@
 # Changelog
 
-## 1.8.0 — 29-Dec-2026 — Compact rolls, group summaries and list styles
+## 2.0.0 — 29-Dec-2026 — Compact rolls, group summaries and list styles
 
 ### Recent rolls
 
-- **Start fresh with each group** opens a clean list when you join a new group. Earlier rolls stay in **History** by date. Turn it on in **Options → List settings**. Changing zones or reloading the same group keeps your rolls.
+- Turn on **Options → List settings → Start fresh with each group** to see only the new group's rolls when you join. Earlier rolls stay in **History** by date. Changing zones or reloading in the same group keeps your rolls.
+- With this option off, joining another group keeps your place in the list. With it on, the list jumps to the new group's latest drop.
 - The list now starts in compact mode. Hover an item icon for details. The winner, choice and roll number stay visible. Click the die in the header to bring back item names or turn off **Hide item names** in List settings.
 - Drag the bottom-right corner to change width and height, down to a single row. Compact and expanded views remember separate widths. Right-click the corner for automatic height. **Reset size** restores both widths and automatic height.
-- Scroll through recent rolls with the mouse wheel. New drops keep your place. Click the up arrow to return to the newest rolls. **+N** counts active rolls outside the visible rows. Click it to bring them into view and expand the list if needed.
+- Scroll through recent rolls with the mouse wheel. New drops keep your place. Click the up arrow to return to the newest rolls.
+- **+N** counts active rolls out of view. Hover to see the items, click to bring them into view, and click **−** to collapse the expanded list.
 - Gold marks your wins and blue marks active rolls. Compact rows leave more room for player names. Hover a Need warning to see why it appeared.
 
 ### Summary and window controls
@@ -15,31 +17,40 @@
 - Click the bar chart for **Summary**. See each player's Need wins, Greed wins and total wins for the last tracked group. Before you have a tracked group, Summary uses the latest date with rolls.
 - Summary shares the list's size and resize handle. Small windows use a die and coin for Need and Greed, with the total in gold. Scroll to see more players.
 - The bar chart, sliders and list icons open or close **Summary**, **Options** and **History**. The buttons stay aligned when History expands. The title now fits at minimum width, and the window keeps its position after a reload.
+- Open **List settings** from **Settings → AddOns → Loot Rolls Plus** even when the roll window is hidden. You can also open **Style** directly from Options and go back to the page you came from.
 
 ### Appearance and sound
 
 - In **Options → Style**, hover over **Midnight**, **Minimal**, **Blizzard** or a color swatch to preview sample rolls. Click to apply. Choose background and border colors, set opacity from 0 to 100%, and pick a thin, thick or hidden border.
-- **Darken on hover** makes a transparent list easier to read. **Quality color** adds item-quality borders to icons. **Lock window** prevents moving and resizing. Hover over the settings to see examples.
+- **Darken on hover** raises opacity to at least 96% while the pointer is over the list. **Quality color** adds item-quality borders to icons. **Lock window** prevents moving and resizing.
+- Hover over a list setting to see a before-and-after example using sample rolls. **Reset appearance** restores Midnight, enables quality colors and turns off hover darkening without changing your window size.
 - Turn on **Win sound** for an audible cue when you win. Click **Listen** to try it.
 - Summary, Options and History open above the player portrait and action bars. They use your list colors and keep a readable background even when the roll list is transparent.
-- The font menu matches the height of Options and loads more Antrakt Fonts choices on first use. When you preview a wide font or language, Options expands away from the pointer. The menu stays put and the window comes back on screen when you select or cancel.
+- The font menu matches the height of Options and loads more Antrakt Fonts choices on first use. When a preview needs more room, Options expands away from the side menu, temporarily past the screen edge if needed. The menu stays put and the window comes back on screen when you select or cancel.
 - **Listen** and **Reset size** line up in one column and fit the longer translated label. Improved font support in tooltips and fixed a saved setting that could hide the window in **Always** mode.
 
 ### Live rolls and equipment
 
 - A timer bar shows the remaining roll time, even after you vote, when the game supplies timing data. It turns orange for the last 20%. **First Need** briefly flashes when someone picks Need while you're still deciding.
 - A blue line connects the selected raid roll to its player list. The list keeps your reading position as rankings change or the game temporarily stops reporting votes.
-- **Item differences** shows stat gains first and losses below for the two items on screen. Click the equipped item to switch between paired slots. Saved inspections show when an empty slot was checked.
+- **Item differences** shows stat gains in green and losses in red, with gains first. Click the equipped item to switch between paired slots, such as rings, and see the differences for that slot. Saved inspections show when an empty slot was checked.
 - Gear checks now include late Need voters when possible. Inspections from a previous group can no longer be attached to a new group's rolls.
 - Fixed missing slot details, gear warnings and prices when the game reports an item as loaded before all its data is ready.
 
 ### History and search
 
-- Scroll through History with the mouse wheel. History keeps your search, page and reading position when you open Options and return. Expanded results stay in place as item details arrive. Search handles invisible spaces in pasted text.
+- Scroll the date column and the roll list independently with the mouse wheel. History keeps your search, page and reading position when you open Options and return. Expanded results stay in place as item details arrive.
+- Search handles invisible spaces in pasted text. Pressing Enter again on the same search keeps the current page.
 - Winner names and Need results now agree across search, tooltips and summaries when the game confirms a player's full name. Players who share a first name stay separate.
 - Partial results no longer replace a confirmed winner or an all-pass result. **My wins** remembers corrected winners after a reload.
 - Fixed duplicate rolls after clearing History or joining a group. Delayed results from an earlier group stay in the archive.
-- The command guide now explains how to reset the window position, clear History and set the account-wide history limit for all characters.
+- The command guide now covers `/lrplus pos`, `/lrplus reset` and `/lrplus days`. Lowering the history limit removes older entries for this character immediately and for other characters when you log in to each one.
+
+### Maintenance and compatibility
+
+- Split the roll list, History, settings, item requests and equipment comparisons into separate modules. They now share the same font checks, window restoration and handling of delayed item data.
+- Added regression tests for group changes, raid scrolling, inspection timing, font previews, translated controls, window layers and every list color and opacity setting.
+- Your saved roll history carries over. The WoW Forever client requirement and Antrakt Fonts dependency are unchanged.
 
 ## 1.7.1 — 27-Dec-2026 — Live rolls, History and equipment checks
 
