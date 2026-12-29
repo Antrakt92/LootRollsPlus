@@ -5,6 +5,66 @@ local finite = ns.IsFiniteNumber
 
 local HOVER_OPACITY = 96
 
+local function text(parent, font)
+    return ns.Appearance.Text(parent, nil, "OVERLAY", font or "GameFontHighlightSmall")
+end
+local function texture(parent, path, size)
+    local icon = parent:CreateTexture(nil, "OVERLAY")
+    icon:SetSize(size, size)
+    icon:SetTexture(path)
+    return icon
+end
+local items = {
+    {"INV_Sword_04", "0070dd", "Sword", "Меч", "need", 87, "Mira", "MAGE"},
+    {"INV_Misc_Cape_18", "1eff00", "Cloak", "Плащ", "greed", 61, "Tor", "WARRIOR"},
+    {"INV_Jewelry_Ring_04", "a335ee"},
+}
+local function CreateSampleRows(panel, count)
+    panel.rows = {}
+    for j = 1, count do
+        local item = items[j]
+        local row = CreateFrame("Frame", nil, panel)
+        panel.rows[j] = row
+        row.rim = row:CreateTexture(nil, "ARTWORK")
+        row.rim:SetAllPoints()
+        local color = item[2]
+        row.rim:SetColorTexture(tonumber(color:sub(1,2),16)/255, tonumber(color:sub(3,4),16)/255, tonumber(color:sub(5),16)/255, 1)
+        row.icon = texture(row, "Interface\\Icons\\" .. item[1], 15)
+        row.icon:SetPoint("CENTER")
+        if j < 3 then
+            row.label = text(row)
+            row.label:SetPoint("LEFT", row, "RIGHT", 5, 0)
+            row.label:SetJustifyH("LEFT")
+            row.label:SetWordWrap(false)
+            row.player = text(row)
+            row.class = row:CreateTexture(nil, "OVERLAY")
+            row.class:SetSize(13, 13)
+            row.unknown = text(row)
+            row.unknown:SetText("?")
+            row.unknown:SetPoint("CENTER", row.class, "CENTER")
+            row.score = text(row)
+            row.score:SetPoint("RIGHT", row.class, "LEFT", -4, 0)
+            row.label:SetPoint("RIGHT", row.score, "LEFT", -4, 0)
+        end
+    end
+end
+
+local function FillSampleRow(ui, panel, j, dy, compact, quality, fresh, lock)
+    local row, item = panel.rows[j], items[j]
+    if row.label then
+        local name = fresh and (j == 1 and Label("New group", "Новая группа") or Label("Previous group", "Прошлая группа"))
+            or Label(item[3], item[4])
+        row.label:SetText((compact or quality) and "" or display.Tint(name, "ff" .. (fresh and (j == 1 and "ffda84" or "929ba6") or item[2])))
+        local playerInset = lock and 51 or 41
+        row.class:SetPoint("RIGHT", panel, "RIGHT", -playerInset, dy)
+        row.player:SetPoint("LEFT", row.class, "RIGHT", 3, 0)
+        row.player:SetText(display.ColoredName(item[7], item[8]))
+        row.player:SetShown(not quality)
+        display.SetClassIcon(row.class, row.unknown, not quality and item[7] or nil, not quality and item[8] or nil)
+        row.score:SetText(quality and "" or ui.RollText(item[5], item[6]))
+    end
+end
+
 -- One mouse-transparent example for the whole page. It never uses live roll rows.
 local function AddSettingPreview(ui, main, controls, checks, listen, reset)
     local box = display.NewPanel("LootRollsPlusSettingPreview", controls, 300, 100, 0.97)
@@ -12,24 +72,10 @@ local function AddSettingPreview(ui, main, controls, checks, listen, reset)
     box:SetFrameStrata("TOOLTIP")
     box:SetClampedToScreen(true)
     box:SetBackdropBorderColor(unpack(display.ControlColors.edge))
-    local function text(parent, font)
-        return ns.Appearance.Text(parent, nil, "OVERLAY", font or "GameFontHighlightSmall")
-    end
     local hint = text(box, "GameFontNormalSmall")
     hint:SetPoint("TOPLEFT", 9, -8)
     hint:SetPoint("TOPRIGHT", -9, -8)
     hint:SetJustifyH("LEFT")
-    local function texture(parent, path, size)
-        local icon = parent:CreateTexture(nil, "OVERLAY")
-        icon:SetSize(size, size)
-        icon:SetTexture(path)
-        return icon
-    end
-    local items = {
-        {"INV_Sword_04", "0070dd", "Sword", "Меч", "need", 87, "Mira", "MAGE"},
-        {"INV_Misc_Cape_18", "1eff00", "Cloak", "Плащ", "greed", 61, "Tor", "WARRIOR"},
-        {"INV_Jewelry_Ring_04", "a335ee"},
-    }
     local scenery = box:CreateTexture(nil, "ARTWORK")
     scenery:SetTexture("Interface\\Icons\\INV_Misc_Map_01")
     scenery:SetTexCoord(0.1, 0.9, 0.35, 0.65)
@@ -42,32 +88,7 @@ local function AddSettingPreview(ui, main, controls, checks, listen, reset)
         box.samples[i] = panel
         panel:SetBackdropBorderColor(unpack(display.ControlColors.edge))
         panel.state = text(box)
-        panel.rows = {}
-        for j, item in ipairs(items) do
-            local row = CreateFrame("Frame", nil, panel)
-            panel.rows[j] = row
-            row.rim = row:CreateTexture(nil, "ARTWORK")
-            row.rim:SetAllPoints()
-            local color = item[2]
-            row.rim:SetColorTexture(tonumber(color:sub(1,2),16)/255, tonumber(color:sub(3,4),16)/255, tonumber(color:sub(5),16)/255, 1)
-            row.icon = texture(row, "Interface\\Icons\\" .. item[1], 15)
-            row.icon:SetPoint("CENTER")
-            if j < 3 then
-                row.label = text(row)
-                row.label:SetPoint("LEFT", row, "RIGHT", 5, 0)
-                row.label:SetJustifyH("LEFT")
-                row.label:SetWordWrap(false)
-                row.player = text(row)
-                row.class = row:CreateTexture(nil, "OVERLAY")
-                row.class:SetSize(13, 13)
-                row.unknown = text(row)
-                row.unknown:SetText("?")
-                row.unknown:SetPoint("CENTER", row.class, "CENTER")
-                row.score = text(row)
-                row.score:SetPoint("RIGHT", row.class, "LEFT", -4, 0)
-                row.label:SetPoint("RIGHT", row.score, "LEFT", -4, 0)
-            end
-        end
+        CreateSampleRows(panel, 3)
         panel.grip = texture(panel, "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up", 12)
         panel.grip:SetPoint("BOTTOMRIGHT")
     end
@@ -146,7 +167,6 @@ local function AddSettingPreview(ui, main, controls, checks, listen, reset)
             panel.state:SetPoint("LEFT", box, "BOTTOMLEFT", 9, single and height + 19 or y + panel:GetHeight() / 2)
             panel.grip:SetShown(lock and i == 1)
             for j, row in ipairs(panel.rows) do
-                local item = items[j]
                 local visible = quality or j == 1 or (j == 2 and not lock and not (fresh and i == 2))
                 row:SetShown(visible)
                 row:SetSize(quality and 26 or 17, quality and 26 or 17)
@@ -159,18 +179,7 @@ local function AddSettingPreview(ui, main, controls, checks, listen, reset)
                 else
                     row:SetPoint("LEFT", panel, "LEFT", 5, dy)
                 end
-                if row.label then
-                    local name = fresh and (j == 1 and Label("New group", "Новая группа") or Label("Previous group", "Прошлая группа"))
-                        or Label(item[3], item[4])
-                    row.label:SetText((compact or quality) and "" or display.Tint(name, "ff" .. (fresh and (j == 1 and "ffda84" or "929ba6") or item[2])))
-                    local playerInset = lock and 51 or 41
-                    row.class:SetPoint("RIGHT", panel, "RIGHT", -playerInset, dy)
-                    row.player:SetPoint("LEFT", row.class, "RIGHT", 3, 0)
-                    row.player:SetText(display.ColoredName(item[7], item[8]))
-                    row.player:SetShown(not quality)
-                    display.SetClassIcon(row.class, row.unknown, not quality and item[7] or nil, not quality and item[8] or nil)
-                    row.score:SetText(quality and "" or ui.RollText(item[5], item[6]))
-                end
+                FillSampleRow(ui, panel, j, dy, compact, quality, fresh, lock)
             end
         end
         if single or lock then
@@ -408,21 +417,47 @@ function ns.CreateOptions(ui, main, hist, details)
         end
         local borders = { [0] = {"None", "Нет"}, {"Thin", "Тонкая"}, {"Thick", "Толстая"} }
 
-        local function paint(panel, auxiliary, hovered)
-            local bg = palette[not auxiliary and ui.db.listBackground] or palette[1]
-            local edge = palette[not auxiliary and ui.db.listEdge] or palette[1]
-            local size = not auxiliary and ui.db.listBorder or 1
-            display.SetPanelBorder(panel, size == 2 and 2 or 1)
-            local opacity = hovered and math.max(HOVER_OPACITY, ui.db.listOpacity) or ui.db.listOpacity
-            panel:SetBackdropColor(bg[1], bg[2], bg[3], auxiliary and 0.96 or opacity / 100)
+        local function decorate(panel)
+            panel.band = panel:CreateTexture(nil, "BORDER")
+            panel.band:SetPoint("TOPLEFT", 2, -2)
+            panel.band:SetPoint("TOPRIGHT", -2, -2)
+            panel.band:SetHeight(18)
+            panel.corners = {}
+            for _, corner in ipairs({"TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT"}) do
+                for _, horizontal in ipairs({true, false}) do
+                    local part = panel:CreateTexture(nil, "ARTWORK")
+                    part:SetPoint(corner)
+                    part:SetSize(horizontal and 9 or 2, horizontal and 2 or 9)
+                    panel.corners[#panel.corners + 1] = part
+                end
+            end
+        end
+        decorate(main)
+
+        local function paint(panel, style, auxiliary, hovered)
+            local bg = palette[style.listBackground] or palette[1]
+            local edge = palette[style.listEdge] or palette[1]
+            local size = style.listBorder
+            local opacity = hovered and math.max(HOVER_OPACITY, style.listOpacity) or style.listOpacity
+            local alpha = auxiliary and 0.96 or opacity / 100
+            local shade = auxiliary and 0.42 or 1
+            if auxiliary and size == 0 then size, edge = 1, display.ControlColors.edge end
+            display.SetPanelBorder(panel, math.max(1, size))
+            panel:SetBackdropColor(bg[1] * shade, bg[2] * shade, bg[3] * shade, alpha)
             panel:SetBackdropBorderColor(edge[1], edge[2], edge[3], size == 0 and 0 or 1)
+            panel.band:SetColorTexture(edge[1], edge[2], edge[3], size == 0 and 0 or alpha * (size == 2 and 0.23 or 0.12))
+            panel.rule:SetColorTexture(edge[1], edge[2], edge[3], size == 0 and 0 or 0.55)
+            for _, part in ipairs(panel.corners) do
+                part:SetShown(size == 2)
+                if size == 2 then
+                    part:SetColorTexture(0.35 + edge[1] * 0.65, 0.35 + edge[2] * 0.65, 0.35 + edge[3] * 0.65, 1)
+                end
+            end
         end
 
         function main:ApplyListStyle()
             if not ui.db then return end
-            paint(self, self.auxWidth ~= nil, ui.db.hoverShade and not self.auxWidth and self.lastHover)
-            local accent = palette[ui.db.listEdge] or palette[1]
-            self.rule:SetColorTexture(accent[1], accent[2], accent[3], ui.db.listBorder == 0 and 0 or 0.55)
+            paint(self, ui.db, self.auxWidth ~= nil, ui.db.hoverShade and not self.auxWidth and self.lastHover)
         end
 
         function main:InitListStyle()
@@ -488,6 +523,22 @@ function ns.CreateOptions(ui, main, hist, details)
             end)
             AddSettingPreview(ui, main, controls, checks, listen, size)
 
+            local preview = display.NewPanel("LootRollsPlusStylePreview", page, 278, 58)
+            preview:SetPoint("TOP", page, "TOP", 0, -79)
+            local function previewOnHover(button, style)
+                local function leave(self)
+                    if preview.owner == self then
+                        preview.owner = nil
+                        paint(preview, ui.db)
+                    end
+                end
+                button:HookScript("OnEnter", function(self)
+                    preview.owner = self
+                    paint(preview, style())
+                end)
+                button:HookScript("OnLeave", leave)
+                button:HookScript("OnHide", leave)
+            end
             local choices = {}
             for i, preset in ipairs(presets) do
                 local button = ui.TextButton(function() return preset.name end, page, "LootRollsPlusPreset" .. preset.name)
@@ -502,17 +553,18 @@ function ns.CreateOptions(ui, main, hist, details)
                     applyPreset(preset)
                     page:Refresh()
                 end)
+                previewOnHover(button, function() return preset end)
                 choices[i] = button
             end
             local function label(en, ru, y)
-                local text = ns.Appearance.Text(page, nil, "OVERLAY", "GameFontNormalSmall")
-                text:SetPoint("LEFT", page, "TOPLEFT", 9, y)
-                ns.Appearance.Bind(function() text:SetText(Label(en, ru)) end)
-                return text
+                local caption = text(page, "GameFontNormalSmall")
+                caption:SetPoint("LEFT", page, "TOPLEFT", 9, y)
+                ns.Appearance.Bind(function() caption:SetText(Label(en, ru)) end)
+                return caption
             end
             local backgroundLabel = label("Background", "Фон", -32)
-            local opacityLabel = label("Opacity", "Непрозрачность", -52)
-            local borderLabel = label("Border", "Рамка", -72)
+            local opacityLabel = label("Opacity", "Непрозрачность", -50)
+            local borderLabel = label("Border", "Рамка", -68)
             local marks = {}
             local function swatches(key, y)
                 local buttons = {}
@@ -528,18 +580,26 @@ function ns.CreateOptions(ui, main, hist, details)
                     chip:SetPoint("TOPLEFT", 2, -2)
                     chip:SetPoint("BOTTOMRIGHT", -2, 2)
                     chip:SetColorTexture(unpack(color))
+                    local function selectColor(style)
+                        style[key] = i
+                        if key == "listEdge" and style.listBorder == 0 then style.listBorder = 1 end
+                        return style
+                    end
+                    previewOnHover(b, function()
+                        return selectColor({listBackground = ui.db.listBackground, listEdge = ui.db.listEdge,
+                            listBorder = ui.db.listBorder, listOpacity = ui.db.listOpacity})
+                    end)
                     b:SetScript("OnClick", function()
-                        ui.db[key] = i
-                        if key == "listEdge" and ui.db.listBorder == 0 then ui.db.listBorder = 1 end
+                        selectColor(ui.db)
                         page:Refresh()
                     end)
                 end
             end
             swatches("listBackground", -25)
-            swatches("listEdge", -65)
+            swatches("listEdge", -61)
             local border = ui.TextButton(function() return Label(unpack(borders[ui.db and ui.db.listBorder or 1] or borders[1])) end,
                 page, "LootRollsPlusBorder")
-            border:SetPoint("RIGHT", page, "TOPRIGHT", -194, -72)
+            border:SetPoint("RIGHT", page, "TOPRIGHT", -194, -68)
             border:SetScript("OnClick", function()
                 ui.db.listBorder = (ui.db.listBorder + 1) % 3
                 page:Refresh()
@@ -547,7 +607,7 @@ function ns.CreateOptions(ui, main, hist, details)
             local slider = CreateFrame("Slider", "LootRollsPlusOpacity", page)
             slider:SetOrientation("HORIZONTAL")
             slider:SetSize(135, 14)
-            slider:SetPoint("TOPRIGHT", -11, -45)
+            slider:SetPoint("TOPRIGHT", -11, -43)
             slider:SetMinMaxValues(0, 100)
             slider:SetValueStep(1)
             slider:SetObeyStepOnDrag(true)
@@ -561,25 +621,36 @@ function ns.CreateOptions(ui, main, hist, details)
             slider:GetThumbTexture():SetSize(12, 14)
             local percent = ns.Appearance.Text(slider, nil, "OVERLAY", "GameFontHighlightSmall")
             percent:SetPoint("RIGHT", slider, "LEFT", -6, 0)
-            local preview = display.NewPanel(nil, page, 278, 19)
-            preview:SetPoint("TOPLEFT", 8, -82)
-            local rim = preview:CreateTexture(nil, "ARTWORK")
-            rim:SetSize(15, 15)
-            rim:SetPoint("LEFT", 5, 0)
-            rim:SetColorTexture(0.64, 0.21, 0.93, 0.85)
-            local icon = preview:CreateTexture(nil, "OVERLAY")
-            icon:SetSize(13, 13)
-            icon:SetPoint("LEFT", 6, 0)
-            icon:SetTexture("Interface\\Icons\\INV_Sword_04")
-            local sample = ns.Appearance.Text(preview, nil, "OVERLAY", "GameFontHighlightSmall")
-            sample:SetPoint("LEFT", 24, 0)
-            sample:SetText("|cffa335eeLoot Rolls Plus|r")
-            local result = ns.Appearance.Text(preview, nil, "OVERLAY", "GameFontNormalSmall")
-            result:SetPoint("RIGHT", -8, 0)
-            sample:SetPoint("RIGHT", result, "LEFT", -5, 0)
-            sample:SetJustifyH("LEFT")
-            sample:SetWordWrap(false)
-            ns.Appearance.Bind(function() result:SetText(ui.RollText("need", 100) .. "    " .. Label("You", "Вы")) end)
+            local base = page:CreateTexture(nil, "BACKGROUND")
+            base:SetAllPoints(preview)
+            base:SetColorTexture(0.35, 0.39, 0.43, 1)
+            local ground = page:CreateTexture(nil, "BORDER")
+            ground:SetAllPoints(preview)
+            ground:SetTexture("Interface\\FrameGeneral\\UI-Background-Marble")
+            ground:SetTexCoord(0.1, 0.9, 0.4, 0.57)
+            ground:SetVertexColor(0.72, 0.80, 0.88, 0.45)
+            preview.rule = preview:CreateTexture(nil, "ARTWORK")
+            preview.rule:SetPoint("TOPLEFT", 5, -20)
+            preview.rule:SetPoint("TOPRIGHT", -5, -20)
+            preview.rule:SetHeight(1)
+            decorate(preview)
+            local title = text(preview)
+            title:SetPoint("TOPLEFT", 24, -5)
+            title:SetText("Loot Rolls Plus")
+            local logo = texture(preview, "Interface\\AddOns\\LootRollsPlus\\media\\addon-icon.png", 16)
+            logo:SetPoint("TOPLEFT", 4, -2)
+            for i, tab in ipairs({ui.histBtn, ui.optBtn, main.summaryButton}) do
+                local symbol = CreateFrame("Frame", nil, preview)
+                symbol:SetPoint("TOPRIGHT", -4 - (i - 1) * 23, -2)
+                symbol:SetSize(17, 17)
+                tab.DrawSymbol(symbol)
+            end
+            CreateSampleRows(preview, 2)
+            for i, row in ipairs(preview.rows) do
+                row:SetSize(16, 16)
+                row:SetPoint("LEFT", preview, "LEFT", 5, (1 - i) * ui.rowHeight)
+                row.icon:SetSize(14, 14)
+            end
             local function highlightPreset()
                 for i, preset in ipairs(presets) do
                     local button = choices[i]
@@ -593,20 +664,32 @@ function ns.CreateOptions(ui, main, hist, details)
                     ui.db.listOpacity = math.floor(value + 0.5)
                     percent:SetText(ui.db.listOpacity .. "%")
                     highlightPreset()
-                    paint(preview)
+                    paint(preview, ui.db)
                 end
             end)
             local reset = ui.TextButton(function() return Label("Reset appearance", "Сбросить вид") end, page, "LootRollsPlusResetList")
-            reset:SetPoint("TOPLEFT", 8, -104)
+            reset.text:ClearAllPoints()
+            reset.text:SetPoint("LEFT", 5, 0)
+            reset.text:SetPoint("RIGHT", -5, 0)
+            reset.text:SetWordWrap(false)
             reset:SetScript("OnClick", function()
                 applyPreset(presets[1])
                 ui.db.tintItems, ui.db.hoverShade = true, false
                 page:Refresh()
             end)
+            local function sizePreview(width)
+                local listWidth = ui.db.compactItems and (ui.db.compactWidth or 190) or (ui.db.windowWidth or MAIN_WIDTH)
+                preview:SetWidth(math.max(190, math.min(width - 22, listWidth)))
+                title:SetShown(display.LabelWidth(title) + 100 <= preview:GetWidth())
+            end
             function page:Refresh()
+                sizePreview(main:GetWidth())
                 highlightPreset()
-                rim:SetShown(ui.db.tintItems)
-                sample:SetShown(not ui.db.compactItems)
+                preview.owner = nil
+                for i, row in ipairs(preview.rows) do
+                    row.rim:SetShown(ui.db.tintItems)
+                    FillSampleRow(ui, preview, i, (1 - i) * ui.rowHeight, ui.db.compactItems)
+                end
                 slider:SetValue(ui.db.listOpacity)
                 percent:SetText(ui.db.listOpacity .. "%")
                 border.RefreshLabel()
@@ -615,7 +698,18 @@ function ns.CreateOptions(ui, main, hist, details)
                         rim:SetColorTexture(unpack(i == ui.db[key] and display.ControlColors.gold or display.ControlColors.edge))
                     end
                 end
-                paint(preview)
+                paint(preview, ui.db)
+                main:ApplyListStyle()
+            end
+            local function positionActions()
+                if page:IsShown() then
+                    local inset = main.tabInset or 0
+                    local available = main:GetWidth() - inset - main:MinimumNavigationWidth() - 23 - back:GetWidth()
+                    reset:SetWidth(math.min((display.MeasureText(reset.text, reset.text:GetText()) or display.LabelWidth(reset.text)) + 14, math.max(available, inset - 8)))
+                    main:PlaceActions(back, reset, true)
+                else
+                    main:PlaceActions(back, style, true)
+                end
             end
             function opts:FitControls()
                 local function measure(region, value)
@@ -632,18 +726,18 @@ function ns.CreateOptions(ui, main, hist, details)
                 local width = math.max(MAIN_WIDTH, self.generalWidth(), 137 + self.language:GetWidth() + self.fontField:GetWidth(),
                     divider + 40 + math.max(measure(checks.tintItems.caption), listen:GetWidth()),
                     44 + math.max(measure(fresh.caption), measure(checks.compactItems.caption)),
-                    header + main:MinimumNavigationWidth(),
+                    math.max(header, 54 + measure(reset.text) + measure(back.text, Label("Back", "Назад"))) + main:MinimumNavigationWidth(),
                     215 + measure(backgroundLabel), 174 + measure(opacityLabel) + measure(percent, "100%"),
                     232 + measure(borderLabel) + edge, 36 + size:GetWidth())
-                preview:SetWidth(width - 27)
-                local step = (width - 17) / 3
+                sizePreview(width)
+                local step = (width - 17) / #choices
                 for i, button in ipairs(choices) do
                     button:ClearAllPoints()
                     button:SetPoint("TOP", page, "TOPLEFT", 3 + step * (i - 0.5), -2)
                     button:SetWidth(step - 6)
                 end
                 main:EnterAuxiliary(width, 164)
-                main:PlaceActions(back, style, true)
+                positionActions()
             end
             local function showPanel(panel)
                 opts.appearancePicker:Hide()
@@ -657,7 +751,7 @@ function ns.CreateOptions(ui, main, hist, details)
                     for key, button in pairs(checks) do button:SetChecked(ui.db[key]) end
                 end
                 back.RefreshLabel()
-                main:PlaceActions(back, style, true)
+                positionActions()
             end
             function opts:ShowListSettings(show)
                 showPanel(show and controls or general)

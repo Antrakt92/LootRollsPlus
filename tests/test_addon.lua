@@ -510,6 +510,20 @@ do
     LootRollsPlusCompactItems:SetChecked(true)
     press(LootRollsPlusCompactItems)
     press(LootRollsPlusListStyle)
+    do
+        local preview = assert(LootRollsPlusStylePreview, "Style needs a live list example")
+        local minimal, gold = LootRollsPlusPresetMinimal, LootRollsPlusPresetBlizzard
+        local bg, edge = db.listBackground, db.listEdge
+        assert(preview:IsVisible() and preview.rows[2]:IsVisible())
+        minimal:GetScript("OnEnter")(minimal)
+        assert(preview.background[4] == 0.62 and preview.border[4] == 0)
+        gold:GetScript("OnEnter")(gold)
+        minimal:GetScript("OnLeave")(minimal)
+        assert(preview.panelBorderSize == 2 and preview.background[4] == 0.98 and preview.corners[1]:IsVisible())
+        assert(db.listBackground == bg and db.listEdge == edge and db.listOpacity == 96)
+        gold:GetScript("OnLeave")(gold)
+        assert(preview.background[4] == 0.96 and preview.panelBorderSize == 1)
+    end
     press(LootRollsPlusPresetMinimal)
     assert(db.listBorder == 0 and db.listOpacity == 62)
     local minimal = db.listBackground
@@ -521,6 +535,11 @@ do
             if button:GetWidth() == 11 and button:GetHeight() == 15 and button:GetScript("OnClick") then
                 local key = button.lastPoint[5] == -25 and "listBackground" or "listEdge"
                 counts[key] = counts[key] + 1
+                local previous, border = db[key], db.listBorder
+                button:GetScript("OnEnter")(button)
+                assert(db[key] == previous and db.listBorder == border and LootRollsPlusStylePreview.owner == button)
+                button:GetScript("OnLeave")(button)
+                assert(not LootRollsPlusStylePreview.owner)
                 press(button)
                 assert(db[key] == counts[key], "swatch applied the wrong color")
                 if key == "listEdge" then assert(db.listBorder == 1, "an invisible border must be restored") end
@@ -529,11 +548,11 @@ do
         assert(counts.listBackground == 15 and counts.listEdge == 15)
         for value = 0, 100 do
             LootRollsPlusOpacity:SetValue(value)
-            assert(db.listOpacity == value)
+            assert(db.listOpacity == value and LootRollsPlusStylePreview.background[4] == value / 100)
         end
     end
     press(LootRollsPlusPresetBlizzard)
-    assert(db.listBorder == 2 and db.listOpacity == 98)
+    assert(db.listBorder == 2 and db.listOpacity == 98 and main.corners[1]:IsVisible())
     local blizzard = db.listBackground
     press(LootRollsPlusPresetMidnight)
     assert(db.listBackground ~= minimal and db.listBackground ~= blizzard and minimal ~= blizzard)
@@ -542,6 +561,7 @@ do
     press(LootRollsPlusBorder)
     press(LootRollsPlusOptionsTab)
     assert(main.background[4] == 0 and main.border[4] == 0 and db.freshGroup)
+    assert(main.band.color[4] == 0 and not main.corners[1]:IsShown())
     assert(legacy.icon:IsVisible() and not legacy.left:IsVisible() and legacy.player:IsVisible())
     press(LootRollsPlusHistoryTab)
     assert(main.background[4] >= 0.95 and main.border[4] == 1)
