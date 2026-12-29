@@ -547,6 +547,17 @@ local function voteType(entry, roll, won)
     if History.IsCurrentVote(entry, roll) then return roll.type end
 end
 
+-- A native roster score can survive a correction to the actual winning roll.
+function History.WinnerResult(entry, vote)
+    local choice = entry.winnerType or (vote and voteType(entry, vote, true) or nil)
+    local score = entry.winnerValue
+    if not score and vote and choice and entry.capture ~= "history" and choice == vote.type then
+        score = vote.value
+    end
+    return {name = entry.winner, isWinner = true, type = choice, value = score,
+        class = entry.winnerClass or (vote and vote.class or nil), level = vote and vote.level or nil}
+end
+
 local visitTotals = {"need", "greed", "pass", "won", "needWon", "greedWon"}
 
 local function countChoice(row, choice, won, delta)
@@ -874,11 +885,7 @@ local function matchEntry(entry, terms, memo, needOnly, cache, participantGUID)
     group = group or {found}
     table.sort(group, function(a, b) return a.name < b.name end)
     if showWinner then
-        -- Keep the authoritative result separate from the original votes used for inspection.
-        local score = entry.winnerValue
-        if not score and entry.capture ~= "history" and vote and choice == vote.type then score = vote.value end
-        table.insert(group, 1, {name = winner, isWinner = true, type = choice or entry.winnerType,
-            class = entry.winnerClass or (vote and vote.class or nil), value = score})
+        table.insert(group, 1, History.WinnerResult(entry, vote))
     end
     return true, nil, group
 end

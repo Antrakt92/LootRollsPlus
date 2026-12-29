@@ -17,9 +17,8 @@ function ns.CreateRollRows(ui, pendingItems, L, ROW_H, ParticipantGUID, IsActive
 
     local TYPE_INFO = display.Choices
 
-    local function CheckGear(e, r, class, rollType)
-        class = class or r.class
-        rollType = rollType or r.type
+    local function CheckGear(e, r)
+        local class, rollType = r.class, r.type
         if e.ambiguous or rollType ~= "need" or not class then return end
         if e.legacy and (r.name ~= e.winner or e.winnerType ~= "need" or class ~= e.verifiedWinnerClass) then return end
         return pendingItems:ClassifyGear(e.link, class, rollType, r.level)
@@ -29,35 +28,34 @@ function ns.CreateRollRows(ui, pendingItems, L, ROW_H, ParticipantGUID, IsActive
         return display.ChoiceText(rollType, value) or Label("Result unavailable", "Результат неизвестен")
     end
 
+    local function WinnerVote(e)
+        if not e.winner or e.stale or e.ambiguous or e.allpassed then return end
+        local marked, match, multiple
+        for _, roll in ipairs(e.rolls) do
+            if roll.isWinner then
+                if marked or roll.name ~= e.winner then return end
+                marked = roll
+            elseif roll.name == e.winner then
+                multiple = match ~= nil
+                match = roll
+            end
+        end
+        if not marked and multiple then return end
+        local vote = marked or match
+        if not vote then return ns.History.WinnerAlias(e, ParticipantGUID) end
+        if not ns.History.ConflictsWithWinner(e, vote) then return vote end
+    end
+
     local function ParticipantLines(e)
         local sorted = {}
+        local vote = WinnerVote(e)
         for _, r in ipairs(e.rolls) do
-            if ns.History.IsCurrentVote(e, r) then sorted[#sorted + 1] = r end
+            if r ~= vote and ns.History.IsCurrentVote(e, r) then sorted[#sorted + 1] = r end
         end
         local winnerRoll
         if e.winner then
-            local index
-            for i, r in ipairs(sorted) do
-                if r.isWinner or (e.legacy and e.winner == r.name) then
-                    if index or (e.legacy and r.type == "pass") then
-                        index = nil
-                        break
-                    end
-                    index = i
-                end
-            end
-            -- Sort the corrected result shown in the tooltip without changing the saved vote.
-            if not index then
-                local _, aliasIndex = ns.History.WinnerAlias(e, ParticipantGUID)
-                index = aliasIndex
-            end
-            local vote = sorted[index] or {}
-            local choice = e.winnerType or (vote.type ~= "pass" and vote.type or nil)
-            local score = e.winnerValue
-            if not score and e.capture ~= "history" and choice == vote.type then score = vote.value end
-            winnerRoll = {name = e.winner, class = e.winnerClass or vote.class,
-                type = choice, value = score, level = vote.level}
-            sorted[index or #sorted + 1] = winnerRoll
+            winnerRoll = ns.History.WinnerResult(e, vote)
+            sorted[#sorted + 1] = winnerRoll
         end
         table.sort(sorted, function(a, b)
             local oa = TYPE_INFO[a.type] and TYPE_INFO[a.type].order or UNDECIDED_ORDER
@@ -201,39 +199,23 @@ function ns.CreateRollRows(ui, pendingItems, L, ROW_H, ParticipantGUID, IsActive
     local function StatusText(e)
         if e.ambiguous then return Label("Overlapping rolls", "Совпавшие розыгрыши") end
         if e.allpassed and not e.winner then return "|cff909090" .. L.allPassed .. "|r" end
+        if e.winner or e.winnerType then
+            local result = ns.History.WinnerResult(e, WinnerVote(e))
+            return ui.RollText(result.type, result.value), CheckGear(e, result), e.winner, result.class
+        end
         local counts, needCount = {}, 0
-        local firstNeed, firstRank, warning, winnerWarning
-        local winnerClass = e.winnerClass
-        local winnerInRolls
+        local firstNeed, firstRank, warning
         for _, r in ipairs(e.rolls) do
-            if r.isWinner then
-                winnerClass = winnerClass or r.class
-                winnerInRolls = true
-            end
-            local rollType = r.isWinner and e.winnerType or r.type
+            local rollType = r.type
             if rollType then counts[rollType] = (counts[rollType] or 0) + 1 end
             if rollType == "need" then
-                local kind = CheckGear(e, r, r.isWinner and winnerClass or nil, rollType)
-                if r.isWinner then winnerWarning = kind end
+                local kind = CheckGear(e, r)
                 needCount = needCount + 1
                 local rank = needPriority[kind] or 3
                 if not firstNeed or rank < firstRank or (rank == firstRank and r.name < firstNeed.name) then
                     firstNeed, firstRank, warning = r, rank, kind
                 end
             end
-        end
-        if e.winner or e.winnerType then
-            local alias = not winnerInRolls and ns.History.WinnerAlias(e, ParticipantGUID)
-            if alias then
-                local choice = e.winnerType or alias.type
-                winnerClass = winnerClass or alias.class
-                local score = e.winnerValue or (e.capture ~= "history" and choice == alias.type and alias.value or nil)
-                return ui.RollText(choice, score), CheckGear(e, alias, winnerClass, choice), e.winner, winnerClass
-            end
-            if not winnerInRolls and e.winnerType == "need" then
-                winnerWarning = CheckGear(e, { name = e.winner, type = "need", class = winnerClass })
-            end
-            return ui.RollText(e.winnerType, e.winnerValue), winnerWarning, e.winner, winnerClass
         end
         if not IsActive(e) then return Label("Result unavailable", "Результат неизвестен"), warning end
         if firstNeed then

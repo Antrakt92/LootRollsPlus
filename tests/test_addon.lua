@@ -2400,6 +2400,30 @@ do
     click(filter)
     do
         local needOnly = LootRollsPlusHistoryNeedOnly
+        do
+            local partial = savedResult(cloth, -1, "Spooky Alpha", "MAGE", "need")
+            partial.winnerType, partial.winnerValue = nil, nil
+            partial.rolls[2] = {name = "Spooky Beta", type = "need", value = 20}
+            recent[#recent + 1] = partial
+            query("Spooky")
+            click(needOnly)
+            click(nextVisibleRow(itemScroll.scrollChild))
+            local winner
+            for _, row in ipairs(itemScroll.scrollChild.children) do
+                if row.entry == partial and row.displayedPlayer == partial.winner then winner = row end
+            end
+            contains(winner.right.value, "Need 99")
+            partial.rolls[1].isWinner = nil
+            query("Spooky Alpha")
+            winner = nextVisibleRow(itemScroll.scrollChild)
+            contains(winner.right.value, "Need 99")
+            winner:GetScript("OnEnter")(winner)
+            local _, count = table.concat(tooltip, " "):gsub("Spooky Alpha", "")
+            assert(count == 1, "a unique winner must not appear twice")
+            winner:GetScript("OnLeave")(winner)
+            click(needOnly)
+            table.remove(recent)
+        end
         local shared = savedResult(cloth, -3, "Winner", "MAGE", "greed")
         shared.rolls[2] = {name = "Bear Blue", class = "WARRIOR", type = "need", value = 51}
         shared.rolls[3] = {name = "Bear Gold", class = "MAGE", type = "need", value = 35}
@@ -2420,13 +2444,30 @@ do
         for n = 1, 25 do large.rolls[n + 1] = {name = "Bear " .. n, type = "need"} end
         recent[#recent + 1] = large
         for i = 1, 15 do table.insert(recent, #recent - 1, savedResult(cloth, -5, "Bear Other", "MAGE", "need")) end
-        query("Bear Blue")
-        query("Bear")
         local function groupRow(entry)
             for _, child in ipairs(itemScroll.scrollChild.children) do
                 if child.grouped and child.entry == entry and child:IsShown() then return child end
             end
         end
+        large.sourceName = "Vault"
+        query("Bear Vault")
+        click(assert(groupRow(large)))
+        local function memberOffset()
+            for _, child in ipairs(itemScroll.scrollChild.children) do
+                if child.entry == large and child.displayedPlayer == "Bear 15" then return child.offset end
+            end
+        end
+        itemScroll:SetVerticalScroll(memberOffset() + 3)
+        local fresh = savedResult(cloth, 0, "Bear New", "MAGE", "need")
+        fresh.sourceName = large.sourceName
+        recent[#recent + 1] = fresh
+        history:Refresh(shortDate)
+        assert(itemScroll:GetVerticalScroll() == memberOffset() + 3, "new drop displaced the visible participant")
+        large.rolls[#large.rolls + 1] = {name = "Bear 10a", type = "need"}
+        history:Refresh(shortDate)
+        assert(itemScroll:GetVerticalScroll() == memberOffset() + 3, "new vote displaced the visible participant")
+        table.remove(recent)
+        query("Bear")
         click(assert(groupRow(large)))
         assert(groupRow(shared).offset > itemScroll:GetHeight())
         itemScroll:SetVerticalScroll(groupRow(shared).offset - 10)
@@ -3937,7 +3978,18 @@ do
     local _, shown = table.concat(tooltip, " "):gsub("Warrior", "")
     assert(shown == 1, "a corrected winner must not also appear as a Pass")
     winnerRow:GetScript("OnLeave")(winnerRow)
-    record.winnerValue = nil
+    record.rolls[2].type = "need"
+    record.rolls[3] = {name = "Warrior", class = "WARRIOR", type = "pass"}
+    winnerRow:GetScript("OnEnter")(winnerRow)
+    local _, namesakes = table.concat(tooltip, " "):gsub("Warrior", "")
+    assert(namesakes == 2, "a marked native winner must not be duplicated beside a namesake")
+    winnerRow:GetScript("OnLeave")(winnerRow)
+    record.rolls[3], record.rolls[2].name = nil, "Different"
+    record.capture, record.winnerType, record.winnerValue = "chat", nil, nil
+    winnerRow:GetScript("OnEnter")(winnerRow)
+    contains(table.concat(tooltip, " "), "Different")
+    contains(table.concat(tooltip, " "), "Result unavailable")
+    winnerRow:GetScript("OnLeave")(winnerRow)
     record.legacy, record.capture, record.winnerType = true, nil, nil
     record.rolls = {{name = "Warrior", type = "pass"}, {name = "Warrior", type = "need", value = 99}}
     winnerRow:GetScript("OnEnter")(winnerRow)

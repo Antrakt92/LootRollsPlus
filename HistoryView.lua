@@ -316,12 +316,13 @@ function ns.CreateHistoryView(ui, main)
         hist.summary:Hide()
         -- Save the entry before reusing its row. New visit headers can also
         -- change the distance from the top, even for a single incoming drop.
-        local anchor, inset, target, expandedOffset
+        local anchor, anchorPlayer, inset, target, expandedOffset
         local top = scroll:GetVerticalScroll()
         if keepPosition and top > 0 then
             for _, row in ipairs(histRows) do
-                if row.entry and not row.matchChild and row.offset + ROW_H > top then
+                if row.entry and row.offset + ROW_H > top then
                     anchor, inset = row.entry, top - row.offset
+                    anchorPlayer = row.matchChild and row.displayedPlayer
                     break
                 end
             end
@@ -390,7 +391,10 @@ function ns.CreateHistoryView(ui, main)
                     row:ClearAllPoints()
                     row:SetPoint("TOPLEFT", 0, -offset)
                     row.offset = offset
-                    if e == anchor and index == 0 then target = offset + inset end
+                    -- Fall back to the drop if a corrected vote no longer matches.
+                    if e == anchor and (index == 0 or people[index].name == anchorPlayer) then
+                        target = offset + inset
+                    end
                     row.matchChild = index > 0
                     row.grouped = people and index == 0 and ((expanded and "[-] " or "[+] ")
                         .. Label("Players", "Игроки") .. " " .. #people) or nil
