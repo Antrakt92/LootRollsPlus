@@ -5305,7 +5305,7 @@ end
 
 do
     local originalItem, originalInstant = Item, C_Item.GetItemInfoInstant
-    for _, surface in ipairs({"main", "history", "live"}) do
+    local function verifyMetadata(surface, early)
         local callbacks, requests = {}, {}
         local cold = "|Hitem:500321|h[Cold shield]|h"
         local unrelated = "|Hitem:500322|h[Old shield]|h"
@@ -5352,6 +5352,18 @@ do
             assert(visible.entry == current and not visible.alert:IsVisible())
         end
         local finish = assert(callbacks[cold])
+        if early then
+            finish()
+            flushTimers()
+            loaded[cold] = true
+            timerNow = timerNow + early
+            flushTimers()
+            flushTimers()
+            assert(requests[cold] == 1, "an early callback must not rearm the load")
+            assert(surface == "live" and visible.entry.canInspect or surface ~= "live" and visible.alert:IsVisible(),
+                "missing metadata after an early item callback on " .. surface)
+            return
+        end
         timerNow = timerNow + 16
         flushTimers()
         assert(requests[cold] == 1, "the warning waits for the outstanding item load")
@@ -5370,6 +5382,11 @@ do
         else
             assert(visible.alert:IsVisible(), "late item metadata must refresh the visible " .. surface .. " warning")
         end
+    end
+    for _, surface in ipairs({"main", "history", "live"}) do
+        verifyMetadata(surface)
+        verifyMetadata(surface, 1)
+        verifyMetadata(surface, 16)
     end
     Item, C_Item.GetItemInfoInstant = originalItem, originalInstant
 end
@@ -5421,7 +5438,7 @@ do
 end
 
 do
-    local function verifyWarningRequests(otherDate, incompleteCallback, saturatedDate)
+    local function verifyWarningRequests(otherDate, incompleteCallback, saturatedDate, early, withLive)
         local recentDay, previousDay = date("%Y-%m-%d", wallTime), date("%Y-%m-%d", wallTime - 86400)
         local recent, requests, total = {}, {}, 0
         local limit = incompleteCallback and 200 or 100
@@ -5446,13 +5463,39 @@ do
         local _, dates, history = openHistory()
         if otherDate then selectDate(dates, previousDay) end
         assert(total == limit and not requests[shieldLink], "the warning must respect the request cap")
+        local live = "|Hitem:720002|h[Uncached ring]|h"
+        if withLive then
+            local prompt = CreateFrame("Frame", nil, UIParent)
+            prompt.mockLeft, prompt.mockRight, prompt.mockBottom, prompt.mockTop = 400, 650, 240, 320
+            latestNS.LiveSource:Publish({{id = 720002, anchor = prompt, link = live, rolls = {{
+                name = "Mage", class = "MAGE", state = "greed",
+            }}}})
+            assert(not requests[live])
+        end
+        if incompleteCallback then
+            if not early then
+                timerNow = timerNow + 4
+                flushTimers()
+            end
+            C_Item.GetItemInfoInstant = function(link)
+                if link:find("item:710200", 1, true) then
+                    return 710200, "Armor", "Shield", "INVTYPE_SHIELD", 84, 4, 6
+                end
+            end
+        end
+        if early then
+            timerNow = timerNow + 1
+            flushTimers()
+            flushTimers()
+        end
         for _ = 1, 3 do
             timerNow = timerNow + 15
             flushTimers()
             flushTimers()
         end
         assert(requests[shieldLink], "visible history warnings must retry when the item load cap frees up")
-        assert(total == limit + 1, "exhausted item metadata must not repeatedly refill the request cap")
+        if withLive then assert(requests[live], "a metadata refresh must not forget a waiting live item") end
+        assert(total == limit + (withLive and 2 or 1), "exhausted item metadata must not refill the cap: " .. total)
         if otherDate then
             local row = nextVisibleRow(history.scrollChild)
             assert(row.entry.link == shieldLink and not row.alert:IsShown())
@@ -5468,6 +5511,8 @@ do
     verifyWarningRequests(true, false, true)
     verifyWarningRequests(false, false)
     verifyWarningRequests(false, true)
+    verifyWarningRequests(false, true, false, true)
+    verifyWarningRequests(false, true, false, true, true)
 end
 
 do

@@ -188,7 +188,8 @@ function pendingItems:DeferWarning(link, class)
 end
 
 function pendingItems:KeepLiveWarnings()
-    if self.deferredCount == 0 then return end
+    -- A metadata-only redraw cannot rebuild the queue below.
+    if self.metadataOnly or self.deferredCount == 0 then return end
     local deferred = self.deferred
     self.deferred, self.deferredCount = {}, 0
     -- Recent and History rows will queue their own warnings during this redraw.
@@ -219,6 +220,31 @@ function pendingItems:ResumeWaitingRequests(link, request)
     end
 end
 
+-- The item callback can precede the slot and armor metadata. Check the
+-- existing load only, without queuing a new one or polling hidden rows.
+function pendingItems:CheckMetadata(link, request)
+    if self[link] ~= request or not request.loaded or not worldReady
+        or not (request.retryClass or request.retrySlot) or not self.isShown(link) then return end
+    local ready = false
+    if request.retrySlot and not select(2, ns.HasInspectSlot(link)) then
+        request.retrySlot, ready = nil, true
+    end
+    if request.retryClass and not select(2, ns.Gear.Classify(link, request.retryClass, "need")) then
+        request.retryClass, ready = nil, true
+    end
+    if ready then queueRefresh(nil, true, true) end
+end
+
+function pendingItems:WatchMetadata(link, request, field, value)
+    if not request or not request.loaded or self[link] ~= request then return end
+    request[field] = value
+    if request.rechecks then return end
+    request.rechecks = true
+    local function check() self:CheckMetadata(link, request) end
+    C_Timer.After(0.5, check)
+    C_Timer.After(3, check)
+end
+
 local function RequestItemData(link, warningClass)
     local existing = pendingItems[link]
     if existing then
@@ -243,6 +269,7 @@ local function RequestItemData(link, warningClass)
                     request.loaded = true
                     -- Deduplicate until the existing timeout even when instant metadata remains incomplete.
                     if request.warningClass and select(2, ns.Gear.Classify(link, request.warningClass, "need")) then
+                        pendingItems:WatchMetadata(link, request, "retryClass", request.warningClass)
                         if current then pendingItems:ResumeWaitingRequests(link, request) end
                     else
                         queueRefresh(nil, true, true)
@@ -254,6 +281,7 @@ local function RequestItemData(link, warningClass)
             else
                 C_Timer.After(15, function()
                     if pendingItems[link] ~= request then return end
+                    pendingItems:CheckMetadata(link, request)
                     pendingItems:Clear(link)
                     pendingItems:ResumeWaitingRequests(link, request)
                 end)
@@ -278,8 +306,9 @@ end
 
 local function ClassifyGear(link, class, rollType, level)
     local kind, pending = ns.Gear.Classify(link, class, rollType, level)
-    if pending then
-        local _, full = RequestItemData(link, class)
+    if pending and (not pendingItems.metadataOnly or pendingItems[link]) then
+        local request, full = RequestItemData(link, class)
+        pendingItems:WatchMetadata(link, request, "retryClass", class)
         if full then pendingItems:DeferWarning(link, class) end
     end
     return kind
@@ -2827,8 +2856,12 @@ do
         C_Timer.After(0, function()
             local day, live, historyChanged = dirtyDay, dirtyLive, dirtyHistory
             dirtyDay, dirtyLive, dirtyHistory, refreshQueued = nil, nil, nil, false
+            -- A metadata recheck can coincide with expiry of an entire batch.
+            -- Repaint the visible rows without restarting exhausted loads.
+            pendingItems.metadataOnly = not historyChanged
             refresh(day, not historyChanged)
             if live and RenderLiveRolls then RenderLiveRolls() end
+            pendingItems.metadataOnly = nil
         end)
     end
 end
@@ -2853,11 +2886,15 @@ function main:ShowsLiveRolls()
 end
 
 local liveDemo
-local function LiveItemHasSlot(link)
+local function LiveItemHasSlot(link, waiting)
     local hasSlot, pending = ns.HasInspectSlot(link)
-    if pending then
-        local _, atCapacity = RequestItemData(link)
-        liveItemRequestStarved = liveItemRequestStarved or atCapacity
+    if pending and (not pendingItems.metadataOnly or pendingItems[link] or (waiting and waiting[link])) then
+        local request, atCapacity = RequestItemData(link)
+        pendingItems:WatchMetadata(link, request, "retrySlot", true)
+        if atCapacity then
+            liveItemRequestStarved = liveItemRequestStarved or {}
+            liveItemRequestStarved[link] = true
+        end
     end
     return hasSlot
 end
@@ -2876,6 +2913,7 @@ ns.LiveView.KeepRosterOpen = function(roster, focus)
 end
 
 RenderLiveRolls = function()
+    local waiting = liveItemRequestStarved
     liveItemRequestStarved = nil
     ns.LiveView.highlightNeed = db.highlightNeed == true
     local rolls = ns.LiveSource:GetRolls()
@@ -2911,7 +2949,8 @@ RenderLiveRolls = function()
         ns.LiveView:Render(ns.BuildLiveRolls(ns.LiveRollDemo(demo.raid, demo.step), warning), demo.raid, true)
     elseif main:ShowsLiveRolls() and #rolls > 0 then
         local raid = IsInRaid()
-        ns.LiveView:Render(ns.BuildLiveRolls(rolls, warning, LiveItemHasSlot), not isSecret(raid) and raid == true, false)
+        local function hasSlot(link) return LiveItemHasSlot(link, waiting) end
+        ns.LiveView:Render(ns.BuildLiveRolls(rolls, warning, hasSlot), not isSecret(raid) and raid == true, false)
     else
         ns.LiveView:Hide()
     end
