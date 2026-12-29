@@ -3655,6 +3655,33 @@ do
         assert(need.background.color[4] > greed.background.color[4], "show the active filter")
         click(greed)
         assert(roster.slider:IsVisible() and roster.slider.maxValue == 38 - roster.visibleRows)
+        roster.slider:SetValue(6)
+        local anchor = roster.rows[1].livePlayer
+        local last = table.remove(raidEntry.players)
+        table.insert(raidEntry.players, 1, {name = last.name, choice = "greed", roll = 100})
+        auditView:Render({raidEntry}, true, false)
+        assert(roster.rows[1].livePlayer == anchor and roster.offset == 7 and roster.slider.number == 7,
+            "a higher roll must not push the reader down a row")
+        table.remove(raidEntry.players, 1)
+        table.insert(raidEntry.players, last)
+        auditView:Render({raidEntry}, true, false)
+        assert(roster.rows[1].livePlayer == anchor and roster.offset == 6)
+        local second = roster.rows[2].livePlayer
+        local index = 9 -- seventh Greed after one Need and one Pass
+        assert(table.remove(raidEntry.players, index) == anchor)
+        table.insert(raidEntry.players, 1, {name = anchor.name, choice = "greed", roll = 100})
+        auditView:Render({raidEntry}, true, false)
+        assert(roster.rows[2].livePlayer == second and roster.offset == 6,
+            "when the top visible player moves to the lead, stay with the next stable player")
+        table.remove(raidEntry.players, 1)
+        table.insert(raidEntry.players, index, anchor)
+        auditView:Render({raidEntry}, true, false)
+        roster.slider:SetValue(0)
+        table.insert(raidEntry.players, 1, table.remove(raidEntry.players))
+        auditView:Render({raidEntry}, true, false)
+        assert(roster.offset == 0 and roster.rows[1].livePlayer == last, "at the top, follow the leaders")
+        table.insert(raidEntry.players, table.remove(raidEntry.players, 1))
+        auditView:Render({raidEntry}, true, false)
         roster.slider:SetValue(roster.slider.maxValue)
         assert(roster.range:IsShown() and roster.range:GetText() == (39 - roster.visibleRows) .. "-38 / 38")
         assert(roster.rows[roster.visibleRows].livePlayer == raidEntry.players[40])

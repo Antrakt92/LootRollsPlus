@@ -646,6 +646,24 @@ local function positionDetails(frame, card)
     return true
 end
 
+local function readingOffset(frame, players, extra)
+    if extra == 0 or frame.offset == 0 then return 0 end
+    -- Keep a stable row in place, without following a voter into a new rank.
+    for rowIndex, row in ipairs(frame.rows) do
+        local old = row.livePlayer
+        if not old then break end
+        if old.guid or (old.name and not old.namesake and old.guid ~= false) then
+            for index, player in ipairs(players) do
+                if player.guid == old.guid and player.name == old.name and (old.guid or not player.namesake)
+                    and player.choice == old.choice and player.roll == old.roll then
+                    return math.max(0, math.min(index - rowIndex, extra))
+                end
+            end
+        end
+    end
+    return math.min(frame.offset, extra)
+end
+
 showDetails = function(card, reset)
     details = details or newDetails()
     local entry = card.entry
@@ -714,7 +732,7 @@ showDetails = function(card, reset)
     local extra = math.max(0, #players - visibleRows)
     local emptyRoster = #entry.players == 0
     -- A transient unreadable snapshot must not reset the reading position.
-    local offset = reset and 0 or (emptyRoster and details.offset or math.min(details.offset, extra))
+    local offset = reset and 0 or (emptyRoster and details.offset or readingOffset(details, players, extra))
     if details.visibleRows ~= visibleRows then
         local inset = visibleRows == 1 and 2 or 8
         local slider = details.slider
