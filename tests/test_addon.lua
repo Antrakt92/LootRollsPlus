@@ -5684,4 +5684,11 @@ do
     end
     verifyRecentGroups()
 end
+do
+    for _, hidden in ipairs({true, false, "false", "yes", 0, 1, {}, math.huge}) do
+        LootRollsPlusDB = {windowMode = "always", hidden = hidden}
+        loadAddon(true)
+        assert(LootRollsPlusFrame:IsShown() == (hidden ~= true), "only an explicit true may hide Always on reload")
+    end
+end
 print("Addon TOC, event, and UI integration tests passed")

@@ -4077,6 +4077,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, ...)
                 db.windowMode = db.hideSolo == true and "group" or "always"
             end
             db.hideSolo = nil
+            db.hidden = db.hidden == true
             local maxDays = db.maxDays
             if type(maxDays) ~= "number" or not (maxDays >= 1 and maxDays <= MAX_RETENTION_DAYS and maxDays % 1 == 0) then
                 db.maxDays = DEFAULT_MAX_DAYS
