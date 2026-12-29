@@ -382,7 +382,7 @@ function ns.CreateOptions(ui, main, hist, details)
         local font = ns.Appearance.CreateField(parent, "fontID", inline and 84 or 180)
         if inline then
             owner.language, owner.fontField = language, font
-            font:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -6, -106)
+            font:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -10, -106)
             language:SetPoint("RIGHT", font, "LEFT", -5, 0)
             language.label:SetPoint("BOTTOMLEFT", language, "TOPLEFT", 0, 2)
             font.label:SetPoint("BOTTOMLEFT", font, "TOPLEFT", 0, 2)
@@ -741,7 +741,8 @@ function ns.CreateOptions(ui, main, hist, details)
                 if self.appearancePicker:IsShown() then
                     main:PreviewOptionsWidth(width, self.appearancePicker.windowEdge)
                 else
-                    main:EnterAuxiliary(width, 164)
+                    -- Five units below the last field or the two-row style sample.
+                    main:EnterAuxiliary(width, page:IsShown() and 164 or 150)
                 end
                 positionActions()
             end
@@ -751,13 +752,13 @@ function ns.CreateOptions(ui, main, hist, details)
                 controls:SetShown(panel == controls)
                 page:SetShown(panel == page)
                 style:SetShown(panel ~= page)
+                back.RefreshLabel()
+                opts:FitControls()
                 if panel == page then
                     page:Refresh()
                 elseif panel == controls then
                     for key, button in pairs(checks) do button:SetChecked(ui.db[key]) end
                 end
-                back.RefreshLabel()
-                positionActions()
             end
             function opts:ShowListSettings(show)
                 showPanel(show and controls or general)
@@ -854,7 +855,7 @@ function ns.CreateOptions(ui, main, hist, details)
         clearHistory.text:SetPoint("LEFT", 5, 0)
         clearHistory.text:SetPoint("RIGHT", -5, 0)
         clearHistory.text:SetWordWrap(false)
-        ns.Appearance.Bind(function() clearHistory:SetWidth(math.min(108, clearHistory:GetWidth())) end)
+        ns.Appearance.Bind(function() clearHistory:SetWidth(math.min(104, clearHistory:GetWidth())) end)
         clearHistory:SetScript("OnClick", function()
             StaticPopup_Show("LOOTROLLSPLUS_CLEAR")
         end)
@@ -872,8 +873,8 @@ function ns.CreateOptions(ui, main, hist, details)
             optBtn.active = true
             ui.PaintButton(optBtn)
             ui.HideMainList()
+            grip:SetSize(10, 10)
             grip:SetShown(not ui.db.lockList)
-            self:FitControls()
             self:ShowListSettings(false)
             main:RefreshDisplayControls()
             UpdatePositionOptions()

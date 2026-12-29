@@ -332,6 +332,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
 
     local function ApplyWindowHeight()
         local height = ui.db.windowHeight
+        if not height and main.options and main.options:IsShown() then height = main.auxMin end
         if not height then
             height = ListPadding() + math.max(1, #Latest(DEFAULT_VISIBLE)) * ROW_H
         end
@@ -387,7 +388,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
             local right, top = ns.ReadAPI(self.GetRight, self), ns.ReadAPI(self.GetTop, self)
             if finite(right) and finite(top) then self.listAnchor = {right, top} end
         end
-        if self.auxWidth ~= width then
+        if self.auxWidth ~= width or minHeight > self:GetHeight() then
             self.tabInset = KeepMainTopRight(width, false, math.max(minHeight, self:GetHeight())) or 0
         end
         histBtn:SetPoint("TOPRIGHT", self, "TOPRIGHT", -TAB_RIGHT - self.tabInset, -3)

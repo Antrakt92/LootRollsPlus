@@ -633,6 +633,8 @@ do
         press(LootRollsPlusHistorySearchButton)
         assert(LootRollsPlusHistorySearchBox:IsVisible())
         press(LootRollsPlusOptionsTab)
+        press(LootRollsPlusListStyle)
+        assert(main.lastPoint[5] >= main:GetHeight(), "Style preview must stay above the screen edge")
         press(historyTab)
         assert(LootRollsPlusHistory:IsVisible() and not LootRollsPlusHistorySearchBox:IsShown(),
             "a direct History click shows dates even after leaving a search for Options")
@@ -655,7 +657,16 @@ do
     assert(options:IsVisible() and options.events.GLOBAL_MOUSE_DOWN)
     SlashCmdList.LOOTROLLSPLUS("histroy")
     assert(options:IsVisible() and not LootRollsPlusDB.hidden, "a typo must not hide the window")
-    assert(originalHeight == 51 and not legacy:IsVisible() and grip:IsVisible() and main:GetHeight() == 164)
+    assert(originalHeight == 51 and not legacy:IsVisible() and grip:IsVisible())
+    local function checkFooter(height)
+        assert(main:GetHeight() == height and main.resizeBounds[2] == height, "unexpected space under Options")
+    end
+    checkFooter(150)
+    for _, step in ipairs({{LootRollsPlusListSettings, 150}, {LootRollsPlusListStyle, 164},
+        {LootRollsPlusListSettings, 150}, {LootRollsPlusListSettings, 150}}) do
+        step[1]:GetScript("OnClick")(step[1])
+        checkFooter(step[2])
+    end
     mouseDown("LeftButton", LootRollsPlusShowLiveRolls)
     fire("PLAYER_ENTERING_WORLD", false, false)
     assert(options:IsVisible() and not legacy:IsVisible(), "a refresh exposed the list under Options")
@@ -3036,7 +3047,8 @@ assert(not GameTooltip:IsOwned(historyGrip), "opening Options must dismiss the H
 local clearHistory = assert(LootRollsPlusClearHistory)
 assert(clearHistory.parent:GetParent() == LootRollsPlusOptions and clearHistory:IsVisible())
 assert(not history:IsShown() and LootRollsPlusFrame:GetWidth() == 305)
-assert(LootRollsPlusFrame:GetHeight() == longHeight, "switching from History to Options changed the height")
+assert(LootRollsPlusFrame:GetHeight() == 150 and not LootRollsPlusDB.windowHeight,
+    "automatic Options height should not grow with the number of rolls")
 clearHistory:GetScript("OnClick")(clearHistory)
 assert(popup == "LOOTROLLSPLUS_CLEAR")
 assert(next(LootRollsPlusCharDB.days), "opening the confirmation cleared history")
@@ -3056,6 +3068,11 @@ assert(not LootRollsPlusOptions:IsShown() and not dateScroll:IsShown() and itemS
 assert(not dateScroll.ScrollBar:IsShown() and not itemScroll.ScrollBar:IsShown())
 assert(history:GetHeight() == LootRollsPlusFrame:GetHeight())
 contains(visibleText(history), "No rolls recorded")
+assert(history:GetHeight() == 51 and itemScroll:GetHeight() == 25)
+history.searchButton:GetScript("OnClick")(history.searchButton)
+assert(history:GetHeight() == 74 and itemScroll:GetHeight() == 25)
+history.searchButton:GetScript("OnClick")(history.searchButton)
+assert(history:GetHeight() == 51)
 
 do
     local old = wallTime - 40 * 86400
@@ -5272,7 +5289,7 @@ do
         entries[i].legacy = true
     end
     LootRollsPlusCharDB.days = {[date("%Y-%m-%d", timestamp)] = entries}
-    LootRollsPlusDB.windowHeight = 159 -- 22px header, 18px footer, seven 17px rows.
+    LootRollsPlusDB.windowHeight = 145 -- 22px header, 4px footer, seven 17px rows.
     loadAddon(true)
     local _, _, itemScroll = openHistory()
     assert(itemScroll.scrollChild:GetHeight() == itemScroll:GetHeight(), "seven rows should fit exactly")

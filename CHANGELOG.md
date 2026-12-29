@@ -18,6 +18,7 @@
 - Summary shares the list's size and resize handle. Small windows use a die and coin for Need and Greed, with the total in gold. Scroll to see more players.
 - The bar chart, sliders and list icons open or close **Summary**, **Options** and **History**. The buttons stay aligned when History expands. The title now fits at minimum width, and the window keeps its position after a reload.
 - Open **List settings** from **Settings → AddOns → Loot Rolls Plus** even when the roll window is hidden. You can also open **Style** directly from Options and go back to the page you came from.
+- With automatic height, **Options** and **List settings** fit their controls. **Style** leaves room for the preview. Empty History opens in a smaller window, and the roll list in History uses the space below it whenever there are no page buttons.
 
 ### Appearance and sound
 

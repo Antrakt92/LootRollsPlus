@@ -9,7 +9,7 @@ function ns.CreateHistoryView(ui, main)
     local L, ROW_H = ui.labels, ui.rowHeight
     local HISTORY_WIDTH, HISTORY_MIN_HEIGHT = 430, 128
     local BuildDayList
-    local HISTORY_TOP, HISTORY_BOTTOM, HISTORY_SEARCH_HEIGHT = 22, 18, 23
+    local HISTORY_TOP, HISTORY_PAGER, HISTORY_SEARCH_HEIGHT = 22, 21, 23
     local SEARCH_PAGE_SIZE = 60
     local hist = CreateFrame("Frame", "LootRollsPlusHistory", main)
     main.history = hist
@@ -49,7 +49,7 @@ function ns.CreateHistoryView(ui, main)
 
     local function LayoutHistory()
         local top = HISTORY_TOP + (hist.searchBox:IsShown() and HISTORY_SEARCH_HEIGHT or 0)
-        local bottom = hist.totals and 4 or HISTORY_BOTTOM + (hist.searchPageText:IsShown() and 3 or 0)
+        local bottom = not hist.totals and hist.searchPageText:IsShown() and HISTORY_PAGER or 4
         local viewport = math.max(1, hist:GetHeight() - top - bottom)
         if hist.totals then
             viewport = math.max(1, math.floor((viewport + 0.01) / ROW_H)) * ROW_H
@@ -82,7 +82,15 @@ function ns.CreateHistoryView(ui, main)
         end
     end
 
+    local function HistoryMinimum()
+        if #dayKeys > 0 then return HISTORY_MIN_HEIGHT end
+        return HISTORY_TOP + ROW_H + 12 + (hist.searchBox:IsShown() and HISTORY_SEARCH_HEIGHT or 0)
+    end
+
     local function FitHistory()
+        if not hist.totals and hist:IsShown() and main.auxMin ~= HistoryMinimum() then
+            main:EnterAuxiliary(HISTORY_WIDTH, HistoryMinimum())
+        end
         hist:SetHeight(main:GetHeight())
         LayoutHistory()
     end
@@ -105,7 +113,7 @@ function ns.CreateHistoryView(ui, main)
         if hist.totals then
             main:EnterSummary()
         else
-            main:EnterAuxiliary(HISTORY_WIDTH, HISTORY_MIN_HEIGHT)
+            main:EnterAuxiliary(HISTORY_WIDTH, HistoryMinimum())
             main:PlaceActions(hist.searchButton, hist.myWins)
         end
         hist:SetWidth(main:GetWidth())
@@ -764,8 +772,7 @@ function ns.CreateHistoryView(ui, main)
     end
 
     hist:SetScript("OnShow", function(self)
-        local size = self.totals and 10 or 15
-        historyGrip:SetSize(size, size)
+        historyGrip:SetSize(10, 10)
         historyGrip:SetShown(not ui.db.lockList)
         self:RegisterEvent("GLOBAL_MOUSE_DOWN")
         MarkTab(self.totals, true)
