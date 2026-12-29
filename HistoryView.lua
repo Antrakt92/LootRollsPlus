@@ -1,0 +1,780 @@
+local _, ns = ...
+local display = ns.RollDisplay
+local Label = display.Label
+local finite = ns.IsFiniteNumber
+
+function ns.CreateHistoryView(ui, main)
+    local histBtn, optBtn, grip = ui.histBtn, ui.optBtn, ui.grip
+    local histRows, dayKeys, pendingItems = ui.historyRows, ui.dayKeys, ui.items
+    local L, ROW_H = ui.labels, ui.rowHeight
+    local HISTORY_WIDTH = 430
+    local BuildDayList
+    local HISTORY_TOP, HISTORY_BOTTOM, HISTORY_SEARCH_HEIGHT = 22, 18, 23
+    local SEARCH_PAGE_SIZE = 60
+    local hist = CreateFrame("Frame", "LootRollsPlusHistory", main)
+    main.history = hist
+    hist:SetPoint("TOPLEFT")
+    hist:SetSize(HISTORY_WIDTH, 153)
+    hist:Hide()
+    tinsert(UISpecialFrames, "LootRollsPlusHistory")
+
+    -- Izquierda: lista de dias. Derecha: loot del dia seleccionado.
+    local DAY_W = 88
+    local SCROLL_GUTTER = 23
+
+    local dayScroll = CreateFrame("ScrollFrame", "LootRollsPlusDayScroll", hist, "UIPanelScrollFrameTemplate")
+    dayScroll:SetPoint("TOPLEFT", 8, -HISTORY_TOP)
+    dayScroll.scrollBarHideable = true
+    local dayContent = CreateFrame("Frame", nil, dayScroll)
+    dayContent:SetSize(DAY_W, 1)
+    dayScroll:SetScrollChild(dayContent)
+
+    local scroll = CreateFrame("ScrollFrame", "LootRollsPlusHistoryScroll", hist, "UIPanelScrollFrameTemplate")
+    scroll.scrollBarHideable = true
+    local content = CreateFrame("Frame", nil, scroll)
+    content:SetSize(HISTORY_WIDTH - DAY_W - 24, 1)
+    scroll:SetScrollChild(content)
+    hist.content = content
+
+    local selectedDay
+    local dayButtons, visitHeaders = {}, {}
+    local historyEmpty = ns.Appearance.Text(content, nil, "OVERLAY", "GameFontHighlightSmall")
+    hist.breakdown = ns.Appearance.Text(hist, nil, "OVERLAY", "GameFontNormalSmall")
+    hist.breakdown:SetPoint("TOPLEFT", 9, -5)
+    hist.breakdown:SetPoint("RIGHT", optBtn, "LEFT", -5, 0)
+    hist.breakdown:SetJustifyH("LEFT")
+    hist.breakdown:SetWordWrap(false)
+    historyEmpty:SetPoint("TOPLEFT", 3, -3)
+    historyEmpty:SetText(L.noRolls)
+
+    local function LayoutHistory()
+        local top = HISTORY_TOP + (hist.searchBox:IsShown() and HISTORY_SEARCH_HEIGHT or 0)
+        local bottom = hist.searchPageText:IsShown() and HISTORY_BOTTOM + 3 or HISTORY_BOTTOM
+        local viewport = math.max(1, hist:GetHeight() - top - bottom)
+        local showDates = not hist.totals and not hist.searchTerms and #dayKeys > 0
+        local datesOverflow = showDates and math.floor(dayContent:GetHeight() - viewport) > 0
+        local itemOverflow = math.floor(content:GetHeight() - viewport) > 0
+        local dateWidth = showDates and dayContent:GetWidth() or 0
+        local itemsLeft = 8 + dateWidth + (datesOverflow and SCROLL_GUTTER or 0) + (dateWidth > 0 and 4 or 0)
+        local itemWidth = hist:GetWidth() - itemsLeft - 10 - (itemOverflow and SCROLL_GUTTER or 0)
+        dayScroll:SetSize(math.max(1, dateWidth), viewport)
+        dayScroll:ClearAllPoints()
+        dayScroll:SetPoint("TOPLEFT", 8, -top)
+        dayScroll:SetShown(showDates)
+        scroll:ClearAllPoints()
+        scroll:SetPoint("TOPLEFT", itemsLeft, -top)
+        scroll:SetSize(itemWidth, viewport)
+        content:SetWidth(itemWidth)
+        if dayScroll.ScrollBar then dayScroll.ScrollBar:SetShown(datesOverflow) end
+        if scroll.ScrollBar then scroll.ScrollBar:SetShown(itemOverflow) end
+        if showDates and not datesOverflow then dayScroll:SetVerticalScroll(0) end
+        if not itemOverflow then scroll:SetVerticalScroll(0) end
+        for _, header in ipairs(visitHeaders) do
+            if header:IsShown() then header:SetWidth(itemWidth - 4) end
+        end
+        for _, row in ipairs(histRows) do
+            if row:IsShown() then row:SetWidth(itemWidth) end
+        end
+    end
+
+    local function FitHistory()
+        hist:SetHeight(main:GetHeight())
+        LayoutHistory()
+    end
+
+    do
+        local function step(frame, delta)
+            local target = math.max(0, frame:GetVerticalScroll() - delta * ROW_H * 2)
+            frame:SetVerticalScroll(math.min(target, math.max(0, frame:GetVerticalScrollRange())))
+        end
+        for _, frame in ipairs({scroll, dayScroll}) do
+            frame:EnableMouseWheel(true)
+            frame:SetScript("OnMouseWheel", step)
+        end
+        hist:EnableMouseWheel(true)
+        hist:SetScript("OnMouseWheel", function(_, delta) step(scroll, delta) end)
+    end
+
+    local function ApplyHistorySize()
+        main:EnterAuxiliary(HISTORY_WIDTH, 153)
+        hist:SetWidth(HISTORY_WIDTH)
+    end
+    local historyGrip = ui.CreateResizeGrip(hist, "LootRollsPlusHistoryResizeGrip", FitHistory)
+
+    local function DayText(key, color)
+        return ui.DayLabel(key) .. (color and " |cff808080(" or " (") .. #ui.days[key] .. (color and ")|r" or ")")
+    end
+
+    local function FitDates()
+        local maxWidth = 1
+        for _, b in ipairs(dayButtons) do
+            if b:IsShown() then
+                local width = display.MeasureText(b.text, DayText(b.key))
+                maxWidth = math.max(maxWidth, finite(width) and math.ceil(width) + 8 or DAY_W)
+            end
+        end
+        maxWidth = math.min(106, maxWidth)
+        dayContent:SetWidth(maxWidth)
+        for _, b in ipairs(dayButtons) do
+            if b:IsShown() then b:SetWidth(maxWidth) end
+        end
+    end
+
+    local function EnsureSelected()
+        if not (selectedDay and ui.days[selectedDay]) then
+            local nextDay = dayKeys[#dayKeys]
+            if nextDay ~= selectedDay then
+                selectedDay = nextDay
+                scroll:SetVerticalScroll(0)
+                return true
+            end
+        end
+    end
+
+    function hist:VisitStats(visit)
+        return ns.History.VisitStats(ui.days, dayKeys, visit, ui.DayKey(visit.startedAt), ui.ParticipantGUID)
+    end
+
+    ns.LiveView.PlayerStats = function(player)
+        local visit = ui.visits and ui.visits:Get()
+        if not visit or player.guid == false then return end
+        local _, players = hist:VisitStats(visit)
+        local row = players[player.name]
+        if row and player.namesake and not (row.guid and player.guid) then return end
+        if row and not (row.class and player.class and row.class ~= player.class)
+            and not (row.guid and player.guid and row.guid ~= player.guid) then
+            return row, visit
+        end
+    end
+
+    do
+        local summary = CreateFrame("Frame", "LootRollsPlusVisitSummary", content)
+        hist.summary = summary
+        summary:Hide()
+        summary.lines = {}
+        local columns = {"need", "greed", "pass", "won"}
+        local function lineAt(index)
+            local line = summary.lines[index]
+            if line then return line end
+            line = CreateFrame("Frame", nil, summary)
+            summary.lines[index] = line
+            line:SetPoint("TOPLEFT", 0, -(index - 1) * ROW_H)
+            line:SetPoint("TOPRIGHT", 0, -(index - 1) * ROW_H)
+            line:SetHeight(ROW_H)
+            local bg = line:CreateTexture(nil, "BACKGROUND")
+            bg:SetAllPoints()
+            bg:SetColorTexture(0.16, 0.29, 0.42, index == 1 and 0.55 or index % 2 == 0 and 0.21 or 0.09)
+            local right
+            for i = #columns, 1, -1 do
+                local key = columns[i]
+                local label = ns.Appearance.Text(line, nil, "OVERLAY", "GameFontHighlightSmall")
+                label:SetWidth(43)
+                label:SetJustifyH("CENTER")
+                label:SetWordWrap(false)
+                if right then label:SetPoint("RIGHT", right, "LEFT", 0, 0) else label:SetPoint("RIGHT", -2, 0) end
+                line[key], right = label, label
+            end
+            line.player = ns.Appearance.Text(line, nil, "OVERLAY", "GameFontHighlightSmall")
+            if index == 1 then
+                line.player:SetPoint("LEFT", 4, 0)
+            else
+                line.icon = line:CreateTexture(nil, "ARTWORK")
+                line.icon:SetSize(13, 13)
+                line.icon:SetPoint("LEFT", 3, 0)
+                line.unknown = ns.Appearance.Text(line, nil, "OVERLAY", "GameFontDisableSmall")
+                line.unknown:SetPoint("CENTER", line.icon, "CENTER")
+                line.unknown:SetText("?")
+                line.player:SetPoint("LEFT", line.icon, "RIGHT", 4, 0)
+            end
+            line.player:SetPoint("RIGHT", right, "LEFT", -3, 0)
+            line.player:SetJustifyH("LEFT")
+            line.player:SetWordWrap(false)
+            return line
+        end
+        function summary:Draw(visit, offset, winners)
+            local rows = winners or hist:VisitStats(visit)
+            self:ClearAllPoints()
+            self:SetPoint("TOPLEFT", 1, -offset)
+            self:SetPoint("TOPRIGHT", -1, -offset)
+            local title = lineAt(1)
+            title.player:SetText(winners and (not ns.groups.id and dayKeys[#dayKeys] and ui.DayLabel(dayKeys[#dayKeys])
+                or Label("Summary", "Итоги")) or (#rows == 0 and L.noRolls or Label("This run", "Заход")))
+            for _, key in ipairs(columns) do
+                title[key]:SetShown(not winners or key ~= "pass")
+                local label = key == "won" and Label("Won", "Побед") or display.ChoiceText(key)
+                title[key]:SetText(label)
+                local width = math.max(43, math.min(72, (display.MeasureText(title[key], label) or 39) + 4))
+                title[key]:SetWidth(winners and key == "pass" and 1 or width)
+            end
+            for i, player in ipairs(rows) do
+                local line = lineAt(i + 1)
+                display.SetClassIcon(line.icon, line.unknown, player.name, player.class)
+                ns.Appearance.SetText(line.player, display.ColoredName(player.name, player.class))
+                for _, key in ipairs(columns) do
+                    local color = key == "won" and "ffffd100" or display.Choices[key].color
+                    line[key]:SetWidth(title[key]:GetWidth())
+                    local value = player[winners and key ~= "won" and (key .. "Won") or key] or 0
+                    line[key]:SetShown(not winners or key ~= "pass")
+                    line[key]:SetText(display.Tint(tostring(value), value == 0 and "ff888888" or color))
+                end
+                line:Show()
+            end
+            for i = #rows + 2, #self.lines do self.lines[i]:Hide() end
+            local height = (#rows + 1) * ROW_H
+            self:SetHeight(height)
+            self:Show()
+            return height + 4
+        end
+    end
+
+    local function BuildEntries(presentationOnly, keepPosition)
+        if hist.totals then
+            ui.ReleaseRows(histRows, 1)
+            for _, header in ipairs(visitHeaders) do header:Hide() end
+            local entries = ns.groups.id and ns.groups.rows or ui.days[dayKeys[#dayKeys]] or {}
+            local winners = ns.History.GroupWins(entries, ui.ParticipantGUID)
+            local finished, own = 0, 0
+            local full, first = ns.GetLootPlayerNames("player")
+            local guid, class = ns.CleanValue(ns.ReadAPI(UnitGUID, "player"), "string"), ui.PlayerClass()
+            for _, entry in ipairs(entries) do
+                if entry.done and not entry.ambiguous and not entry.stale then
+                    finished = finished + 1
+                    if entry.winner and ns.History.IsPlayerWin(entry, full, first, class, guid, ui.ParticipantGUID) then
+                        own = own + 1
+                    end
+                end
+            end
+            hist.breakdown:SetText(Label("My wins", "Мои выигрыши") .. "  " .. own .. " / " .. finished)
+            local height = hist.summary:Draw(nil, 0, winners)
+            historyEmpty:SetShown(#winners == 0)
+            historyEmpty:SetText(#entries > 0 and Label("No winners yet", "Победителей пока нет") or L.noRolls)
+            if #winners == 0 then hist.summary:Hide() end
+            content:SetHeight(height)
+            return
+        end
+        local groups, byVisit = {}, {}
+        local participants, matches = {}, {}
+        local include
+        if hist.myWins.active then
+            local fullName, firstName = ns.GetLootPlayerNames("player")
+            local playerClass = ui.PlayerClass()
+            local playerGUID = ns.CleanValue(ns.ReadAPI(UnitGUID, "player"), "string")
+            include = function(entry)
+                return ns.History.IsPlayerWin(entry, fullName, firstName, playerClass, playerGUID, ui.ParticipantGUID)
+            end
+        end
+        local function addEntry(entry, day)
+            local key = entry.visit and (entry.visit.id .. ":" .. entry.visit.startedAt)
+                or (entry.legacy and "legacy" or "outside")
+            if day then key = day .. ":" .. key end
+            local group = byVisit[key]
+            if not group then
+                group = { key = key, visit = entry.visit, imported = entry.legacy, entries = {}, day = day }
+                byVisit[key] = group
+                groups[#groups + 1] = group
+            end
+            group.entries[#group.entries + 1] = entry
+        end
+
+        local page, more = hist.searchPage, false
+        if hist.searchTerms then
+            local first = (page - 1) * SEARCH_PAGE_SIZE + 1
+            local results = presentationOnly and hist.searchResults
+            if results then
+                more = hist.searchMore
+            else
+                local function search(start)
+                    return ns.History.SearchPage(ui.days, dayKeys, hist.searchTerms, start, SEARCH_PAGE_SIZE,
+                        include, hist.searchMemo, hist.needOnly.active, ui.ParticipantGUID)
+                end
+                results, more = search(first)
+                if #results == 0 and page > 1 then
+                    hist.searchPage, page = 1, 1
+                    scroll:SetVerticalScroll(0)
+                    results, more = search(1)
+                end
+                hist.searchResults, hist.searchMore = results, more
+            end
+            for _, result in ipairs(results) do
+                addEntry(result.entry, result.day)
+                participants[result.entry] = result.participant
+                matches[result.entry] = result.matches
+            end
+        else
+            local entries = selectedDay and ui.days[selectedDay]
+            for i = entries and #entries or 0, 1, -1 do
+                local entry = entries[i]
+                if not include or include(entry) then addEntry(entry) end
+            end
+        end
+        hist.searchPrev:SetShown(page > 1)
+        hist.searchNext:SetShown(more)
+        hist.searchPageText:SetShown(page > 1 or more)
+        hist.searchPageText:SetText(Label("Page %d", "Страница %d"):format(page))
+
+        pendingItems:KeepLiveWarnings()
+        hist.summary:Hide()
+        -- Save the entry before reusing its row. New visit headers can also
+        -- change the distance from the top, even for a single incoming drop.
+        local anchor, inset, target, expandedOffset
+        local top = scroll:GetVerticalScroll()
+        if keepPosition and top > 0 then
+            for _, row in ipairs(histRows) do
+                if row.entry and not row.matchChild and row.offset + ROW_H > top then
+                    anchor, inset = row.entry, top - row.offset
+                    break
+                end
+            end
+        end
+        local rowIndex, headerIndex, offset = 0, 0, 0
+        for groupIndex, group in ipairs(groups) do
+            if groupIndex > 1 then offset = offset + 4 end
+            if group.day or group.visit or not group.imported then
+                headerIndex = headerIndex + 1
+                local header = visitHeaders[headerIndex]
+                if not header then
+                    header = CreateFrame("Button", "LootRollsPlusVisit" .. headerIndex, content)
+                    header:SetSize(content:GetWidth() - 4, ROW_H)
+                    header.text = ns.Appearance.Text(header, nil, "OVERLAY", "GameFontNormal")
+                    header.text:SetAllPoints()
+                    header.text:SetJustifyH("LEFT")
+                    header.text:SetWordWrap(false)
+                    header:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
+                    header:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.08)
+                    display.TrackLeftPress(header, function(self) return self.visitKey end)
+                    header:SetScript("OnClick", function(self, button)
+                        local press = display.TakeLeftPress(self, button)
+                        if not self.visitKey or (press and (press.cancelled or press.target ~= self.visitKey)) then return end
+                        ui.HideAttachedDetails(hist)
+                        if hist.expandedVisit == self.visitKey then hist.expandedVisit = nil
+                        else hist.expandedVisit = self.visitKey end
+                        BuildEntries(true)
+                        FitHistory()
+                        local top = scroll:GetVerticalScroll()
+                        if hist.expandedVisit and (self.offset < top
+                            or self.offset + ROW_H + 4 + hist.summary:GetHeight() > top + scroll:GetHeight()) then
+                            top = self.offset
+                        end
+                        scroll:SetVerticalScroll(math.min(top, scroll:GetVerticalScrollRange()))
+                    end)
+                    visitHeaders[headerIndex] = header
+                end
+                header:ClearAllPoints()
+                header:SetPoint("TOPLEFT", 3, -offset)
+                local prefix = group.day and ui.DayLabel(group.day) or nil
+                local separator = ns.Locale.Separator()
+                local context = group.visit and (display.Escape(group.visit.name) .. separator .. date("%H:%M", group.visit.startedAt))
+                    or not group.imported and Label("No dungeon recorded", "Подземелье не записано") or nil
+                header.visitKey = group.visit and group.key
+                header.offset = offset
+                header:EnableMouse(header.visitKey ~= nil)
+                local expanded = header.visitKey and header.visitKey == hist.expandedVisit
+                local caption = prefix and context and (prefix .. separator .. context) or prefix or context
+                local marker = header.visitKey and (expanded and "[-] " or "[+] ") or ""
+                ns.Appearance.SetText(header.text, marker .. caption)
+                header:Show()
+                offset = offset + ROW_H + 4
+                if expanded then offset = offset + hist.summary:Draw(group.visit, offset) end
+            end
+            for _, e in ipairs(group.entries) do
+                local people = matches[e]
+                local expanded = people and hist.expandedMatch == e
+                if expanded then expandedOffset = offset end
+                for index = 0, expanded and #people or 0 do
+                    rowIndex = rowIndex + 1
+                    local row = histRows[rowIndex]
+                    if not row then
+                        row = ui.MakeRow(content, content:GetWidth())
+                        histRows[rowIndex] = row
+                    end
+                    row:ClearAllPoints()
+                    row:SetPoint("TOPLEFT", 0, -offset)
+                    row.offset = offset
+                    if e == anchor and index == 0 then target = offset + inset end
+                    row.matchChild = index > 0
+                    row.grouped = people and index == 0 and ((expanded and "[-] " or "[+] ")
+                        .. Label("Players", "Игроки") .. " " .. #people) or nil
+                    row.toggleGroup = hist.ToggleMatch
+                    local participant = participants[e]
+                    if index > 0 and people[index].name ~= e.winner then participant = people[index] end
+                    if row == ui.hoverRow and (row.entry ~= e or row.participant ~= participant) then
+                        ui.ReleaseTooltip(row)
+                        ui.hoverRow = nil
+                    end
+                    local lost = participant and e.winner and participant.type ~= "pass" and participant.type ~= "undecided"
+                    local item
+                    if row.matchChild then
+                        item = not participant and ("|cffffd100" .. L.winner .. "|r")
+                            or lost and display.Tint(Label("Lost", "Проигрыш"), "ff9a9a9a") or ""
+                    else
+                        local prefix = date("%H:%M", e.t)
+                        if lost then prefix = prefix .. ns.Locale.Separator() .. Label("Lost", "Проигрыш") end
+                        item = "|cff9a9a9a" .. prefix .. "|r " .. e.link
+                        local source = ui.ItemLine(e)
+                        if source then item = item .. "|cff9a9a9a" .. ns.Locale.Separator() .. display.Escape(source) .. "|r" end
+                    end
+                    pendingItems:SetHistoryRow(row, rowIndex)
+                    ui.FillRow(row, e, item, participant)
+                    pendingItems:SetHistoryRow()
+                    offset = offset + ROW_H
+                end
+            end
+        end
+        if not expandedOffset then hist.expandedMatch = nil end
+        pendingItems:EndHistory()
+        ui.ReleaseRows(histRows, rowIndex + 1)
+        if not hist.summary:IsShown() then hist.expandedVisit = nil end
+        for index = headerIndex + 1, #visitHeaders do visitHeaders[index]:Hide() end
+        local empty = hist.searchTerms and Label("No matching rolls", "Ничего не найдено")
+            or hist.myWins.active and Label("No wins on this date", "В этот день выигрышей нет") or L.noRolls
+        historyEmpty:SetText(empty)
+        historyEmpty:SetShown(rowIndex == 0)
+        content:SetHeight(math.max(offset, ROW_H))
+        if target and target ~= top then
+            scroll:SetVerticalScroll(math.max(0, math.min(target, scroll:GetVerticalScrollRange())))
+        end
+        return expandedOffset
+    end
+
+    function hist.ToggleMatch(row)
+        ui.HideAttachedDetails(hist)
+        if hist.expandedMatch == row.entry then hist.expandedMatch = nil else hist.expandedMatch = row.entry end
+        -- Rebuilding may recycle the clicked row when the previous group closes.
+        local offset = BuildEntries(true)
+        FitHistory()
+        local top = scroll:GetVerticalScroll()
+        if offset and (offset < top or offset + 2 * ROW_H > top + scroll:GetHeight()) then
+            scroll:SetVerticalScroll(math.min(offset, scroll:GetVerticalScrollRange()))
+        end
+    end
+
+    hist.myWins = ui.TextButton(function() return Label("My wins", "Мои выигрыши") end, hist, "LootRollsPlusMyWins")
+    hist.myWins:SetPoint("RIGHT", optBtn, "LEFT", -4, 0)
+    hist.myWins:SetScript("OnClick", function(self)
+        self.active = not self.active
+        ui.PaintButton(self)
+        hist.searchPage = 1
+        hist.searchDateOffset = nil
+        ui.HideAttachedDetails(hist)
+        scroll:SetVerticalScroll(0)
+        BuildEntries()
+        FitHistory()
+    end)
+
+    hist.searchPage = 1
+    hist.searchPrev = ui.TextButton(function() return Label("Previous", "Назад") end, hist, "LootRollsPlusHistorySearchPrevious")
+    hist.searchPrev:SetPoint("BOTTOMLEFT", 8, 3)
+    hist.searchNext = ui.TextButton(function() return Label("Next", "Далее") end, hist, "LootRollsPlusHistorySearchNext")
+    hist.searchNext:SetPoint("BOTTOMRIGHT", -25, 3)
+    hist.searchPageText = ns.Appearance.Text(hist, nil, "OVERLAY", "GameFontHighlightSmall")
+    hist.searchPageText:SetPoint("BOTTOM", 0, 5)
+    hist.searchPrev:Hide()
+    hist.searchNext:Hide()
+    hist.searchPageText:Hide()
+
+    do
+        local button = ui.TextButton(function() return Label("Search", "Поиск") end, hist, "LootRollsPlusHistorySearchButton")
+        hist.searchButton = button
+        button:SetPoint("RIGHT", hist.myWins, "LEFT", -4, 0)
+        local box = CreateFrame("EditBox", "LootRollsPlusHistorySearchBox", hist, "SearchBoxTemplate")
+        ns.Appearance.Track(box)
+        if box.Instructions then
+            ns.Appearance.Track(box.Instructions)
+            ns.Appearance.Bind(function() box.Instructions:SetText(Label("Search", "Поиск")) end)
+        end
+        hist.searchBox = box
+        local needOnly = ui.TextButton(function() return Label("Need only", "Только Need") end, hist, "LootRollsPlusHistoryNeedOnly")
+        hist.needOnly = needOnly
+        needOnly:SetPoint("TOPRIGHT", -10, -HISTORY_TOP - 1)
+        needOnly:Hide()
+        box:SetPoint("TOPLEFT", 12, -HISTORY_TOP)
+        box:SetPoint("TOPRIGHT", needOnly, "TOPLEFT", -6, 1)
+        box:SetHeight(20)
+        local left, right, top, bottom = box:GetTextInsets()
+        box:SetTextInsets(math.max(left, 16), math.max(right, 18), top, bottom)
+        box:SetAutoFocus(false)
+        box:SetMaxLetters(512)
+        box:Hide()
+
+        local revision, pending = 0, false
+        local function changePage(page)
+            hist.expandedMatch = nil
+            hist.searchPage = page
+            ui.HideAttachedDetails(hist)
+            BuildEntries()
+            FitHistory()
+            scroll:SetVerticalScroll(0)
+        end
+        hist.searchPrev:SetScript("OnClick", function() changePage(hist.searchPage - 1) end)
+        hist.searchNext:SetScript("OnClick", function() changePage(hist.searchPage + 1) end)
+
+        local function currentTerms()
+            local terms = box:IsShown() and ns.History.SearchTerms(box:GetText())
+            return terms or (needOnly.active and {}) or nil
+        end
+        local function applySearch()
+            pending = false
+            local terms = currentTerms()
+            if not terms and not hist.searchTerms then
+                FitHistory()
+                return
+            end
+            if terms and not hist.searchTerms then
+                hist.searchDateOffset = scroll:GetVerticalScroll()
+                hist.searchDate = selectedDay
+            end
+            hist.searchTerms = terms or nil
+            changePage(1)
+            if not terms then
+                if selectedDay == hist.searchDate and hist.searchDateOffset then
+                    scroll:SetVerticalScroll(math.min(hist.searchDateOffset, scroll:GetVerticalScrollRange()))
+                end
+                hist.searchDateOffset, hist.searchDate = nil, nil
+                hist.searchResults, hist.searchMore = nil, nil
+            end
+        end
+
+        needOnly:SetScript("OnClick", function(self)
+            self.active = not self.active
+            ui.PaintButton(self)
+            revision = revision + 1
+            applySearch()
+        end)
+
+        local function closeSearch()
+            pending = false
+            revision = revision + 1
+            button.active = nil
+            ui.PaintButton(button)
+            needOnly.active = nil
+            needOnly:Hide()
+            ui.PaintButton(needOnly)
+            box:ClearFocus()
+            box:Hide()
+            box:SetText("")
+        end
+        hist.closeSearch = function()
+            closeSearch()
+            hist.searchTerms, hist.searchPage = nil, 1
+            hist.searchMemo, hist.searchResults, hist.searchMore = nil, nil, nil
+            hist.searchPrev:Hide()
+            hist.searchNext:Hide()
+            hist.searchPageText:Hide()
+        end
+        function hist:SaveSearch()
+            if not box:IsShown() then return end
+            -- A navigation click can arrive before the text-change timer.
+            if pending then
+                revision = revision + 1
+                applySearch()
+            end
+            return {text = box:GetText(), page = self.searchPage, need = needOnly.active,
+                offset = scroll:GetVerticalScroll()}
+        end
+        function hist:OpenSearch(saved)
+            if saved then
+                box:SetText(saved.text)
+                needOnly.active = saved.need
+                ui.PaintButton(needOnly)
+            end
+            button.active = true
+            ui.PaintButton(button)
+            self.searchMemo = setmetatable({}, { __mode = "k" })
+            needOnly:Show()
+            box:Show()
+            if saved then
+                self.searchTerms = currentTerms()
+                self.searchPage = saved.page
+            else
+                FitHistory()
+                box:SetFocus()
+            end
+        end
+        button:SetScript("OnClick", function()
+            if box:IsShown() then
+                closeSearch()
+                applySearch()
+                hist.searchMemo = nil
+            else
+                hist:OpenSearch()
+            end
+        end)
+        box:HookScript("OnTextChanged", function()
+            ns.Appearance.StyleText(box, box:GetText())
+            if not box:IsShown() or not hist:IsShown() then return end
+            pending = true
+            revision = revision + 1
+            local requested = revision
+            C_Timer.After(0.12, function()
+                if revision == requested and box:IsVisible() then applySearch() end
+            end)
+        end)
+        box:SetScript("OnEnterPressed", function()
+            revision = revision + 1
+            if pending then applySearch() end
+            box:ClearFocus()
+        end)
+        box:SetScript("OnEscapePressed", function()
+            closeSearch()
+            applySearch()
+            hist.searchMemo = nil
+        end)
+    end
+
+    local function SelectDay(key)
+        if key ~= selectedDay then
+            hist.expandedVisit = nil
+            ui.HideAttachedDetails(hist)
+        end
+        selectedDay = key
+        BuildDayList()
+        BuildEntries()
+        FitHistory()
+        scroll:SetVerticalScroll(0)
+    end
+
+    BuildDayList = function()
+        if not hist:IsShown() then return end
+        for i = #dayKeys, 1, -1 do
+            local idx = #dayKeys - i + 1
+            local b = dayButtons[idx]
+            if not b then
+                b = CreateFrame("Button", nil, dayContent)
+                b:SetSize(DAY_W, ROW_H)
+                b:RegisterForClicks("LeftButtonUp")
+                b:SetPoint("TOPLEFT", 0, -(idx - 1) * ROW_H)
+                b.text = ns.Appearance.Text(b, nil, "OVERLAY", "GameFontNormalSmall")
+                b.text:SetPoint("LEFT", 4, 0)
+                b.text:SetPoint("RIGHT", -4, 0)
+                b.text:SetJustifyH("LEFT")
+                b.text:SetWordWrap(false)
+                b.sel = b:CreateTexture(nil, "BACKGROUND")
+                b.sel:SetAllPoints()
+                b.sel:SetColorTexture(0.2, 0.5, 1, 0.3)
+                b:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
+                b:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.08)
+                display.TrackLeftPress(b, function(self) return self.key end)
+                b:SetScript("OnClick", function(self, button)
+                    local press = display.TakeLeftPress(self, button)
+                    if self.key and (not press or (not press.cancelled and press.target == self.key)) then
+                        SelectDay(self.key)
+                    end
+                end)
+                dayButtons[idx] = b
+            end
+            b.key = dayKeys[i]
+            b.text:SetText(DayText(b.key, true))
+            b.sel:SetShown(b.key == selectedDay)
+            b:Show()
+        end
+        for i = #dayKeys + 1, #dayButtons do
+            dayButtons[i].key = nil
+            dayButtons[i]:Hide()
+        end
+        FitDates()
+        dayContent:SetHeight(math.max(#dayKeys * ROW_H, 1))
+    end
+
+    -- Al llegar una tirada solo se actualiza el contador de ese dia
+    local function UpdateDayCount(key)
+        for _, b in ipairs(dayButtons) do
+            if b:IsShown() and b.key == key then
+                b.text:SetText(DayText(key, true))
+                FitDates()
+                return
+            end
+        end
+    end
+
+    function hist.Toggle(totals)
+        totals = totals == true
+        local saved = not totals and main.options.savedSearch
+        main.options:Hide()
+        if hist:IsShown() and hist.totals ~= totals then hist:Hide() end
+        if hist:IsShown() then
+            hist:Hide()
+        else
+            hist.totals = totals
+            hist.breakdown:SetShown(totals)
+            hist.searchButton:SetShown(not totals)
+            hist.myWins:SetShown(not totals)
+            main:Show()
+            hist:Show()
+            ApplyHistorySize()
+            EnsureSelected()
+            if saved then hist:OpenSearch(saved) end
+            BuildDayList()
+            BuildEntries()
+            FitHistory()
+            if totals then
+                scroll:SetVerticalScroll(0)
+            elseif saved then
+                scroll:SetVerticalScroll(math.min(saved.offset, scroll:GetVerticalScrollRange()))
+            elseif selectedDay == hist.searchDate and hist.searchDateOffset then
+                scroll:SetVerticalScroll(math.min(hist.searchDateOffset, scroll:GetVerticalScrollRange()))
+            elseif selectedDay == hist.savedDay and hist.savedOffset then
+                scroll:SetVerticalScroll(math.min(hist.savedOffset, scroll:GetVerticalScrollRange()))
+            end
+            if not totals and not hist.searchTerms then hist.searchDateOffset, hist.searchDate = nil, nil end
+        end
+    end
+    histBtn:SetScript("OnClick", function() hist.Toggle(hist.totals) end)
+    main.summaryButton:SetScript("OnClick", function() hist.Toggle(true) end)
+
+    hist:SetScript("OnShow", function(self)
+        historyGrip:SetShown(not ui.db.lockList)
+        histBtn.RefreshLabel()
+        self:RegisterEvent("GLOBAL_MOUSE_DOWN")
+        histBtn.active = true
+        ui.PaintButton(histBtn)
+        ui.HideAttachedDetails(main)
+        ui.HideMainList()
+    end)
+    hist:SetScript("OnHide", function(self)
+        if self:IsShown() then self:Hide() end
+        self:UnregisterEvent("GLOBAL_MOUSE_DOWN")
+        historyGrip:StopHeightDrag()
+        ui.HideAttachedDetails(self)
+        if not self.totals and not self.searchTerms then
+            self.savedDay, self.savedOffset = selectedDay, scroll:GetVerticalScroll()
+        end
+        self.totals = nil
+        histBtn.RefreshLabel()
+        self.closeSearch()
+        self.expandedVisit = nil
+        histBtn.active = nil
+        ui.PaintButton(histBtn)
+        main:LeaveAuxiliary()
+        grip:SetShown(not ui.db.lockList)
+        if main:IsShown() then ui.UpdateVisibility() end
+    end)
+    hist:SetScript("OnEvent", function(self)
+        ui.DismissOutside(self, function(focus) return ui.OwnsComparison(self, focus) end)
+    end)
+
+    hist:SetScript("OnSizeChanged", function(self)
+        if not self:IsShown() then return end
+        LayoutHistory()
+        ui.PlaceHistoryComparison()
+    end)
+    function hist:Refresh(key, presentationOnly)
+        if hist:IsShown() then
+            local changedDay = EnsureSelected()
+            if key and not changedDay then
+                if hist.totals or hist.searchTerms or key == selectedDay or hist.expandedVisit then BuildEntries(false, true) end
+                UpdateDayCount(key)
+            else
+                BuildDayList()
+                BuildEntries(presentationOnly and not changedDay, not changedDay)
+            end
+            FitHistory()
+        end
+    end
+
+    function hist:Resize()
+        historyGrip:StopHeightDrag()
+        ApplyHistorySize()
+        FitHistory()
+    end
+    return hist
+end

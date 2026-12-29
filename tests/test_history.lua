@@ -215,6 +215,44 @@ do
     assert(#search("frost") == 0)
 end
 
+do
+    local z = {name = "Star Z", type = "need", value = 17}
+    local a = {name = "Star A", type = "need", value = 22}
+    local win = {name = "Star W", type = "need", isWinner = true, value = 73}
+    local recent = {link = link, done = true, winner = win.name, winnerType = "greed", winnerValue = 91,
+        rolls = {z, win, a, {name = "Star D", type = "pass"}, {name = "Star D", type = "need"}}}
+    local old = {link = link, done = true, rolls = {a}}
+    local function page(query, need, first)
+        return History.SearchPage({[day] = {old, recent}}, {day}, History.SearchTerms(query) or {},
+            first or 1, 1, nil, nil, need)
+    end
+    local hits, more = page("pouch star", true)
+    local group = hits[1].matches
+    assert(more and group and #group == 2 and group[1] == a and group[2] == z,
+        "Need search must show both identified losses instead of the Greed winner")
+    hits, more = page("pouch star", true, 2)
+    assert(not more and hits[1].entry == old and hits[1].participant == a and not hits[1].matches)
+    group = page("star")[1].matches
+    assert(#group == 3 and group[1].isWinner and group[1].name == win.name and group[1].type == "greed"
+        and group[1].value == 91 and group[2] == a and group[3] == z and win.type == "need")
+    assert(not page("pouch")[1].matches and #page("", true)[1].matches == 2)
+    recent.winner, recent.winnerType, recent.winnerValue = "Star", nil, nil
+    win.isWinner = nil
+    recent.inspections = {Star = {atDrop = true, guid = "W"}, ["Star W"] = {atDrop = true, guid = "W"}}
+    group = page("star", true)[1].matches
+    assert(#group == 3 and group[1].name == "Star" and group[1].type == "need" and group[1].isWinner,
+        "a verified alias contributes a single winner, including its known choice")
+    recent.rolls[6] = {name = "Star", type = "greed", isWinner = true}
+    group = page("star", true)[1].matches
+    assert(#group == 2 and group[1] == a and group[2] == z,
+        "a winner present in both spellings must not reappear as a losing Need")
+    recent.winner, recent.rolls[6].type, recent.rolls[6].isWinner = "Other", "need", nil
+    group = page("star", true)[1].matches
+    assert(#group == 3 and group[2] == win, "prefer the full spelling of one confirmed losing vote")
+    recent.inspections.Star.guid = "Different"
+    assert(#page("star", true)[1].matches == 4, "shared first names alone do not prove identity")
+end
+
 local function dateKey(timestamp)
     assert(timestamp < 1000)
     return day

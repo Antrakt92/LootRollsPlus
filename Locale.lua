@@ -107,6 +107,8 @@ TM|Trans.|Trans.|Trans.|Trasm.|Trans.|형상|幻化|塑形|外見
 No responses yet|Noch keine Antworten|Aún no hay respuestas|Aucune réponse|Nessuna risposta|Sem respostas ainda|아직 응답 없음|尚无人回应|尚無人回應|まだ応答なし
 Waiting for roll data|Warte auf Würfeldaten|Esperando datos de tiradas|En attente des jets|In attesa dei dati dei tiri|Aguardando dados das rolagens|주사위 정보 대기 중|等待掷骰数据|等待擲骰資料|ロールデータを取得中
 Players|Spieler|Jugadores|Joueurs|Giocatori|Jogadores|플레이어|玩家|玩家|プレイヤー
+Unusable by this class|Für diese Klasse unbrauchbar|Esta clase no puede usarlo|Inutilisable par cette classe|Non utilizzabile da questa classe|Esta classe não pode usar|이 직업은 착용 불가|该职业无法装备|此職業無法裝備|このクラスは装備不可
+Lighter armor than usual|Leichtere Rüstung als üblich|Armadura más ligera de lo habitual|Armure plus légère que d’habitude|Armatura più leggera del solito|Armadura mais leve que a habitual|보통보다 가벼운 방어구|低于常用护甲类型|低於常用護甲類型|通常より軽い防具
 Demo|Demo|Demo|Démo|Demo|Demonstração|미리 보기|演示|示範|デモ
 No matching rolls|Keine passenden Würfe|No hay tiradas coincidentes|Aucun jet correspondant|Nessun tiro corrispondente|Nenhuma rolagem encontrada|일치하는 주사위 없음|没有匹配的掷骰记录|沒有符合的擲骰記錄|一致するロールなし
 My wins|Meine Gewinne|Mis ganancias|Mes gains|Le mie vincite|Minhas vitórias|내 획득 내역|我的获胜记录|我的獲勝記錄|自分の獲得分

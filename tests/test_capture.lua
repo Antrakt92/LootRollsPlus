@@ -2734,4 +2734,56 @@ do
     emitDrop(capture, 995)
     assert(#row == 1 and not row[1].allpassed and row[1].winnerValue == 93)
 end
+for _, scenario in ipairs({"empty", "confirmed", "matching", "delayed roster", "delayed winner", "pending"}) do
+    setDrops()
+    local capture = new()
+    capture:Start()
+    local winner = roll("Somebody", "PALADIN", 0, 91)
+    winner.playerGUID = "Player-Member"
+    local item = drop(996, clock, {}, winner)
+    setDrops(item)
+    if scenario == "confirmed" then
+        item.rollInfos = {winner}
+        emitDrop(capture, 996)
+        item.rollInfos = {}
+    elseif scenario == "pending" then
+        item.rollInfos, item.winner = {roll("Priest", "PRIEST", 4)}, nil
+        emitDrop(capture, 996)
+        item.rollInfos, item.winner = {}, winner
+    elseif scenario == "matching" then
+        item.rollInfos = {winner}
+    elseif scenario == "delayed winner" then
+        item.winner = {playerName = secret, playerGUID = secret}
+    end
+    item.allPassed = true
+    emitDrop(capture, 996)
+    if scenario == "delayed roster" then item.rollInfos = {winner} end
+    if scenario == "delayed winner" then item.winner = winner end
+    for i = 1, 5 do advance(0.5) end
+    local saved = row[1]
+    assert(#row == 1 and saved.done and not saved.allpassed and saved.winner == "Somebody"
+        and saved.winnerType == "need" and saved.winnerValue == 91 and #ns.History.GroupWins(row) == 1,
+        "a complete winner must survive a stale all-pass flag: " .. scenario)
+    if scenario == "confirmed" or scenario == "matching" or scenario == "delayed roster" then
+        assert(saved.rolls[1] and saved.rolls[1].isWinner, "lost a confirmed roster: " .. scenario)
+    end
+end
+do
+    setDrops()
+    local capture = new()
+    capture:Start()
+    local weak = roll("Somebody", "PALADIN", 0, 91)
+    local item = drop(997, clock, {}, weak)
+    item.allPassed = true
+    setDrops(item)
+    emitDrop(capture, 997)
+    assert(row[1].allpassed and not row[1].winner, "a name and score alone do not prove identity")
+    weak.playerGUID = "Player-Member"
+    for _, state in ipairs({4, 5, secret, 0}) do
+        weak.state = state
+        if state == 0 then weak.roll = secret end
+        emitDrop(capture, 997)
+        assert(row[1].allpassed and not row[1].winner, "a partial result cannot override all-pass")
+    end
+end
 print("Capture tests passed")

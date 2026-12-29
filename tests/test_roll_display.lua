@@ -75,6 +75,8 @@ assert(display.ShortName("Ирина-СеребряныйБор") == "Ирина
 Constants = {CharacterNameSeparatorConsts = {CHARACTERNAME_SURNAME_SEPARATOR = ". "}}
 assert(display.ShortName("Self. Surname") == "Self")
 assert(display.ShortName("SelfX Surname") == "SelfX")
+assert(display.ShortName("Bear Blue", {{name = "Bear Gold"}}) == "Bear Blue")
+assert(display.ShortName("Bear Blue", {{name = "Bear Blue"}, {name = "Other"}}) == "Bear")
 Constants = nil
 assert(display.PlayerText("Ирина", "PALADIN"):find("|cfff58cbaИрина|r", 1, true))
 print("Shared roll display locale, class, and atlas tests passed")

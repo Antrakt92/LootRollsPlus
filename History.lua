@@ -807,36 +807,80 @@ local function hasCandidate(entry, term, cache)
     return false
 end
 
+-- Unlike WinnerAlias, both spellings may already be present in the roster.
+-- Only collapse a verified pair, keeping the actual winner or the fuller name.
+local function mergeSearchNames(entry, roster, winner, participantGUID)
+    if not participantGUID and not entry.inspections then return end
+    local pairsByShort
+    for name, roll in pairs(roster) do
+        local short = firstName(name)
+        local other = short ~= name and roster[short]
+        if roll and other and History.IsCurrentVote(entry, roll) and History.IsCurrentVote(entry, other)
+            and not (roll.class and other.class and roll.class ~= other.class) then
+            local guid = participantIdentity(entry, name, participantGUID)
+            if guid and guid == participantIdentity(entry, short, participantGUID) then
+                pairsByShort = pairsByShort or {}
+                if pairsByShort[short] == nil then pairsByShort[short] = name else pairsByShort[short] = false end
+            end
+        end
+    end
+    if not pairsByShort then return end
+    local alternate
+    for short, name in pairs(pairsByShort) do
+        if name and winner == short then
+            roster[name], alternate = nil, name
+        elseif name then
+            if winner ~= name and roster[name].type ~= roster[short].type then roster[name] = nil end
+            roster[short] = nil
+        end
+    end
+    return alternate
+end
+
 local function matchEntry(entry, terms, memo, needOnly, cache, participantGUID)
     local fields, context = searchFields(entry, memo)
-    local matches, missing = matchesSearch(fields, terms)
-    if not needOnly and matches then return true end
+    local winnerMatches, missing = matchesSearch(fields, terms)
+    local contextOnly = winnerMatches and matchesSearch(context, terms)
+    if not needOnly and contextOnly then return true end
     if missing and not hasCandidate(entry, missing, cache) then return false end
     local roster, winner = votes(entry)
-    if not roster then return false end
+    if not roster then return not needOnly and winnerMatches end
     local alias = winner and History.WinnerAlias(entry, participantGUID)
     if alias then
-        if not needOnly or (entry.winnerType or alias.type) == "need" then
-            if matches or matchesSearch(context .. " " .. foldSearchText(alias.name), terms) then return true end
-        end
+        winnerMatches = winnerMatches or matchesSearch(context .. " " .. foldSearchText(alias.name), terms)
         roster[alias.name] = nil
     end
-    local found
+    local alternate = mergeSearchNames(entry, roster, winner, participantGUID)
+    if alternate then winnerMatches = winnerMatches or matchesSearch(context .. " " .. foldSearchText(alternate), terms) end
+    local vote = alias or roster[winner]
+    local choice = vote and voteType(entry, vote, true)
+    local showWinner = winner and winnerMatches and (not needOnly or choice == "need")
+    if contextOnly and showWinner then return true end
+    local found, group
     for name, roll in pairs(roster) do
-        if roll and History.IsCurrentVote(entry, roll)
-            and (not needOnly or voteType(entry, roll, name == winner) == "need")
+        if name ~= winner and roll and History.IsCurrentVote(entry, roll)
+            and (not needOnly or roll.type == "need")
             and matchesSearch(context .. " " .. foldSearchText(name), terms) then
-            -- A partial name or an item search can match several players. Keep the
-            -- normal winner on that row instead of arbitrarily picking a participant.
-            if found then return true end
-            found = roll
+            if found then
+                group = group or {found}
+                group[#group + 1] = roll
+            else
+                found = roll
+            end
         end
     end
-    if found then
-        if found.name ~= winner then return true, found end
-        return true
+    if not found then return showWinner end
+    if not showWinner and not group then return true, found end
+    group = group or {found}
+    table.sort(group, function(a, b) return a.name < b.name end)
+    if showWinner then
+        -- Keep the authoritative result separate from the original votes used for inspection.
+        local score = entry.winnerValue
+        if not score and entry.capture ~= "history" and vote and choice == vote.type then score = vote.value end
+        table.insert(group, 1, {name = winner, isWinner = true, type = choice or entry.winnerType,
+            class = entry.winnerClass or (vote and vote.class or nil), value = score})
     end
-    return false
+    return true, nil, group
 end
 
 function History.SearchPage(days, dayKeys, terms, first, limit, include, memo, needOnly, participantGUID)
@@ -846,12 +890,12 @@ function History.SearchPage(days, dayKeys, terms, first, limit, include, memo, n
         local entries = days[day]
         for index = #entries, 1, -1 do
             local entry = entries[index]
-            local matched, participant = matchEntry(entry, terms, memo, needOnly, cache, participantGUID)
+            local matched, participant, group = matchEntry(entry, terms, memo, needOnly, cache, participantGUID)
             if matched and (not include or include(entry)) then
                 seen = seen + 1
                 if seen >= first then
                     if #matches == limit then return matches, true end
-                    matches[#matches + 1] = { entry = entry, day = day, participant = participant }
+                    matches[#matches + 1] = { entry = entry, day = day, participant = participant, matches = group }
                 end
             end
         end

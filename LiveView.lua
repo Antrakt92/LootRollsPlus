@@ -81,7 +81,7 @@ end
 local function drawPlayer(row, player, short)
     display.SetClassIcon(row.classIcon, row.classUnknown, player and player.name, player and player.class)
     if player then
-        local name = short and display.ShortName(player.name) or player.name
+        local name = short and display.ShortName(player.name, row.liveCard.entry.players) or player.name
         ns.Appearance.SetText(row.name, display.ColoredName(name, player.class))
     else
         ns.Appearance.SetText(row.name, "")
@@ -129,19 +129,23 @@ end
 local function showPlayer(self)
     local card, player = self.liveCard, self.livePlayer
     local entry = card and card.entry
-    if not player or not entry or entry.demo or entry.ambiguous or not view.PlayerStats then return end
-    local stats, visit = view.PlayerStats(player)
-    if not stats then return end
+    if not player or not entry or entry.ambiguous then return end
+    local stats, visit
+    if not entry.demo and view.PlayerStats then stats, visit = view.PlayerStats(player) end
+    if not stats and not player.warning then return end
     view.hoveredRow = self
     GameTooltip:SetOwner(self, card.onRight and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
-    GameTooltip:AddLine(display.PlayerText(player.name, player.class or stats.class))
-    GameTooltip:AddLine(display.Escape(visit.name), 1, 0.84, 0.32)
-    for _, key in ipairs({"need", "greed", "pass"}) do
-        local count = tostring(stats[key])
-        if key ~= "pass" and stats[key] > 0 then
-            count = count .. ns.Locale.Separator() .. display.Label("Won", "Побед") .. " " .. stats[key .. "Won"]
+    GameTooltip:AddLine(display.PlayerText(player.name, player.class or (stats and stats.class)))
+    display.ExplainWarning(GameTooltip, player.warning)
+    if stats then
+        GameTooltip:AddLine(display.Escape(visit.name), 1, 0.84, 0.32)
+        for _, key in ipairs({"need", "greed", "pass"}) do
+            local count = tostring(stats[key])
+            if key ~= "pass" and stats[key] > 0 then
+                count = count .. ns.Locale.Separator() .. display.Label("Won", "Побед") .. " " .. stats[key .. "Won"]
+            end
+            GameTooltip:AddDoubleLine(display.ChoiceText(key), count, 1, 1, 1, 1, 1, 1)
         end
-        GameTooltip:AddDoubleLine(display.ChoiceText(key), count, 1, 1, 1, 1, 1, 1)
     end
     ns.Appearance.StyleTooltip(GameTooltip, 1)
     GameTooltip:Show()
@@ -194,7 +198,7 @@ local function bindPlayer(row, card, player, panel)
     row:SetShown(player ~= nil)
     if view.hoveredRow == row and (not previous or not player or previous.name ~= player.name
         or previous.class ~= player.class or previous.guid ~= player.guid
-        or previous.namesake ~= player.namesake) then view:RefreshStats() end
+        or previous.namesake ~= player.namesake or previous.warning ~= player.warning) then view:RefreshStats() end
 end
 
 local function newRows(parent, count, top)
@@ -362,7 +366,7 @@ local function fitCard(card, anchor, entry, raid, height, rect)
         minimum = 108
         local names, choices = 0, 0
         for _, player in ipairs(entry.winner and { entry.winner } or entry.players) do
-            local name = display.ShortName(player.name)
+            local name = display.ShortName(player.name, entry.players)
             local result = display.WarningDot(player.warning) .. (display.ChoiceText(player.choice, player.roll, true) or "")
             names = math.max(names, math.min(86, display.MeasureText(card.summary, name) or 50))
             choices = math.max(choices, math.min(90, display.MeasureText(card.summary, result) or 75))

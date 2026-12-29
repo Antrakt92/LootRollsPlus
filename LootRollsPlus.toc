@@ -33,4 +33,13 @@ Appearance.lua
 LiveRolls.lua
 LiveSource.lua
 LiveView.lua
+ItemRequests.lua
+RollRows.lua
+HistoryView.lua
+ItemTooltips.lua
+ComparisonLayout.lua
+DropInspections.lua
+Comparison.lua
+Options.lua
+RollWindow.lua
 LootRollsPlus.lua

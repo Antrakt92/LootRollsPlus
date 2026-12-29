@@ -1,0 +1,663 @@
+local _, ns = ...
+local display = ns.RollDisplay
+local Label = display.Label
+local finite = ns.IsFiniteNumber
+
+function ns.CreateOptions(ui, main, hist, details)
+    local L, MAIN_WIDTH = ui.labels, ui.mainWidth
+    local histBtn, optBtn, grip = ui.histBtn, ui.optBtn, ui.grip
+
+    function main:ToggleOptions()
+        if main.options:IsShown() then
+            local restore = main.options.returnTo
+            if restore then hist.Toggle(restore == "summary") else main.options:Hide() end
+        else
+            main.options.returnTo = hist:IsShown() and (hist.totals and "summary" or "history") or nil
+            if hist:IsShown() then main.options.savedSearch = hist:SaveSearch() end
+            hist:Hide()
+            main:Show()
+            main.options:Show()
+        end
+    end
+
+    main.displayControls = {}
+
+    function main:RefreshDisplayControls()
+        if not ui.db then return end
+        for _, controls in ipairs(self.displayControls) do
+            for mode, button in pairs(controls.modes) do button:SetChecked(mode == ui.db.windowMode) end
+            controls.minimap:SetChecked(ui.db.showMinimapButton == true)
+            controls.alert:SetChecked(ui.db.highlightNeed == true)
+            if self:ShowsLiveRolls() then controls.alert:Enable() else controls.alert:Disable() end
+            if controls.live then
+                controls.live:SetChecked(self:ShowsLiveRolls())
+                if ui.db.windowMode == "active" then controls.live:Disable() else controls.live:Enable() end
+            end
+        end
+    end
+
+    function main:SetWindowMode(mode)
+        if not ui.db then return end
+        local previous, wasLive = ui.db.windowMode, self:ShowsLiveRolls()
+        ui.db.windowMode, ui.db.hidden = mode, false
+        local live = self:ShowsLiveRolls()
+        if live ~= wasLive then
+            ui.liveDemo = nil
+            ns.LiveSource:SetEnabled(live)
+        end
+        if ui.worldReady and mode ~= previous then ui.RenderLiveRolls() end
+        self:RefreshDisplayControls()
+        ui.UpdateVisibility()
+    end
+
+    function main:CreateDisplayControls(parent, anchor, point, x, y)
+        local prefix = parent.controlPrefix or parent:GetName()
+        local heading = ns.Appearance.Text(parent, nil, "OVERLAY", "GameFontNormalSmall")
+        heading:SetPoint("TOPLEFT", anchor, point, x, y)
+        ns.Appearance.Bind(function() heading:SetText(L.windowDisplay) end)
+        local controls = { heading = heading, modes = {} }
+        local modes = {
+            { "always", "always" },
+            { "group", "inGroup" },
+            { "active", "activeOnly" },
+        }
+        local previousLabel
+        for _, option in ipairs(modes) do
+            local mode, text = option[1], option[2]
+            local button = CreateFrame("CheckButton", prefix .. "Mode_" .. mode, parent, "UIRadioButtonTemplate")
+            button:SetSize(18, 18)
+            if previousLabel then
+                button:SetPoint("LEFT", previousLabel, "RIGHT", 12, 0)
+            else
+                button:SetPoint("TOPLEFT", heading, "BOTTOMLEFT", 0, -2)
+            end
+            local label = ns.Appearance.Text(button, nil, "OVERLAY", "GameFontHighlightSmall")
+            label:SetPoint("LEFT", button, "RIGHT", 3, 0)
+            label:SetWordWrap(false)
+            ns.Appearance.Bind(function()
+                label:SetText(L[text])
+                button:SetHitRectInsets(0, -display.LabelWidth(label) - 3, 0, 0)
+            end)
+            button:SetScript("OnClick", function() self:SetWindowMode(mode) end)
+            controls.modes[mode] = button
+            button.caption = label
+            previousLabel = label
+        end
+
+        local minimap = CreateFrame("CheckButton", prefix .. "Minimap", parent, "UICheckButtonTemplate")
+        minimap:SetSize(20, 20)
+        minimap:SetPoint("TOPLEFT", controls.modes.always, "BOTTOMLEFT", -2, -2)
+        local label = ns.Appearance.Text(minimap, nil, "OVERLAY", "GameFontHighlightSmall")
+        label:SetPoint("LEFT", minimap, "RIGHT", 2, 0)
+        minimap:SetScript("OnClick", function(button)
+            if not ui.db then return end
+            ui.db.showMinimapButton = not not button:GetChecked()
+            self:UpdateMinimapButton()
+            self:RefreshDisplayControls()
+        end)
+        controls.minimap = minimap
+
+        local alert = CreateFrame("CheckButton", prefix .. "FirstNeed", parent, "UICheckButtonTemplate")
+        controls.alert = alert
+        alert:SetSize(20, 20)
+        alert:SetPoint("LEFT", minimap, "LEFT", 169, 0)
+        local alertLabel = ns.Appearance.Text(alert, nil, "OVERLAY", "GameFontHighlightSmall")
+        alertLabel:SetPoint("LEFT", alert, "RIGHT", 2, 0)
+        alertLabel:SetWordWrap(false)
+        label:SetWordWrap(false)
+        ns.Appearance.Bind(function()
+            local function fit(button, text, caption, limit, fallback)
+                local width = display.MeasureText(text, caption)
+                if width and width > limit then
+                    caption = fallback
+                    width = display.MeasureText(text, caption)
+                end
+                text:SetText(caption)
+                -- Measurements can change as a hidden settings page acquires its final scale.
+                -- Give the label its full column, keeping the hit area close to the text.
+                text:SetJustifyH("LEFT")
+                text:SetWidth(limit)
+                width = math.min(limit, (width and width > 0 and width or display.LabelWidth(text)) + 2)
+                button:SetHitRectInsets(0, -width - 2, 0, 0)
+            end
+            fit(alert, alertLabel, Label("First Need", "Первый Need"), 100, "1 " .. Label("Need", "Нужда"))
+            fit(minimap, label, L.showMinimap, 141, Label("Minimap", "Миникарта"))
+        end)
+        alert:SetScript("OnEnter", function(button)
+            GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+            GameTooltip:AddLine(Label("Highlight the first Need until you vote.",
+                "Подсветить первый Need до твоего выбора."), 1, 1, 1, true)
+            ns.Appearance.StyleTooltip(GameTooltip, 1)
+            GameTooltip:Show()
+        end)
+        alert:SetScript("OnLeave", ui.ReleaseTooltip)
+        alert:SetScript("OnHide", ui.ReleaseTooltip)
+        alert:SetScript("OnClick", function(button)
+            if not ui.db or not self:ShowsLiveRolls() then return end
+            ui.db.highlightNeed = button:GetChecked() == true
+            self:RefreshDisplayControls()
+            if ui.worldReady then ui.RenderLiveRolls() end
+        end)
+        parent.displayControls = controls
+        tinsert(self.displayControls, controls)
+        return controls
+    end
+
+    function main:CreateAppearanceControls(parent, anchor, inline)
+        local owner = inline and self.options or parent
+        local picker = ns.Appearance.CreatePicker(owner, inline and grip)
+        local language = ns.Appearance.CreateField(parent, "uiLocale", inline and 84 or 180)
+        local font = ns.Appearance.CreateField(parent, "fontID", inline and 84 or 180)
+        if inline then
+            owner.language, owner.fontField = language, font
+            font:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -6, -106)
+            language:SetPoint("RIGHT", font, "LEFT", -5, 0)
+            language.label:SetPoint("BOTTOMLEFT", language, "TOPLEFT", 0, 2)
+            font.label:SetPoint("BOTTOMLEFT", font, "TOPLEFT", 0, 2)
+        else
+            language:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 96, -14)
+            font:SetPoint("TOPLEFT", language, "BOTTOMLEFT", 0, -6)
+            language.label:SetPoint("RIGHT", language, "LEFT", -10, 0)
+            font.label:SetPoint("RIGHT", font, "LEFT", -10, 0)
+        end
+        language:SetScript("OnClick", function(button) picker:Toggle(button, "uiLocale") end)
+        font:SetScript("OnClick", function(button) picker:Toggle(button, "fontID") end)
+        owner.appearancePicker = picker
+    end
+
+    do
+        local palette = {
+            -- Keep the original eight saved color indices stable.
+            {0, 0, 0}, {0.11, 0.15, 0.21}, {0.16, 0.24, 0.29}, {0.12, 0.29, 0.25},
+            {0.28, 0.18, 0.32}, {0.37, 0.18, 0.14}, {0.68, 0.51, 0.24}, {0.65, 0.72, 0.78},
+            {12/255, 19/255, 27/255}, {82/255, 97/255, 112/255}, {23/255, 15/255, 11/255},
+            {23/255, 51/255, 47/255}, {161/255, 133/255, 83/255}, {141/255, 88/255, 103/255},
+            {9/255, 9/255, 9/255},
+        }
+        local presets = {
+            {name = "Midnight", listBackground = 9, listBorder = 1, listOpacity = 96, listEdge = 10},
+            {name = "Minimal", listBackground = 9, listBorder = 0, listOpacity = 62, listEdge = 9},
+            {name = "Blizzard", listBackground = 11, listBorder = 2, listOpacity = 98, listEdge = 13},
+        }
+        local function applyPreset(p)
+            ui.db.listBackground, ui.db.listEdge = p.listBackground, p.listEdge
+            ui.db.listOpacity, ui.db.listBorder = p.listOpacity, p.listBorder
+        end
+        local borders = { [0] = {"None", "Нет"}, {"Thin", "Тонкая"}, {"Thick", "Толстая"} }
+
+        local function paint(panel, auxiliary, hovered)
+            local bg = palette[not auxiliary and ui.db.listBackground] or palette[1]
+            local edge = palette[not auxiliary and ui.db.listEdge] or palette[1]
+            local size = not auxiliary and ui.db.listBorder or 1
+            display.SetPanelBorder(panel, size == 2 and 2 or 1)
+            local opacity = hovered and math.max(96, ui.db.listOpacity) or ui.db.listOpacity
+            panel:SetBackdropColor(bg[1], bg[2], bg[3], auxiliary and 0.7 or opacity / 100)
+            panel:SetBackdropBorderColor(edge[1], edge[2], edge[3], size == 0 and 0 or 1)
+        end
+
+        function main:ApplyListStyle()
+            if ui.db then paint(self, self.auxWidth ~= nil, ui.db.hoverShade and not self.auxWidth and self.lastHover) end
+        end
+
+        function main:InitListStyle()
+            for _, key in ipairs({"freshGroup", "autoHeader", "lockList", "hoverShade", "winSound"}) do
+                ui.db[key] = ui.db[key] == true
+            end
+            ui.db.tintItems = ui.db.tintItems ~= false
+            if not palette[ui.db.listBackground] and not palette[ui.db.listEdge]
+                and not borders[ui.db.listBorder] and not finite(ui.db.listOpacity) then applyPreset(presets[1]) end
+            if not borders[ui.db.listBorder] then ui.db.listBorder = 1 end
+            if not palette[ui.db.listBackground] then ui.db.listBackground = 1 end
+            if not palette[ui.db.listEdge] then ui.db.listEdge = 1 end
+            ui.db.listOpacity = finite(ui.db.listOpacity) and math.max(0, math.min(100, math.floor(ui.db.listOpacity))) or 70
+            self:ApplyListStyle()
+        end
+
+        function main:CreateListSettings(opts, general)
+            local settings = CreateFrame("Frame", nil, opts)
+            settings:SetAllPoints()
+            settings:Hide()
+            local controls = CreateFrame("Frame", nil, settings)
+            controls:SetAllPoints()
+            local page = CreateFrame("Frame", nil, settings)
+            page:SetAllPoints()
+            page:Hide()
+            local back = ui.TextButton(function()
+                return settings:IsShown() and Label("Back", "Назад") or Label("List settings", "Вид списка")
+            end, opts, "LootRollsPlusListSettings")
+            back:SetPoint("TOPLEFT", main, "TOPLEFT", 4, -3)
+
+            local checks = {}
+            local function check(name, key, en, ru, y)
+                local button = CreateFrame("CheckButton", "LootRollsPlus" .. name, controls, "UICheckButtonTemplate")
+                checks[key] = button
+                button:SetSize(20, 20)
+                button:SetPoint("TOPLEFT", 5, y)
+                local caption = ns.Appearance.Text(button, nil, "OVERLAY", "GameFontHighlightSmall")
+                button.caption = caption
+                caption:SetPoint("LEFT", button, "RIGHT", 3, 0)
+                ns.Appearance.Bind(function()
+                    caption:SetText(Label(en, ru))
+                    button:SetHitRectInsets(0, -display.LabelWidth(caption) - 3, 0, 0)
+                end)
+                button:SetScript("OnClick", function(self)
+                    ui.db[key] = self:GetChecked() == true
+                    if key == "lockList" then grip:SetShown(not ui.db.lockList) end
+                end)
+                return button
+            end
+            local fresh = check("FreshGroup", "freshGroup", "Start fresh with each group", "Новый список для каждой группы", 0)
+            check("CompactItems", "compactItems", "Hide item names", "Скрывать названия предметов", -20)
+            check("AutoHeader", "autoHeader", "Header on hover", "Шапка при наведении", -40)
+            check("HoverShade", "hoverShade", "Darken on hover", "Затемнять при наведении", -60)
+            check("TintItems", "tintItems", "Quality color", "Цвет качества", -60)
+            check("LockList", "lockList", "Lock window", "Закрепить окно", -40)
+            check("WinSound", "winSound", "Win sound", "Звук победы", -80)
+            local listen = ui.TextButton(function() return Label("Listen", "Послушать") end, controls, "LootRollsPlusListen")
+            listen:SetPoint("TOPLEFT", checks.tintItems, "BOTTOMLEFT", 3, -2)
+            listen:SetScript("OnClick", function() main:PlayWinSound() end)
+            local style = ui.TextButton(function() return Label("Style", "Оформление") end, controls, "LootRollsPlusListStyle")
+            style:SetPoint("TOPLEFT", 8, -104)
+            style:SetScript("OnClick", function()
+                controls:Hide()
+                page:Show()
+                page:Refresh()
+            end)
+            local size = ui.TextButton(function() return Label("Reset size", "Сбросить размер") end, controls, "LootRollsPlusResetSize")
+            size:SetPoint("TOPRIGHT", -12, -104)
+            size:SetScript("OnClick", function()
+                ui.db.windowWidth, ui.db.compactWidth, ui.db.windowHeight = nil, nil, nil
+                ui.ApplyWindowHeight()
+            end)
+            fresh:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:AddLine(Label("Previous rolls stay in History.", "Прошлые броски остаются в истории."))
+                ns.Appearance.StyleTooltip(GameTooltip, 1)
+                GameTooltip:Show()
+            end)
+            fresh:SetScript("OnLeave", ui.ReleaseTooltip)
+            fresh:SetScript("OnHide", ui.ReleaseTooltip)
+
+            local choices = {}
+            for i, preset in ipairs(presets) do
+                local button = ui.TextButton(function() return preset.name end, page, "LootRollsPlusPreset" .. preset.name)
+                button:SetScript("OnClick", function()
+                    applyPreset(preset)
+                    page:Refresh()
+                end)
+                choices[i] = button
+            end
+            local function label(en, ru, y)
+                local text = ns.Appearance.Text(page, nil, "OVERLAY", "GameFontNormalSmall")
+                text:SetPoint("LEFT", page, "TOPLEFT", 9, y)
+                ns.Appearance.Bind(function() text:SetText(Label(en, ru)) end)
+                return text
+            end
+            local backgroundLabel = label("Background", "Фон", -32)
+            local opacityLabel = label("Opacity", "Непрозрачность", -52)
+            local borderLabel = label("Border", "Рамка", -72)
+            local marks = {}
+            local function swatches(key, y)
+                local buttons = {}
+                marks[key] = buttons
+                for i, color in ipairs(palette) do
+                    local b = CreateFrame("Button", nil, page)
+                    b:SetPoint("TOPLEFT", page, "TOPRIGHT", -190 + 12 * (i - 1), y)
+                    b:SetSize(11, 15)
+                    local rim = b:CreateTexture(nil, "BACKGROUND")
+                    rim:SetAllPoints()
+                    buttons[i] = rim
+                    local chip = b:CreateTexture(nil, "ARTWORK")
+                    chip:SetPoint("TOPLEFT", 2, -2)
+                    chip:SetPoint("BOTTOMRIGHT", -2, 2)
+                    chip:SetColorTexture(unpack(color))
+                    b:SetScript("OnClick", function()
+                        ui.db[key] = i
+                        if key == "listEdge" and ui.db.listBorder == 0 then ui.db.listBorder = 1 end
+                        page:Refresh()
+                    end)
+                end
+            end
+            swatches("listBackground", -25)
+            swatches("listEdge", -65)
+            local border = ui.TextButton(function() return Label(unpack(borders[ui.db and ui.db.listBorder or 1] or borders[1])) end,
+                page, "LootRollsPlusBorder")
+            border:SetPoint("RIGHT", page, "TOPRIGHT", -194, -72)
+            border:SetScript("OnClick", function()
+                ui.db.listBorder = (ui.db.listBorder + 1) % 3
+                page:Refresh()
+            end)
+            local slider = CreateFrame("Slider", "LootRollsPlusOpacity", page)
+            slider:SetOrientation("HORIZONTAL")
+            slider:SetSize(135, 14)
+            slider:SetPoint("TOPRIGHT", -11, -45)
+            slider:SetMinMaxValues(0, 100)
+            slider:SetValueStep(1)
+            slider:SetObeyStepOnDrag(true)
+            slider:EnableMouse(true)
+            local track = slider:CreateTexture(nil, "BACKGROUND")
+            track:SetPoint("LEFT")
+            track:SetPoint("RIGHT")
+            track:SetHeight(4)
+            track:SetColorTexture(unpack(display.ControlColors.edge))
+            slider:SetThumbTexture("Interface\\Buttons\\UI-ScrollBar-Knob")
+            slider:GetThumbTexture():SetSize(12, 14)
+            local percent = ns.Appearance.Text(slider, nil, "OVERLAY", "GameFontHighlightSmall")
+            percent:SetPoint("RIGHT", slider, "LEFT", -6, 0)
+            local preview = display.NewPanel(nil, page, 278, 19)
+            preview:SetPoint("TOPLEFT", 8, -82)
+            local rim = preview:CreateTexture(nil, "ARTWORK")
+            rim:SetSize(15, 15)
+            rim:SetPoint("LEFT", 5, 0)
+            rim:SetColorTexture(0.64, 0.21, 0.93, 0.85)
+            local icon = preview:CreateTexture(nil, "OVERLAY")
+            icon:SetSize(13, 13)
+            icon:SetPoint("LEFT", 6, 0)
+            icon:SetTexture("Interface\\Icons\\INV_Sword_04")
+            local sample = ns.Appearance.Text(preview, nil, "OVERLAY", "GameFontHighlightSmall")
+            sample:SetPoint("LEFT", 24, 0)
+            sample:SetText("|cffa335eeLoot Rolls Plus|r")
+            local result = ns.Appearance.Text(preview, nil, "OVERLAY", "GameFontNormalSmall")
+            result:SetPoint("RIGHT", -8, 0)
+            sample:SetPoint("RIGHT", result, "LEFT", -5, 0)
+            sample:SetJustifyH("LEFT")
+            sample:SetWordWrap(false)
+            ns.Appearance.Bind(function() result:SetText(ui.RollText("need", 100) .. "    " .. Label("You", "Вы")) end)
+            local function highlightPreset()
+                for i, preset in ipairs(presets) do
+                    local button = choices[i]
+                    button.active = ui.db.listBackground == preset.listBackground and ui.db.listBorder == preset.listBorder
+                        and ui.db.listOpacity == preset.listOpacity and ui.db.listEdge == preset.listEdge
+                    ui.PaintButton(button)
+                end
+            end
+            slider:SetScript("OnValueChanged", function(_, value)
+                if ui.db and finite(value) then
+                    ui.db.listOpacity = math.floor(value + 0.5)
+                    percent:SetText(ui.db.listOpacity .. "%")
+                    highlightPreset()
+                    paint(preview)
+                end
+            end)
+            local reset = ui.TextButton(function() return Label("Reset appearance", "Сбросить вид") end, page, "LootRollsPlusResetList")
+            reset:SetPoint("TOPLEFT", 8, -104)
+            reset:SetScript("OnClick", function()
+                applyPreset(presets[1])
+                ui.db.tintItems, ui.db.hoverShade = true, false
+                page:Refresh()
+            end)
+            function page:Refresh()
+                highlightPreset()
+                rim:SetShown(ui.db.tintItems)
+                sample:SetShown(not ui.db.compactItems)
+                slider:SetValue(ui.db.listOpacity)
+                percent:SetText(ui.db.listOpacity .. "%")
+                border.RefreshLabel()
+                for key, buttons in pairs(marks) do
+                    for i, rim in ipairs(buttons) do
+                        rim:SetColorTexture(unpack(i == ui.db[key] and display.ControlColors.gold or display.ControlColors.edge))
+                    end
+                end
+                paint(preview)
+            end
+            function opts:FitControls()
+                local function measure(region, value)
+                    return math.ceil(display.MeasureText(region, value or region:GetText()) or display.LabelWidth(region))
+                end
+                local divider = math.max(174, 36 + math.max(measure(checks.autoHeader.caption),
+                    measure(checks.hoverShade.caption), measure(checks.winSound.caption)))
+                for _, key in ipairs({"tintItems", "lockList"}) do
+                    local button = checks[key]
+                    button:ClearAllPoints()
+                    button:SetPoint("TOPLEFT", divider, key == "lockList" and -40 or -60)
+                end
+                local edge = 0
+                for _, words in pairs(borders) do edge = math.max(edge, measure(border.text, Label(unpack(words)))) end
+                self.language:SetWidth(math.max(84, measure(self.language.label)))
+                self.fontField:SetWidth(math.max(84, measure(self.fontField.label)))
+                local width = math.max(MAIN_WIDTH, self.generalWidth(), 137 + self.language:GetWidth() + self.fontField:GetWidth(),
+                    divider + 40 + math.max(measure(checks.tintItems.caption), measure(checks.lockList.caption), listen:GetWidth()),
+                    44 + math.max(measure(fresh.caption), measure(checks.compactItems.caption)),
+                    36 + measure(back.text, Label("List settings", "Вид списка")) + optBtn:GetWidth() + histBtn:GetWidth(),
+                    215 + measure(backgroundLabel), 174 + measure(opacityLabel) + measure(percent, "100%"),
+                    232 + measure(borderLabel) + edge, 36 + style:GetWidth() + size:GetWidth())
+                preview:SetWidth(width - 27)
+                local step = (width - 17) / 3
+                for i, button in ipairs(choices) do
+                    button:ClearAllPoints()
+                    button:SetPoint("TOP", page, "TOPLEFT", 3 + step * (i - 0.5), -2)
+                    button:SetWidth(step - 6)
+                end
+                if main.auxWidth and width > main.auxWidth then ui.KeepMainTopRight(width, true) end
+                main:EnterAuxiliary(width, 164)
+            end
+            function opts:ShowListSettings(show)
+                self.appearancePicker:Hide()
+                general:SetShown(not show)
+                page:Hide()
+                controls:Show()
+                settings:SetShown(show)
+                if show then
+                    for key, button in pairs(checks) do button:SetChecked(ui.db[key]) end
+                end
+                back.RefreshLabel()
+            end
+            back:SetScript("OnClick", function() opts:ShowListSettings(page:IsShown() or not settings:IsShown()) end)
+        end
+    end
+
+    do
+        local opts = CreateFrame("Frame", "LootRollsPlusOptions", main)
+        main.options = opts
+        opts:SetPoint("TOPLEFT", 4, -22)
+        opts:SetPoint("BOTTOMRIGHT", -4, 6)
+        opts:Hide()
+        tinsert(UISpecialFrames, "LootRollsPlusOptions")
+
+        local general = CreateFrame("Frame", nil, opts)
+        general:SetAllPoints()
+        general.controlPrefix = opts:GetName()
+        local section = general:CreateTexture(nil, "BACKGROUND")
+        section:SetPoint("TOPLEFT", 2, -72)
+        section:SetPoint("TOPRIGHT", -2, -72)
+        section:SetHeight(20)
+        section:SetColorTexture(0.09, 0.13, 0.18, 0.85)
+
+        local controls = main:CreateDisplayControls(general, general, "TOPLEFT", 7, -4)
+        opts.displayControls = controls
+        local liveCheck = CreateFrame("CheckButton", "LootRollsPlusShowLiveRolls", general, "UICheckButtonTemplate")
+        controls.live = liveCheck
+        liveCheck:SetSize(20, 20)
+        liveCheck:SetPoint("TOPLEFT", controls.minimap, "BOTTOMLEFT", 0, 0)
+        liveCheck.label = ns.Appearance.Text(liveCheck, nil, "OVERLAY", "GameFontHighlightSmall")
+        liveCheck.label:SetPoint("LEFT", liveCheck, "RIGHT", 2, 0)
+        ns.Appearance.Bind(function()
+            liveCheck.label:SetText(Label("Show choices next to loot rolls", "Показывать выбор рядом с розыгрышем"))
+            liveCheck:SetHitRectInsets(0, -display.LabelWidth(liveCheck.label) - 2, 0, 0)
+        end)
+        liveCheck:SetScript("OnClick", function(self)
+            if ui.db.windowMode == "active" then return end
+            ui.db.liveRolls = self:GetChecked() and true or false
+            ui.liveDemo = nil
+            ns.LiveSource:SetEnabled(main:ShowsLiveRolls())
+            main:RefreshDisplayControls()
+            ui.RenderLiveRolls()
+        end)
+
+        local positionHeading = ns.Appearance.Text(general, nil, "OVERLAY", "GameFontNormalSmall")
+        positionHeading:SetPoint("TOPLEFT", liveCheck, "BOTTOMLEFT", 4, -2)
+        ns.Appearance.Bind(function()
+            positionHeading:SetText(Label("Comparison", "Сравнение"))
+        end)
+        local positionChoices = {
+            { value = "auto", en = "Auto", ru = "Авто" },
+            { value = "above", en = "Above", ru = "Сверху" },
+            { value = "below", en = "Below", ru = "Снизу" },
+        }
+        local function UpdatePositionOptions()
+            local position = details.PlayerListPosition()
+            for _, choice in ipairs(positionChoices) do choice.button:SetChecked(choice.value == position) end
+        end
+        local previousPosition
+        for _, choice in ipairs(positionChoices) do
+            local button = CreateFrame("CheckButton", nil, general, "UIRadioButtonTemplate")
+            button:SetSize(18, 18)
+            button:SetPoint("LEFT", previousPosition or positionHeading, "RIGHT", 7, 0)
+            local label = ns.Appearance.Text(button, nil, "OVERLAY", "GameFontHighlightSmall")
+            label:SetPoint("LEFT", button, "RIGHT", 3, 0)
+            ns.Appearance.Bind(function()
+                label:SetText(Label(choice.en, choice.ru))
+                button:SetHitRectInsets(0, -display.LabelWidth(label) - 3, 0, 0)
+            end)
+            button.position = choice.value
+            button:SetScript("OnClick", function(self)
+                ui.db.playerListPosition = self.position
+                UpdatePositionOptions()
+                if details:IsShown() then details.Place() end
+            end)
+            choice.button = button
+            choice.caption = label
+            previousPosition = label
+        end
+
+        local clearHistory = ui.TextButton(function() return Label("Clear History...", "Очистить историю...") end,
+            general, "LootRollsPlusClearHistory", true)
+        clearHistory:SetPoint("TOPLEFT", 5, -106)
+        clearHistory.text:ClearAllPoints()
+        clearHistory.text:SetPoint("LEFT", 5, 0)
+        clearHistory.text:SetPoint("RIGHT", -5, 0)
+        clearHistory.text:SetWordWrap(false)
+        ns.Appearance.Bind(function() clearHistory:SetWidth(math.min(108, clearHistory:GetWidth())) end)
+        clearHistory:SetScript("OnClick", function()
+            StaticPopup_Show("LOOTROLLSPLUS_CLEAR")
+        end)
+        main:CreateAppearanceControls(general, nil, true)
+        main:CreateListSettings(opts, general)
+        function opts.generalWidth()
+            local modes, positions = 100, display.LabelWidth(positionHeading) + 108
+            for _, button in pairs(controls.modes) do modes = modes + display.LabelWidth(button.caption) end
+            for _, choice in ipairs(positionChoices) do positions = positions + display.LabelWidth(choice.caption) end
+            return math.max(modes, positions, 43 + display.LabelWidth(liveCheck.label))
+        end
+        ns.Appearance.Bind(function() if opts:IsShown() then opts:FitControls() end end)
+        opts:SetScript("OnShow", function(self)
+            self:RegisterEvent("GLOBAL_MOUSE_DOWN")
+            optBtn.active = true
+            ui.PaintButton(optBtn)
+            ui.HideMainList()
+            grip:SetShown(not ui.db.lockList)
+            self:FitControls()
+            self:ShowListSettings(false)
+            main:RefreshDisplayControls()
+            UpdatePositionOptions()
+        end)
+
+        opts:SetScript("OnHide", function(self)
+            self.returnTo = nil
+            self.savedSearch = nil
+            -- A hidden parent can trigger OnHide without clearing the child's shown flag.
+            if self:IsShown() then self:Hide() end
+            self.appearancePicker:Hide()
+            self:UnregisterEvent("GLOBAL_MOUSE_DOWN")
+            optBtn.active = nil
+            ui.PaintButton(optBtn)
+            main:LeaveAuxiliary()
+            grip:SetShown(not ui.db.lockList)
+            if main:IsShown() then ui.UpdateVisibility() end
+        end)
+
+        opts:SetScript("OnEvent", function(self) ui.DismissOutside(self) end)
+    end
+    optBtn:SetScript("OnClick", function() main:ToggleOptions() end)
+
+    if Minimap then
+        local button = CreateFrame("Button", "LootRollsPlusMinimapButton", Minimap)
+        main.minimapButton = button
+        button:SetSize(26, 26)
+        button:SetPoint("TOPLEFT", Minimap, "TOPLEFT", 5, -5)
+        button:SetNormalTexture("Interface\\AddOns\\LootRollsPlus\\media\\addon-icon.png")
+        button:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+        button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        button:SetScript("OnClick", function(_, mouseButton)
+            if mouseButton == "LeftButton" then hist.Toggle()
+            elseif mouseButton == "RightButton" then main:ToggleOptions() end
+        end)
+        button:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
+            GameTooltip:AddLine("Loot Rolls Plus")
+            GameTooltip:AddLine(Label("Left-click to open History", "ЛКМ — открыть историю"), 1, 1, 1)
+            GameTooltip:AddLine(Label("Right-click to open Options", "ПКМ — открыть настройки"), 1, 1, 1)
+            ns.Appearance.StyleTooltip(GameTooltip, 1)
+            GameTooltip:Show()
+        end)
+        button:SetScript("OnLeave", ui.ReleaseTooltip)
+        button:SetScript("OnHide", ui.ReleaseTooltip)
+        button:Hide()
+    end
+
+    function main:UpdateMinimapButton()
+        if self.minimapButton then self.minimapButton:SetShown(ui.db.showMinimapButton == true) end
+    end
+
+    function main:RestoreRollWindow()
+        main.options:Hide()
+        hist:Hide()
+        main:SetWindowMode("always")
+    end
+
+    if Settings and type(Settings.RegisterCanvasLayoutCategory) == "function"
+        and type(Settings.RegisterAddOnCategory) == "function" then
+        local page = CreateFrame("Frame", "LootRollsPlusSettings")
+        local logo = page:CreateTexture(nil, "ARTWORK")
+        logo:SetSize(36, 36)
+        logo:SetPoint("TOPLEFT", 16, -16)
+        logo:SetTexture("Interface\\AddOns\\LootRollsPlus\\media\\addon-icon.png")
+        local heading = ns.Appearance.Text(page, nil, "OVERLAY", "GameFontNormalLarge")
+        heading:SetPoint("LEFT", logo, "RIGHT", 10, 0)
+        heading:SetText("Loot Rolls Plus")
+
+        local controls = main:CreateDisplayControls(page, logo, "BOTTOMLEFT", 0, -14)
+
+        local function CloseSettings()
+            if SettingsPanel and SettingsPanel:IsShown() and HideUIPanel then HideUIPanel(SettingsPanel) end
+        end
+
+        local historyButton = CreateFrame("Button", "LootRollsPlusOpenHistory", page, "UIPanelButtonTemplate")
+        historyButton:SetSize(180, 26)
+        historyButton:SetPoint("TOPLEFT", controls.minimap, "BOTTOMLEFT", 0, -14)
+        ns.Appearance.Track(historyButton:GetFontString())
+        ns.Appearance.Bind(function() historyButton:SetText(Label("Open History", "Открыть историю")) end)
+        historyButton:SetScript("OnClick", function()
+            if not ui.db then return end
+            CloseSettings()
+            if not hist:IsShown() or hist.totals then hist.Toggle() end
+        end)
+
+        local restore = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
+        restore:SetSize(180, 26)
+        restore:SetPoint("TOPLEFT", historyButton, "BOTTOMLEFT", 0, -6)
+        ns.Appearance.Track(restore:GetFontString())
+        ns.Appearance.Bind(function() restore:SetText(Label("Show Roll Window", "Показать окно роллов")) end)
+        restore:SetScript("OnClick", function()
+            if not ui.db then return end
+            main:RestoreRollWindow()
+            CloseSettings()
+        end)
+
+        local listButton = CreateFrame("Button", "LootRollsPlusOpenListSettings", page, "UIPanelButtonTemplate")
+        listButton:SetSize(180, 26)
+        listButton:SetPoint("TOPLEFT", restore, "BOTTOMLEFT", 0, -6)
+        ns.Appearance.Track(listButton:GetFontString())
+        ns.Appearance.Bind(function() listButton:SetText(Label("List settings", "Вид списка")) end)
+        listButton:SetScript("OnClick", function()
+            if not ui.db then return end
+            CloseSettings()
+            if not main.options:IsShown() then main:ToggleOptions() end
+            main.options:ShowListSettings(true)
+        end)
+        main:CreateAppearanceControls(page, listButton, false)
+        page:SetScript("OnShow", function() main:RefreshDisplayControls() end)
+        page:SetScript("OnHide", function(self) self.appearancePicker:Hide() end)
+        Settings.RegisterAddOnCategory(Settings.RegisterCanvasLayoutCategory(page, "Loot Rolls Plus"))
+    end
+end

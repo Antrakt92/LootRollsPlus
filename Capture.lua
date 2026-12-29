@@ -1205,6 +1205,16 @@ function ns.NewCapture(callbacks)
         if allpassed and winnerInfo then
             -- A stale all-pass flag can accompany a corrected, independently confirmed winner.
             local vote = readRoll(winningRoll, states)
+            if not vote and rollInfos and not next(rollInfos) and winnerName and winnerGUID then
+                -- The winner can precede the roster. Keep a complete result, retry for
+                -- the votes, and never replace a confirmed roster with an empty one.
+                if entry.done and (entry.winner or #entry.rolls > 0) then return false end
+                local result = readRoll(winnerInfo, states)
+                if result and result.value then
+                    vote = result
+                    disputedWinner = true
+                end
+            end
             if not vote or vote.type == "pass" or vote.type == "undecided" then
                 if entry.done then return false end
                 -- Publish a new drop once even if the winner table is masked.

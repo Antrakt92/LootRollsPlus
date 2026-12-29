@@ -82,8 +82,14 @@ function display.Tint(text, color)
     return "|c" .. color .. text .. "|r"
 end
 
-function display.ShortName(name)
-    return ns.LootFirstName(name) or name
+function display.ShortName(name, players)
+    local short = ns.LootFirstName(name) or name
+    if players and short ~= name then
+        for _, other in ipairs(players) do
+            if other.name and other.name ~= name and ns.LootFirstName(other.name) == short then return name end
+        end
+    end
+    return short
 end
 
 local function coordinates(class)
@@ -139,6 +145,12 @@ end
 
 local warningColors = { atypical = {1, 0.63, 0.12}, incompatible = {1, 0.22, 0.30} }
 display.WarningColors = warningColors
+function display.ExplainWarning(tooltip, kind)
+    if not warningColors[kind] then return end
+    local label = kind == "incompatible" and display.Label("Unusable by this class", "Класс не может носить")
+        or display.Label("Lighter armor than usual", "Броня легче обычной для класса")
+    tooltip:AddLine(display.WarningDot(kind) .. label, 0.85, 0.85, 0.85, true)
+end
 local warningMarkers = {}
 
 function display.WarningDot(kind)

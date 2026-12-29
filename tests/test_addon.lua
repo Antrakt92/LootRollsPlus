@@ -1156,6 +1156,11 @@ assert(not table.concat(tooltip, "\n"):find("Class unknown", 1, true))
 contains(table.concat(tooltip, "\n"), fullPaladinName)
 contains(table.concat(tooltip, "\n"), "common-radiobutton-dot:8:8:0:0:255:160:30")
 assert(not table.concat(tooltip, "\n"):find("Lighter armor", 1, true))
+assert(first.warningHint:IsVisible() and not first.warningHint.mouseEnabled)
+first.warningHint:GetScript("OnEnter")(first.warningHint)
+contains(table.concat(tooltip, " "), "Lighter armor than usual")
+first.warningHint:GetScript("OnLeave")(first.warningHint)
+first:GetScript("OnEnter")(first)
 assert(tooltip[1] == cloth)
 assert(not table.concat(tooltip, "\n"):find("%d%d/%d%d/%d%d%d%d %d%d:%d%d"))
 contains(table.concat(tooltip, "\n"), "Scarlet Monastery")
@@ -1301,6 +1306,8 @@ do
     header:GetScript("OnClick")(header)
     assert(summary:IsVisible() and content:GetHeight() > height)
     contains(visibleText(summary), paladin.playerName)
+    contains(summary.lines[1].need:GetText(), "Need")
+    contains(summary.lines[1].greed:GetText(), "Greed")
     contains(summary.lines[2].won:GetText(), "1")
     header:GetScript("OnClick")(header)
     assert(not summary:IsShown() and height == content:GetHeight())
@@ -2179,7 +2186,7 @@ do
             "the localized winner choice and score must fit")
         assert(row.right.lastPoint[2] == row.classIcon and row.player:GetWidth() == 60,
             "a longer choice must keep the winner aligned")
-        assert(row.left.lastPoint[2] == row and row.left.lastPoint[4] < -142,
+        assert(row.left.lastPoint[2] == row.right and row.left.lastPoint[3] == "LEFT" and row.left.lastPoint[4] == -3,
             "the item label must yield space to the localized choice")
     end
     checkLocalizedStatus(nextVisibleRow(LootRollsPlusFrame))
@@ -2337,6 +2344,10 @@ do
     assert(not prev:IsShown() and nextPage:IsShown() and itemScroll:GetVerticalScroll() == 0)
     click(nextPage)
     itemScroll:SetVerticalScroll(12)
+    box:SetFocus()
+    box:GetScript("OnEnterPressed")(box)
+    assert(history.searchPage == 2 and itemScroll:GetVerticalScroll() == 12,
+        "confirming an unchanged query must not reset pagination or scroll")
     click(LootRollsPlusOptionsTab)
     click(LootRollsPlusOptionsTab)
     assert(box:IsVisible() and box:GetText() == " NEEDLECASE  " and history.searchPage == 2,
@@ -2373,6 +2384,43 @@ do
     click(filter)
     do
         local needOnly = LootRollsPlusHistoryNeedOnly
+        local shared = savedResult(cloth, -3, "Winner", "MAGE", "greed")
+        shared.rolls[2] = {name = "Bear Blue", class = "WARRIOR", type = "need", value = 51}
+        shared.rolls[3] = {name = "Bear Gold", class = "MAGE", type = "need", value = 35}
+        recent[#recent + 1] = shared
+        query("Bear")
+        click(needOnly)
+        local cluster = nextVisibleRow(itemScroll.scrollChild)
+        contains(cluster.right.value, "Players 2")
+        click(cluster)
+        local expanded = visibleText(itemScroll.scrollChild)
+        contains(expanded, "Bear Blue")
+        contains(expanded, "Bear Gold")
+        contains(expanded, "Need 51")
+        assert(not expanded:find("Greed", 1, true))
+        click(cluster)
+        assert(not visibleText(itemScroll.scrollChild):find("Bear Blue", 1, true))
+        local large = savedResult(cloth, -1, "Winner", "MAGE", "greed")
+        for n = 1, 25 do large.rolls[n + 1] = {name = "Bear " .. n, type = "need"} end
+        recent[#recent + 1] = large
+        for i = 1, 15 do table.insert(recent, #recent - 1, savedResult(cloth, -5, "Bear Other", "MAGE", "need")) end
+        query("Bear Blue")
+        query("Bear")
+        local function groupRow(entry)
+            for _, child in ipairs(itemScroll.scrollChild.children) do
+                if child.grouped and child.entry == entry and child:IsShown() then return child end
+            end
+        end
+        click(assert(groupRow(large)))
+        assert(groupRow(shared).offset > itemScroll:GetHeight())
+        itemScroll:SetVerticalScroll(groupRow(shared).offset - 10)
+        click(assert(groupRow(shared)))
+        assert(itemScroll:GetVerticalScroll() <= groupRow(shared).offset, "switching groups lost the expanded header")
+        click(groupRow(shared))
+        table.remove(recent)
+        for i = 1, 15 do table.remove(recent, #recent - 1) end
+        click(needOnly)
+        table.remove(recent)
         local lost = savedResult(cloth, -2, "Winner", "MAGE", "need")
         lost.rolls[2] = {name = "Ёж", class = "PALADIN", type = "need", value = 33}
         lost.inspections = {["Ёж"] = {class = "PALADIN", atDrop = true, links = {shield}}}
@@ -2757,6 +2805,9 @@ for _, row in ipairs(demoCrossbow.rows) do
 end
 assert(bowOwner and shaman)
 contains(shaman.result.value, "common-radiobutton-dot")
+shaman:GetScript("OnEnter")(shaman)
+contains(table.concat(tooltip, " "), "Unusable by this class")
+shaman:GetScript("OnLeave")(shaman)
 bowOwner:GetScript("OnClick")(bowOwner)
 assert(not demoDropTooltip:IsVisible(), "live click should not pin the drop")
 contains(demoGearTooltip.tooltipLink, "Ranger Bow")
@@ -4115,7 +4166,8 @@ end
 do
     local oldCombat = InCombatLockdown
     function InCombatLockdown() return false end
-    for index, scenario in ipairs({"queuedNeed", "pendingNeed", "pendingWinner", "needWins"}) do
+    for index, scenario in ipairs({"queuedNeed", "pendingNeed", "pendingWinner", "needWins", "queuedPass", "pendingPass"}) do
+        local allPassed = scenario == "queuedPass" or scenario == "pendingPass"
         LootRollsPlusCharDB.days = {}
         C_LootHistory.GetSortedDropsForEncounter = function() return {} end
         function GetNumGroupMembers() return 2 end
@@ -4124,6 +4176,7 @@ do
         wallTime, historyTime = wallTime + 1, historyTime + 1
         local mage = {playerName = "Other Mage", playerClass = "MAGE", playerGUID = "Player-Mage",
             state = scenario == "pendingWinner" and 3 or 0}
+        if allPassed then mage.playerGUID = nil end
         local self = {playerName = "Self", playerClass = "PALADIN", playerGUID = "Player-Test", state = 3}
         local drop = {lootListKey = key, itemHyperlink = cloth, startTime = historyTime, rollInfos = {mage, self},
             winner = scenario == "pendingWinner" and mage or nil}
@@ -4131,7 +4184,7 @@ do
         inspectedUnit = nil
         fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
         local entry = nextVisibleRow(LootRollsPlusFrame).entry
-        if scenario ~= "queuedNeed" then
+        if scenario ~= "queuedNeed" and scenario ~= "queuedPass" then
             timerNow = timerNow + 0.5
             flushTimers()
             assert(inspectedUnit == "party1", "the original roll qualifies for inspection")
@@ -4140,11 +4193,20 @@ do
             drop.winner = self
         elseif scenario == "needWins" then
             drop.winner = mage
+        elseif allPassed then
+            drop.allPassed, drop.rollInfos = true, nil
         else
             mage.state = 3
         end
         fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
-        if scenario == "queuedNeed" then
+        if allPassed then
+            assert(entry.allpassed and entry.rolls[1].type == "need", "the last readable vote predates the result")
+            timerNow = timerNow + 0.5
+            flushTimers()
+            if scenario == "queuedPass" then
+                assert(not inspectedUnit, "an all-pass result must cancel a queued Need inspection")
+            end
+        elseif scenario == "queuedNeed" then
             timerNow = timerNow + 0.5
             flushTimers()
             assert(not inspectedUnit, "a corrected Greed vote must not trigger the queued Need inspection")
