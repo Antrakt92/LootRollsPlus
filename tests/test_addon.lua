@@ -17,6 +17,7 @@ local methods = {
 }
 for _, name in ipairs(methods) do widget[name] = noop end
 function widget:SetUserPlaced(placed) self.userPlaced = placed end
+function widget:SetDontSavePosition(value) self.skipClientLayout = value end
 function widget:SetWidth(w) self.width = w end
 function widget:EnableMouse(enabled) self.mouseEnabled = enabled end
 function widget:SetMouseMotionEnabled(enabled) self.motionEnabled = enabled end
@@ -1479,6 +1480,34 @@ do
     settings.compactItems = true
     frame:RefreshListLayout()
     assert(frame:GetWidth() < width and not druidRow.left:IsShown() and druidRow.icon:IsShown())
+    do
+        local x, y = 500, 300
+        GetCursorPosition = function() return x, y end
+        frame.mockScale, frame.mockTop = 2, 600
+        frame.mockLeft, frame.mockRight = 240, 430
+        settings.compactWidth = 340
+        frame:RefreshListLayout()
+        local anchor = frame.lastPoint
+        grip:GetScript("OnMouseDown")(grip, "LeftButton")
+        grip:GetScript("OnMouseUp")(grip, "LeftButton")
+        assert(anchor == frame.lastPoint, "a click without movement must preserve the window anchor")
+        grip:GetScript("OnMouseDown")(grip, "LeftButton")
+        x = 340
+        grip:GetScript("OnUpdate")(grip)
+        assert(frame:GetWidth() == 260)
+        x, y = 50, 900
+        grip:GetScript("OnMouseUp")(grip, "LeftButton")
+        assert(frame:GetWidth() == 190 and frame:GetHeight() == 51 and not grip:GetScript("OnUpdate"))
+        assert(frame.lastPoint[1] == "TOPRIGHT")
+        assert(not frame.summaryButton.text:IsShown())
+        frame.summaryButton:GetScript("OnEnter")(frame.summaryButton)
+        assert(GameTooltip:IsOwned(frame.summaryButton))
+        frame.summaryButton:GetScript("OnLeave")(frame.summaryButton)
+        assert(not GameTooltip:IsOwned(frame.summaryButton))
+        frame.mockLeft, frame.mockScale, frame.mockTop, frame.mockRight, GetCursorPosition = nil, nil, nil, nil, nil
+        settings.compactWidth, settings.windowHeight = nil, nil
+        frame:RefreshListLayout()
+    end
     contains(druidRow.right.value, "Greed 88")
     druidRow:GetScript("OnEnter")(druidRow)
     assert(GameTooltip:IsOwned(druidRow) and tooltip[1] == cloth)
@@ -1491,7 +1520,7 @@ do
     druidRow.right.mockGlyphWidth = nil
     frame:RefreshListLayout()
     grip:GetScript("OnMouseDown")(grip, "LeftButton")
-    frame:SetSize(265, 51)
+    frame:SetSize(264.99998, 50.99998)
     frame:GetScript("OnSizeChanged")(frame, 265, 51)
     grip:GetScript("OnMouseUp")(grip, "LeftButton")
     assert(settings.compactWidth == 265 and settings.windowHeight == 51)
@@ -2814,7 +2843,7 @@ assert(LootRollsPlusDB.maxDays == 365, "malformed days input must not change ret
 fire("PLAYER_LOGOUT")
 assert(LootRollsPlusDB.pos[1] == "TOPLEFT" and LootRollsPlusDB.pos[3] == 10)
 loadAddon(true)
-assert(LootRollsPlusFrame.userPlaced and LootRollsPlusFrame.lastPoint[1] == "TOPLEFT")
+assert(LootRollsPlusFrame.skipClientLayout and LootRollsPlusFrame.userPlaced and LootRollsPlusFrame.lastPoint[1] == "TOPLEFT")
 history = openHistory()
 LootRollsPlusDB.windowHeight = 400
 UIParent:SetSize(1000, 281)
