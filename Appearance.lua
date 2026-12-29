@@ -863,6 +863,7 @@ function appearance.CreatePicker(parent, resizeGrip)
         panel:SetPoint(anchorPoint, anchor, relativePoint, x, y)
         local sideFont = isFont and resizeGrip and y == 0
         local height = visible * rowHeight + 2 * padding
+        panel.windowEdge = resizeGrip and y == 0 and relativePoint or nil
         return outerWidth, columns, rowCount, visible, sideFont and math.max(height, room) or height
     end
 
@@ -930,6 +931,7 @@ function appearance.CreatePicker(parent, resizeGrip)
         self:RegisterEvent("UI_SCALE_CHANGED")
     end)
     panel:SetScript("OnHide", function(self)
+        if resizeGrip then parent:GetParent():EndOptionsPreview() end
         if activePicker == self then activePicker = nil end
         self:UnregisterEvent("GLOBAL_MOUSE_DOWN")
         self:UnregisterEvent("DISPLAY_SIZE_CHANGED")

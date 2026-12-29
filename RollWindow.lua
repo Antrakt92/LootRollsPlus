@@ -25,6 +25,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
     main:RegisterForDrag("LeftButton")
     main:SetClampedToScreen(true)
     function main:ResetPosition()
+        if self.options and self.options.appearancePicker then self:EndOptionsPreview() end
         self.listAnchor = nil
         local width = ns.ReadAPI(UIParent.GetWidth, UIParent)
         local listWidth = self.listWidth or MAIN_WIDTH
@@ -344,6 +345,38 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         main:SetHeight(math.min(WindowHeightLimit(), math.max(main.auxMin or (ListPadding() + ROW_H), height)))
     end
 
+    -- Keep the edge touching the picker fixed. Only the opposite edge may
+    -- leave the screen, and only while a wider face is being previewed.
+    local previewAnchor
+    function main:EndOptionsPreview()
+        if not previewAnchor then return end
+        self:SetResizeBounds(self.auxWidth, self.auxMin, self.auxWidth, WindowHeightLimit())
+        self:SetWidth(self.auxWidth)
+        self:ClearAllPoints()
+        self:SetPoint(unpack(previewAnchor))
+        self:SetClampedToScreen(true)
+        histBtn:SetPoint("TOPRIGHT", self, "TOPRIGHT", -TAB_RIGHT - self.tabInset, -3)
+        previewAnchor = nil
+    end
+
+    function main:PreviewOptionsWidth(width, edge)
+        if not edge or width <= self.auxWidth then return self:EndOptionsPreview() end
+        if not previewAnchor then
+            local x = ns.ReadAPI(edge == "TOPRIGHT" and self.GetRight or self.GetLeft, self)
+            local y = ns.ReadAPI(self.GetTop, self)
+            if not finite(x) or not finite(y) then return end
+            local point, parent, relative, dx, dy = self:GetPoint(1)
+            if not point or not relative or not finite(dx) or not finite(dy) then return end
+            previewAnchor = {point, parent or UIParent, relative, dx, dy}
+            self:SetClampedToScreen(false)
+            self:ClearAllPoints()
+            self:SetPoint(edge, UIParent, "BOTTOMLEFT", x, y)
+            histBtn:SetPoint("TOPRIGHT", self, "TOPRIGHT", -TAB_RIGHT, -3)
+        end
+        self:SetResizeBounds(width, self.auxMin, width, WindowHeightLimit())
+        self:SetWidth(width)
+    end
+
     function main:EnterAuxiliary(width, minHeight, minWidth)
         local maximum = minWidth and WidthLimit(minWidth) or width
         if minWidth then width = math.max(minWidth, math.min(width, maximum)) end
@@ -372,7 +405,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
     -- If the list is close to the left edge, extra controls can use the space
     -- to the right of the tabs. Never put Search under the original History hit area.
     function main:PlaceActions(first, second, alignLeft)
-        local inset = self.tabInset or 0
+        local inset = not previewAnchor and self.tabInset or 0
         local left = self:GetWidth() - inset - self:MinimumNavigationWidth() - 19
         local pair = first:GetWidth() + second:GetWidth() + 4
         first:ClearAllPoints()
@@ -416,6 +449,8 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
     function main:SaveListPosition()
         if self.listAnchor then
             ui.db.pos = {"TOPRIGHT", "BOTTOMLEFT", unpack(self.listAnchor)}
+        elseif previewAnchor then
+            ui.db.pos = {previewAnchor[1], previewAnchor[3], previewAnchor[4], previewAnchor[5]}
         else
             SaveMainPosition()
         end
@@ -657,7 +692,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
             return
         end
         local picker = main.options and main.options.appearancePicker
-        if picker then picker:Relayout() end
+        if picker and not previewAnchor then picker:Relayout() end
         if ui.details then ui.details.Place(main) end
         if not main.dragRows then return end
         local rows = FitRows(height)

@@ -711,9 +711,6 @@ function ns.CreateOptions(ui, main, hist, details)
                 end
             end
             function opts:FitControls()
-                -- Reflowing the owner during hover moves its side menu under
-                -- the cursor. Selection and cancellation restore after hide.
-                if self.appearancePicker:IsShown() then return end
                 local function measure(region, value)
                     return math.ceil(display.MeasureText(region, value or region:GetText()) or display.LabelWidth(region))
                 end
@@ -738,7 +735,11 @@ function ns.CreateOptions(ui, main, hist, details)
                     button:SetPoint("TOP", page, "TOPLEFT", 3 + step * (i - 0.5), -2)
                     button:SetWidth(step - 6)
                 end
-                main:EnterAuxiliary(width, 164)
+                if self.appearancePicker:IsShown() then
+                    main:PreviewOptionsWidth(width, self.appearancePicker.windowEdge)
+                else
+                    main:EnterAuxiliary(width, 164)
+                end
                 positionActions()
             end
             local function showPanel(panel)

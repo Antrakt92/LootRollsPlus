@@ -18,6 +18,7 @@ local methods = {
 for _, name in ipairs(methods) do widget[name] = noop end
 function widget:SetUserPlaced(placed) self.userPlaced = placed end
 function widget:SetDontSavePosition(value) self.skipClientLayout = value end
+function widget:SetClampedToScreen(value) self.clamped = value end
 function widget:SetWidth(w) self.width = w end
 function widget:EnableMouse(enabled) self.mouseEnabled = enabled end
 function widget:SetMouseMotionEnabled(enabled) self.motionEnabled = enabled end
@@ -958,15 +959,25 @@ do
     end
     do
         local width, caption = window:GetWidth(), LootRollsPlusHoverShade.caption
+        local setWidth = window.SetWidth
+        window.SetWidth = function(self, value)
+            local changed = self:GetWidth() ~= value
+            setWidth(self, value)
+            if changed then self:GetScript("OnSizeChanged")(self, value, self:GetHeight()) end
+        end
         local function previewAt(left, side)
             window.mockLeft, window.mockRight = left, left + width
+            window.mockTop = 500
             click(LootRollsPlusOptionsFont)
             local row = assert(pickerRow(picker, "test-jp"))
             local offset = picker.scroll:GetVerticalScroll()
             caption.mockGlyphWidth = 16
             row:GetScript("OnEnter")(row)
             assert(caption:GetFont() == fontPath and not LootRollsPlusDB.fontID)
-            assert(window:GetWidth() == width and picker.lastPoint[1] == side
+            local edge = side == "TOPLEFT" and "TOPRIGHT" or "TOPLEFT"
+            assert(window:GetWidth() > width and window.clamped == false and window.lastPoint[1] == edge
+                and window.lastPoint[4] == (edge == "TOPRIGHT" and left + width or left)
+                and window.lastPoint[5] == 500 and picker.lastPoint[1] == side and picker.lastPoint[3] == edge
                 and picker.scroll:GetVerticalScroll() == offset and row:IsVisible(),
                 "wide previews must not move the picker out from under the pointer")
             return row
@@ -975,15 +986,21 @@ do
         caption.mockGlyphWidth = nil
         row:GetScript("OnLeave")(row)
         picker:Hide()
-        assert(window:GetWidth() == width and caption:GetFont() ~= fontPath)
+        assert(window.clamped and window:GetWidth() == width and caption:GetFont() ~= fontPath)
+        previewAt(2, "TOPLEFT")
+        caption.mockGlyphWidth = nil
+        picker:Hide()
+        assert(window.clamped and window:GetWidth() == width and not LootRollsPlusDB.fontID,
+            "closing without a mouse leave must undo the off-screen preview")
         click(previewAt(UIParent:GetWidth() - width - 2, "TOPRIGHT"))
-        assert(not picker:IsShown() and LootRollsPlusDB.fontID == "test-jp" and window:GetWidth() > width,
+        assert(window.clamped and not picker:IsShown() and LootRollsPlusDB.fontID == "test-jp" and window:GetWidth() > width,
             "fit the selected font once the picker closes")
         caption.mockGlyphWidth = nil
         click(LootRollsPlusOptionsFont)
         click(assert(pickerRow(picker, nil)))
         assert(not LootRollsPlusDB.fontID and window:GetWidth() == width)
-        window.mockLeft, window.mockRight = nil, nil
+        window.mockLeft, window.mockRight, window.mockTop = nil, nil, nil
+        window.SetWidth = setWidth
     end
     click(language)
     local german = assert(pickerRow(picker, "deDE"))
