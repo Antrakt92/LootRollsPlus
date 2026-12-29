@@ -23,7 +23,7 @@
 - Turn on **Win sound** for an audible cue when you win. Click **Listen** to try it.
 - Summary, Options and History open above the player portrait and action bars. They use your list colors and keep a readable background even when the roll list is transparent.
 - The font menu matches the height of Options and loads more Antrakt Fonts choices on first use. When you preview a wide font or language, Options expands away from the pointer. The menu stays put and the window comes back on screen when you select or cancel.
-- Improved spacing for translated controls and font support in tooltips. Fixed a saved setting that could hide the window in **Always** mode.
+- **Listen** and **Reset size** line up in one column and fit the longer translated label. Improved font support in tooltips and fixed a saved setting that could hide the window in **Always** mode.
 
 ### Live rolls and equipment
 

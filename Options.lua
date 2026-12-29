@@ -520,7 +520,7 @@ function ns.CreateOptions(ui, main, hist, details)
             listen:SetScript("OnClick", function() main:PlayWinSound() end)
             local style = ui.TextButton(function() return Label("Style", "Оформление") end, opts, "LootRollsPlusListStyle")
             local size = ui.TextButton(function() return Label("Reset size", "Сбросить размер") end, controls, "LootRollsPlusResetSize")
-            size:SetPoint("TOPRIGHT", -12, -104)
+            size:SetPoint("TOPLEFT", listen, "BOTTOMLEFT", 0, -5)
             size:SetScript("OnClick", function()
                 ui.db.windowWidth, ui.db.compactWidth, ui.db.windowHeight = nil, nil, nil
                 ui.ApplyWindowHeight()
@@ -716,6 +716,9 @@ function ns.CreateOptions(ui, main, hist, details)
                 end
                 local divider = math.max(174, 36 + math.max(measure(checks.hoverShade.caption), measure(checks.winSound.caption), measure(checks.lockList.caption)))
                 checks.tintItems:SetPoint("TOPLEFT", divider, -40)
+                local actionWidth = math.max(90, 14 + measure(listen.text), 14 + measure(size.text))
+                listen:SetWidth(actionWidth)
+                size:SetWidth(actionWidth)
                 local edge = 0
                 for _, words in pairs(borders) do edge = math.max(edge, measure(border.text, Label(unpack(words)))) end
                 self.language:SetWidth(math.max(84, measure(self.language.label)))
@@ -723,11 +726,11 @@ function ns.CreateOptions(ui, main, hist, details)
                 local header = 40 + style:GetWidth() + math.max(measure(back.text, Label("List settings", "Вид списка")),
                     measure(back.text, Label("Back", "Назад")))
                 local width = math.max(MAIN_WIDTH, self.generalWidth(), 137 + self.language:GetWidth() + self.fontField:GetWidth(),
-                    divider + 40 + math.max(measure(checks.tintItems.caption), listen:GetWidth()),
+                    divider + math.max(40 + measure(checks.tintItems.caption), 24 + actionWidth),
                     44 + math.max(measure(fresh.caption), measure(checks.compactItems.caption)),
                     math.max(header, 54 + measure(reset.text) + measure(back.text, Label("Back", "Назад"))) + main:MinimumNavigationWidth(),
                     215 + measure(backgroundLabel), 174 + measure(opacityLabel) + measure(percent, "100%"),
-                    232 + measure(borderLabel) + edge, 36 + size:GetWidth())
+                    232 + measure(borderLabel) + edge)
                 sizePreview(width)
                 local step = (width - 17) / #choices
                 for i, button in ipairs(choices) do

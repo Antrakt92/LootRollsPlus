@@ -457,6 +457,14 @@ do
     end
     do
         local left, right = LootRollsPlusHoverShade.caption, LootRollsPlusTintItems
+        local listen, reset = LootRollsPlusListen, LootRollsPlusResetSize
+        assert(reset.lastPoint[2] == listen and reset.lastPoint[3] == "BOTTOMLEFT" and reset.lastPoint[4] == 0)
+        assert(listen:GetWidth() == reset:GetWidth())
+        reset.text.mockGlyphWidth = 19
+        main.options:FitControls()
+        assert(listen:GetWidth() == reset:GetWidth() and reset:GetWidth() >= 14 + reset.text:GetUnboundedStringWidthForText(reset.text:GetText()))
+        assert(main:GetWidth() >= right.lastPoint[2] + reset:GetWidth() + 16)
+        reset.text.mockGlyphWidth = nil
         local language, font = LootRollsPlusOptionsLanguage, LootRollsPlusOptionsFont
         left.mockGlyphWidth, language.label.mockGlyphWidth, font.label.mockGlyphWidth = 14, 14, 25
         main.options:FitControls()
