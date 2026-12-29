@@ -920,6 +920,42 @@ do
     assert(LootRollsPlusHistory:IsShown() and not LootRollsPlusOptions:IsShown() and not picker:IsShown(),
         "the History tab must work after scrolling the language picker")
     click(LootRollsPlusOptionsTab)
+    do
+        local oldCreate, oldAttach = CreateFont, widget.SetFontObject
+        local fonts, ready, holder = {}, {}
+        local prefix = "Interface\\AddOns\\AntraktFonts\\fonts\\"
+        for i = 1, 50 do
+            local file = "Cold" .. i .. ".ttf"
+            fonts[i] = { id = "cold-" .. i, file = file, name = "Cold " .. i, path = prefix .. file, latin = true }
+        end
+        local activator = { SetFont = function(_, path)
+            if holder and path ~= fonts[49].path then ready[path] = true end
+        end }
+        CreateFont = function() return activator end
+        widget.SetFontObject = function(self, obj)
+            if obj == activator then holder = self else return oldAttach(self, obj) end
+        end
+        widget.SetFont = function(self, path, ...)
+            if self == holder then holder = nil end
+            if path:sub(1, #prefix) == prefix and not ready[path] then return false end
+            return originalSetFont(self, path, ...)
+        end
+        AntraktFonts = { GetCatalog = function() return {formatMajor = 1, fonts = fonts} end }
+        fire("ADDON_LOADED", "AntraktFonts")
+        click(LootRollsPlusOptionsFont)
+        assert(pickerRow(picker, "cold-1") and pickerRow(picker, "cold-50") and not pickerRow(picker, "cold-49"),
+            "activate each cold font independently and skip a missing file")
+        for _, height in ipairs({175, 177, 386, 175}) do
+            window:SetHeight(height)
+            picker:Relayout()
+            assert(picker:GetHeight() == height and picker.slider:IsShown(), "font menu should match Options exactly")
+            assert(pickerRow(picker, "cold-50"):IsShown())
+        end
+        picker:Hide()
+        window:SetHeight(displayHeight)
+        CreateFont, widget.SetFontObject, widget.SetFont = oldCreate, oldAttach, originalSetFont
+        useFontProvider(fontPath)
+    end
     click(language)
     local german = assert(pickerRow(picker, "deDE"))
     german:GetScript("OnEnter")(german)
@@ -990,8 +1026,9 @@ do
     local font = LootRollsPlusOptionsFont
     picker = LootRollsPlusOptionsAppearancePicker
     click(font)
-    assert(picker:GetHeight() < 100 and pickerRow(picker, nil).check:IsShown() and pickerRow(picker, nil).text:GetText() == "自動",
-        "a short list should only occupy the space it needs and show that the fallback font is automatic")
+    assert(picker:GetHeight() == LootRollsPlusFrame:GetHeight() and not picker.slider:IsShown()
+        and pickerRow(picker, nil).check:IsShown() and pickerRow(picker, nil).text:GetText() == "自動",
+        "a short font list matches Options without scrolling and identifies the automatic fallback")
     assert(not pickerRow(picker, "test-tw"), "a Traditional Chinese face with kana is not sufficient for Japanese")
     local owned = assert(pickerRow(picker, "test-jp"))
     click(owned.star)

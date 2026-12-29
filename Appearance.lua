@@ -218,6 +218,25 @@ function appearance.Bind(update)
     update()
 end
 
+-- A loose font may need an inheriting FontString before direct SetFont works.
+-- Keep this holder separate: setting a face on it would break inheritance.
+local activator, holder, attached
+local function activateFont(path)
+    if not activator then
+        if type(CreateFont) ~= "function" then return end
+        local ok, object = pcall(CreateFont, "LootRollsPlusFontActivator")
+        if not ok or not object or type(object.SetFont) ~= "function" then return end
+        activator = object
+    end
+    if not attached then
+        holder = holder or UIParent:CreateFontString(nil, "OVERLAY")
+        holder:Hide()
+        attached = pcall(holder.SetFontObject, holder, activator)
+        if not attached then return end
+    end
+    return pcall(activator.SetFont, activator, path, 12, "")
+end
+
 local function canLoad(path)
     if usablePaths[path] then return true end
     if not probe then
@@ -228,6 +247,9 @@ local function canLoad(path)
     end
     if not ensureOriginal(probe, probeFont) then return false end
     local loaded = setFont(probe, path, 12, "")
+    if not loaded and path:sub(1, #prefix) == prefix and activateFont(path) then
+        loaded = setFont(probe, path, 12, "")
+    end
     applyFont(probe, probeFont)
     if loaded then usablePaths[path] = true end
     return loaded
@@ -787,8 +809,8 @@ function appearance.CreatePicker(parent, resizeGrip)
             screenW, screenH = screenW * scale, screenH * scale
             local left, right, top, bottom = window:GetLeft(), window:GetRight(), window:GetTop(), window:GetBottom()
             outerWidth = math.min(isFont and 380 or 234, screenW - 2 * screenInset)
-            room = math.min(screenH - 2 * screenInset, math.max(window:GetHeight(), 2 * padding + 9 * rowHeight),
-                2 * padding + 18 * rowHeight)
+            room = math.min(screenH - 2 * screenInset, isFont and window:GetHeight()
+                or math.max(window:GetHeight(), 2 * padding + 9 * rowHeight))
             anchor, relativePoint, x, y = window, "TOPRIGHT", pickerGap, 0
             if left and right and right + pickerGap + outerWidth > screenW - screenInset then
                 local leftRoom = left - pickerGap - screenInset
@@ -839,19 +861,21 @@ function appearance.CreatePicker(parent, resizeGrip)
         local visible = math.min(rowCount, math.max(1, math.floor((room - 2 * padding) / rowHeight)))
         panel:ClearAllPoints()
         panel:SetPoint(anchorPoint, anchor, relativePoint, x, y)
-        return outerWidth, columns, rowCount, visible
+        local sideFont = isFont and resizeGrip and y == 0
+        local height = visible * rowHeight + 2 * padding
+        return outerWidth, columns, rowCount, visible, sideFont and math.max(height, room) or height
     end
 
     local function draw(keepScroll)
         local isFont = kind == "fontID"
-        local outerWidth, columns, rowCount, visible = layout()
+        local outerWidth, columns, rowCount, visible, height = layout()
+        panel:SetSize(outerWidth, height)
         local offset = scroll:GetVerticalScroll()
         if keepScroll and outerWidth == drawnWidth and visible == drawnRows then return end
         drawnWidth, drawnRows = outerWidth, visible
         if previewed then preview(nil) end
         local hasScroll = rowCount > visible
         local width = outerWidth - 2 * padding - (hasScroll and pickerScrollWidth or 0)
-        panel:SetSize(outerWidth, visible * rowHeight + 2 * padding)
         scroll:ClearAllPoints()
         scroll:SetPoint("TOPLEFT", padding, -padding)
         scroll:SetSize(width, visible * rowHeight)
