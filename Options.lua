@@ -19,97 +19,189 @@ local function AddSettingPreview(ui, main, controls, checks, listen, reset)
     hint:SetPoint("TOPLEFT", 9, -8)
     hint:SetPoint("TOPRIGHT", -9, -8)
     hint:SetJustifyH("LEFT")
+    local function texture(parent, path, size)
+        local icon = parent:CreateTexture(nil, "OVERLAY")
+        icon:SetSize(size, size)
+        icon:SetTexture(path)
+        return icon
+    end
+    local items = {
+        {"INV_Sword_04", "0070dd", "Sword", "Меч", "need", 87, "Mira", "MAGE"},
+        {"INV_Misc_Cape_18", "1eff00", "Cloak", "Плащ", "greed", 61, "Tor", "WARRIOR"},
+        {"INV_Jewelry_Ring_04", "a335ee"},
+    }
+    local scenery = box:CreateTexture(nil, "ARTWORK")
+    scenery:SetTexture("Interface\\Icons\\INV_Misc_Map_01")
+    scenery:SetTexCoord(0.1, 0.9, 0.35, 0.65)
+    scenery:SetPoint("BOTTOMLEFT", 9, 8)
+    scenery:SetPoint("BOTTOMRIGHT", -9, 8)
+    scenery:SetHeight(49)
     box.samples = {}
     for i = 1, 2 do
-        local row = display.NewPanel(nil, box, 200, 21)
-        box.samples[i] = row
-        row.state = text(box)
-        row.title = text(row, "GameFontNormalSmall")
-        row.title:SetText("Loot Rolls Plus")
-        row.title:SetPoint("TOPLEFT", 5, -2)
-        row.rim = row:CreateTexture(nil, "ARTWORK")
-        row.rim:SetSize(17, 17)
-        row.rim:SetPoint("LEFT", 3, 0)
-        row.rim:SetColorTexture(0.64, 0.21, 0.93, 1)
-        row.icon = row:CreateTexture(nil, "OVERLAY")
-        row.icon:SetSize(13, 13)
-        row.icon:SetTexture("Interface\\Icons\\INV_Sword_04")
-        row.label = text(row)
-        row.label:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
-        row.label:SetJustifyH("LEFT")
-        row.label:SetWordWrap(false)
-        row.score = text(row)
-        row.label:SetPoint("RIGHT", row.score, "LEFT", -3, 0)
+        local panel = display.NewPanel(nil, box, 200, 21)
+        box.samples[i] = panel
+        panel:SetBackdropBorderColor(unpack(display.ControlColors.edge))
+        panel.state = text(box)
+        panel.rows = {}
+        for j, item in ipairs(items) do
+            local row = CreateFrame("Frame", nil, panel)
+            panel.rows[j] = row
+            row.rim = row:CreateTexture(nil, "ARTWORK")
+            row.rim:SetAllPoints()
+            local color = item[2]
+            row.rim:SetColorTexture(tonumber(color:sub(1,2),16)/255, tonumber(color:sub(3,4),16)/255, tonumber(color:sub(5),16)/255, 1)
+            row.icon = texture(row, "Interface\\Icons\\" .. item[1], 15)
+            row.icon:SetPoint("CENTER")
+            if j < 3 then
+                row.label = text(row)
+                row.label:SetPoint("LEFT", row, "RIGHT", 5, 0)
+                row.label:SetJustifyH("LEFT")
+                row.label:SetWordWrap(false)
+                row.player = text(row)
+                row.class = row:CreateTexture(nil, "OVERLAY")
+                row.class:SetSize(13, 13)
+                row.unknown = text(row)
+                row.unknown:SetText("?")
+                row.unknown:SetPoint("CENTER", row.class, "CENTER")
+                row.score = text(row)
+                row.score:SetPoint("RIGHT", row.class, "LEFT", -4, 0)
+                row.label:SetPoint("RIGHT", row.score, "LEFT", -4, 0)
+            end
+        end
+        panel.grip = texture(panel, "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up", 12)
+        panel.grip:SetPoint("BOTTOMRIGHT")
     end
+    local off, on = unpack(box.samples)
+    on.header = CreateFrame("Frame", nil, on)
+    on.header:SetPoint("TOPLEFT")
+    on.header:SetPoint("TOPRIGHT")
+    on.header:SetHeight(19)
+    local title = text(on.header)
+    title:SetPoint("LEFT", 5, 0)
+    title:SetText("|TInterface\\AddOns\\LootRollsPlus\\media\\addon-icon.png:14|t |cffe5edf3Loot Rolls Plus|r")
+    for i, button in ipairs({ui.histBtn, ui.optBtn, main.summaryButton}) do
+        local symbol = CreateFrame("Frame", nil, on.header)
+        symbol:SetPoint("RIGHT", -4 - (i - 1) * 21, 0)
+        symbol:SetSize(17, 17)
+        button.DrawSymbol(symbol)
+    end
+    local pointer = CreateFrame("Frame", nil, box)
+    pointer:SetSize(20, 20)
+    local hand = texture(pointer, "Interface\\CURSOR\\Point", 20)
+    hand:SetPoint("CENTER")
     local hints = {
         compactItems = {"Hover over the icon for item details.", "Наведите на значок, чтобы увидеть предмет."},
         autoHeader = {"The title and buttons appear on hover.", "Заголовок и кнопки видны при наведении."},
-        hoverShade = {"On hover, opacity rises to at least 96%.", "При наведении непрозрачность возрастает минимум до 96%."},
+        hoverShade = {"On hover, opacity rises to at least 96%.", "При наведении фон становится плотнее, до 96%."},
         tintItems = {"The icon border shows item quality.", "Цвет рамки значка показывает качество предмета."},
         lockList = {"Prevents moving and resizing.", "Запрещает перемещение и изменение размера окна."},
         winSound = {"Plays when you win a roll. Click Listen to try it.", "Звучит при вашей победе. Нажмите «Послушать» для проверки."},
         reset = {"Restores both list widths and automatic height.", "Возвращает исходную ширину обоих видов списка и автоматическую высоту."},
     }
-    local function draw(self, over)
-        local key = self.key
-        for i, row in ipairs(box.samples) do
-            local enabled = i == 2
-            local empty = enabled and key == "freshGroup"
-            local header = key == "autoHeader"
-            local shade = key == "hoverShade"
-            local moved = key == "lockList" and not enabled and over
-            local compact = key == "compactItems" and enabled
-            local left = self.inset + (moved and 24 or 0)
-            row:ClearAllPoints()
-            local y = header and (enabled and 24 or 63) or (enabled and 17 or 42)
-            row.state:ClearAllPoints()
-            row.state:SetPoint("LEFT", box, "BOTTOMLEFT", 9, y)
-            row:SetPoint("LEFT", box, "BOTTOMLEFT", left, y)
-            row:SetWidth(self:GetWidth() - self.inset - 9 - (compact and 73 or key == "lockList" and 24 or 0))
-            local opacity = ui.db.listOpacity
-            if opacity >= HOVER_OPACITY then opacity = 62 end
-            if enabled and over then opacity = HOVER_OPACITY end
-            local light = shade and (100 - opacity) / 170 or 0
-            row:SetBackdropColor(0.06 + light, 0.10 + light, 0.15 + light, 1)
-            row:SetBackdropBorderColor(unpack(display.ControlColors.edge))
-            row.icon:SetShown(not empty)
-            row.title:SetShown(header and (not enabled or over))
-            row:SetHeight(header and 35 or 21)
-            row.icon:SetPoint("LEFT", 5, header and -7 or 0)
-            row.score:SetPoint("RIGHT", -6, header and -7 or 0)
-            row.rim:SetShown(key == "tintItems" and enabled)
-            local label = "|cffa335ee[Excalibur]|r"
-            local score = ui.RollText("need", 87) .. "  " .. Label("You", "Вы")
-            if shade then
-                score = opacity .. "%"
-            elseif empty then
-                label, score = Label("Empty list", "Список пуст"), ""
-            elseif compact then
-                label = ""
-            end
-            row.label:SetText(label)
-            row.score:SetText(score)
-        end
+    local function hover(active)
+        local header = box.key == "autoHeader"
+        local opacity = active and HOVER_OPACITY or box.opacity
+        on.header:SetShown(header and active)
+        on:SetBackdropColor(0.025, 0.04, 0.065, header and 1 or opacity / 100)
+        local state = active and Label("Mouse over", "Курсор на окне") or Label("Mouse away", "Курсор вне окна")
+        on.state:SetText(state .. (header and "" or "   " .. opacity .. "%"))
     end
     local function animate(self, elapsed)
-        self.time = self.time + elapsed
-        if self.key == "lockList" then
-            local progress = math.min(self.time / 0.45, 1)
-            local offset = math.floor(24 * (self.over and 1 - progress or progress) + 0.5)
-            if self.offset ~= offset then
-                self.offset = offset
-                self.samples[1]:SetPoint("LEFT", self, "BOTTOMLEFT", self.inset + offset, 42)
+        self.time = (self.time + elapsed) % 2.8
+        local returning = self.time >= 1.4
+        local t = math.min((self.time % 1.4) / 0.52, 1)
+        local progress = t * t * (3 - 2 * t)
+        if returning == (self.key == "lockList") then progress = 1 - progress end
+        local offset = math.floor(progress * 34 + 0.5)
+        if self.offset ~= offset then
+            self.offset = offset
+            if self.key == "lockList" then
+                off:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", self.inset + offset, 40)
+                pointer:SetPoint("CENTER", off, "RIGHT", -15, -6)
+            else
+                pointer:SetPoint("CENTER", on, "TOPRIGHT", self.key == "autoHeader" and -98 or -134, 13 - offset)
             end
         end
-        if self.time >= 1.4 then
-            self.time, self.over = 0, not self.over
-            if self.key ~= "lockList" then draw(self, self.over) end
+        if self.key ~= "lockList" then
+            local inside = offset > 13
+            if self.inside ~= inside then
+                self.inside = inside
+                hover(inside)
+            end
         end
+    end
+    local function draw(key)
+        local single = key == "autoHeader" or key == "hoverShade"
+        local quality, lock = key == "tintItems", key == "lockList"
+        local fresh = key == "freshGroup"
+        local compare = key ~= "winSound" and key ~= "reset"
+        scenery:SetShown(key == "hoverShade")
+        pointer:SetShown(single or lock)
+        local inset = 0
+        for i, panel in ipairs(box.samples) do
+            local visible = compare and (not single or i == 2)
+            panel:SetShown(visible)
+            panel.state:SetShown(visible)
+            panel.state:SetText(i == 1 and Label("Disabled", "Выкл.") or Label("Enabled", "Вкл."))
+            panel.state:SetTextColor(unpack(i == 1 and display.ControlColors.white or display.ControlColors.gold))
+            inset = math.max(inset, display.LabelWidth(panel.state) + 18)
+        end
+        if not compare then return 0 end
+        box.inset = single and 9 or inset
+        local height = single and (key == "autoHeader" and 66 or 49) or quality and 36 or lock and 27 or 46
+        local width = box:GetWidth() - box.inset - 9
+        local lowerHeight = fresh and 26 or height
+        for i, panel in ipairs(box.samples) do
+            local compact = key == "compactItems" and i == 2
+            local y = i == 1 and lowerHeight + 13 or 8
+            panel:ClearAllPoints()
+            panel:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", box.inset, y)
+            panel:SetSize(width - (compact and 73 or lock and 34 or 0), i == 2 and lowerHeight or height)
+            panel:SetBackdropColor(0.04, 0.065, 0.10, 1)
+            panel.state:ClearAllPoints()
+            panel.state:SetPoint("LEFT", box, "BOTTOMLEFT", 9, single and height + 19 or y + panel:GetHeight() / 2)
+            panel.grip:SetShown(lock and i == 1)
+            for j, row in ipairs(panel.rows) do
+                local item = items[j]
+                local visible = quality or j == 1 or (j == 2 and not lock and not (fresh and i == 2))
+                row:SetShown(visible)
+                row:SetSize(quality and 26 or 17, quality and 26 or 17)
+                row.icon:SetSize(quality and 22 or 15, quality and 22 or 15)
+                row.rim:SetShown(quality and i == 2)
+                local dy = ((lock or (fresh and i == 2)) and 0 or j == 1 and 10 or -10) - (key == "autoHeader" and 9 or 0)
+                row:ClearAllPoints()
+                if quality then
+                    row:SetPoint("CENTER", panel, "CENTER", (j - 2) * 46, 0)
+                else
+                    row:SetPoint("LEFT", panel, "LEFT", 5, dy)
+                end
+                if row.label then
+                    local name = fresh and (j == 1 and Label("New group", "Новая группа") or Label("Previous group", "Прошлая группа"))
+                        or Label(item[3], item[4])
+                    row.label:SetText((compact or quality) and "" or display.Tint(name, "ff" .. (fresh and (j == 1 and "ffda84" or "929ba6") or item[2])))
+                    local playerInset = lock and 51 or 41
+                    row.class:SetPoint("RIGHT", panel, "RIGHT", -playerInset, dy)
+                    row.player:SetPoint("LEFT", row.class, "RIGHT", 3, 0)
+                    row.player:SetText(display.ColoredName(item[7], item[8]))
+                    row.player:SetShown(not quality)
+                    display.SetClassIcon(row.class, row.unknown, not quality and item[7] or nil, not quality and item[8] or nil)
+                    row.score:SetText(quality and "" or ui.RollText(item[5], item[6]))
+                end
+            end
+        end
+        on.header:Hide()
+        if single or lock then
+            box.inside, box.offset, box.time = nil, nil, single and 0.55 or 0
+            box:SetScript("OnUpdate", animate)
+            animate(box, 0)
+        end
+        return single and height + 24 or height + lowerHeight + 5
     end
     local function open(button)
         local key = button.previewKey
-        box.owner, box.key, box.time, box.over = button, key, 0, key ~= "autoHeader"
-        box.offset = nil
+        box.owner, box.key = button, key
+        box:SetScript("OnUpdate", nil)
+        box.opacity = ui.db.listOpacity < HOVER_OPACITY and ui.db.listOpacity or 62
         box:SetWidth(math.max(300, main:GetWidth()))
         local message
         if key == "freshGroup" then
@@ -122,18 +214,9 @@ local function AddSettingPreview(ui, main, controls, checks, listen, reset)
             message = Label(unpack(hints[key]))
         end
         hint:SetText(message)
-        local compare = key ~= "winSound" and key ~= "reset"
-        local inset = 0
-        for i, row in ipairs(box.samples) do
-            row:SetShown(compare)
-            row.state:SetShown(compare)
-            row.state:SetText(i == 1 and Label("Disabled", "Выкл.") or Label("Enabled", "Вкл."))
-            inset = math.max(inset, display.LabelWidth(row.state) + 18)
-        end
-        box.inset = inset
-        if compare then draw(box, box.over) end
+        local exampleHeight = draw(key)
         local height = ns.ReadAPI(hint.GetStringHeight, hint)
-        box:SetHeight((key == "autoHeader" and 97 or compare and 69 or 16) + (finite(height) and height > 0 and height or 28))
+        box:SetHeight(exampleHeight + (exampleHeight > 0 and 23 or 16) + (finite(height) and height > 0 and height or 28))
         box:ClearAllPoints()
         local bottom = main:GetBottom()
         if finite(bottom) and bottom < box:GetHeight() + 6 then
@@ -141,8 +224,6 @@ local function AddSettingPreview(ui, main, controls, checks, listen, reset)
         else
             box:SetPoint("TOPRIGHT", main, "BOTTOMRIGHT", 0, -5)
         end
-        local animated = key == "autoHeader" or key == "lockList" or key == "hoverShade"
-        box:SetScript("OnUpdate", animated and animate or nil)
         box:Show()
     end
     local function close(button)

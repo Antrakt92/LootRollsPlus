@@ -185,13 +185,18 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         button.bg:SetAllPoints()
         button.symbol = CreateFrame("Frame", nil, button)
         button.symbol:SetAllPoints()
-        button.strokes = {}
-        for i, line in ipairs(strokes) do
-            local part = button.symbol:CreateTexture(nil, "ARTWORK")
-            part:SetSize(line[3], line[4])
-            part:SetPoint("CENTER", line[1], line[2])
-            button.strokes[i] = part
+        function button.DrawSymbol(parent)
+            local parts = {}
+            for i, line in ipairs(strokes) do
+                local part = parent:CreateTexture(nil, "ARTWORK")
+                part:SetSize(line[3], line[4])
+                part:SetPoint("CENTER", line[1], line[2])
+                part:SetColorTexture(0.82, 0.88, 0.95, 1)
+                parts[i] = part
+            end
+            return parts
         end
+        button.strokes = button.DrawSymbol(button.symbol)
         button:SetScript("OnEnter", function(self)
             self.hovered = true
             PaintButton(self)

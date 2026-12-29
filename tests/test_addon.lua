@@ -465,23 +465,35 @@ do
             local animate = preview:GetScript("OnUpdate")
             local off, on = unpack(preview.samples)
             if name == "CompactItems" then
-                assert(on.label:GetText() == "" and off.label:GetText() ~= "" and on:GetWidth() < off:GetWidth())
+                assert(on:GetWidth() < off:GetWidth())
+                for i = 1, 2 do
+                    assert(on.rows[i].label:GetText() == "" and off.rows[i].label:GetText() ~= "")
+                    assert(on.rows[i].score:GetText() == off.rows[i].score:GetText())
+                end
             elseif name == "TintItems" then
-                assert(on.rim:IsShown() and not off.rim:IsShown())
+                for i = 1, 3 do
+                    assert(on.rows[i].rim:IsShown() and not off.rows[i].rim:IsShown())
+                    assert(on.rows[i].icon.texture == off.rows[i].icon.texture)
+                end
             elseif name == "FreshGroup" then
-                assert(off.icon:IsShown() and not on.icon:IsShown())
-            elseif name == "AutoHeader" then
-                assert(not on.title:IsShown() and off.title:IsShown())
+                assert(off.rows[2]:IsShown() and not on.rows[2]:IsShown())
+                assert(off.rows[1].label:GetText() == on.rows[1].label:GetText())
+            elseif name == "AutoHeader" or name == "HoverShade" then
+                assert(not off:IsShown() and on:IsShown() and not on.header:IsShown())
+                local alpha = on.background[4]
                 animate(preview, 1.6)
-                assert(on.title:IsShown() and off.title:IsShown())
-            elseif name == "HoverShade" then
-                assert(on.score:GetText() == "96%" and off.score:GetText() ~= "96%")
+                if name == "AutoHeader" then
+                    assert(on.header:IsShown() and on.rows[1]:IsShown())
+                else
+                    assert(on.background[4] == 0.96 and alpha < 0.96)
+                end
                 animate(preview, 1.6)
-                assert(on.score:GetText() == off.score:GetText())
+                assert(not on.header:IsShown() and on.background[4] == alpha)
             elseif name == "LockList" then
                 local x, fixed = off.lastPoint[4], on.lastPoint[4]
                 animate(preview, 0.3)
-                assert(off.lastPoint[4] < x and on.lastPoint[4] == fixed)
+                assert(off.lastPoint[4] ~= x and on.lastPoint[4] == fixed)
+                assert(off.grip:IsShown() and not on.grip:IsShown())
             else
                 assert(not animate and not off:IsShown() and not on:IsShown())
             end

@@ -50,7 +50,12 @@ for row in ([=[
 Disabled|Aus|No|Non|No|Não|꺼짐|关|關|オフ
 Enabled|Ein|Sí|Oui|Sì|Sim|켜짐|开|開|オン
 On joining a new group|Beim Gruppenbeitritt|Al unirte a otro grupo|En rejoignant un groupe|Entrando in un gruppo|Ao entrar em outro grupo|새 그룹에 합류할 때|加入新队伍时|加入新隊伍時|新しいグループに参加
-Empty list|Leere Liste|Lista vacía|Liste vide|Elenco vuoto|Lista vazia|빈 목록|空列表|空清單|空のリスト
+Cloak|Umhang|Capa|Cape|Mantello|Capa|망토|披风|披風|マント
+Sword|Schwert|Espada|Épée|Spada|Espada|검|剑|劍|剣
+New group|Neue Gruppe|Nuevo grupo|Nouveau groupe|Nuovo gruppo|Novo grupo|새 그룹|新队伍|新隊伍|新グループ
+Previous group|Vorige Gruppe|Grupo anterior|Groupe précédent|Gruppo precedente|Grupo anterior|이전 그룹|上一队伍|上一隊伍|前のグループ
+Mouse away|Maus außerhalb|Cursor fuera|Hors fenêtre|Cursore fuori|Cursor fora|마우스 밖|鼠标移开|滑鼠移出|カーソルなし
+Mouse over|Maus darüber|Cursor encima|Au survol|Al passaggio|Ao passar o mouse|마우스 올림|鼠标悬停|滑鼠移入|カーソルあり
 Hover over the icon for item details.|Maus über das Symbol für Gegenstandsdetails.|Pasa el cursor por el icono para ver los detalles.|Survolez l’icône pour voir les détails.|Passa sull’icona per i dettagli.|Passe o mouse no ícone para ver detalhes.|아이콘에 마우스를 올리면 상세 정보가 표시됩니다.|悬停在图标上查看物品详情。|滑鼠移到圖示上可查看物品資訊。|アイコンにカーソルを合わせると詳細を表示します。
 The title and buttons appear on hover.|Titel und Tasten erscheinen bei Mauskontakt.|El título y los botones aparecen al pasar el cursor.|Le titre et les boutons apparaissent au survol.|Titolo e pulsanti appaiono al passaggio del mouse.|O título e os botões aparecem ao passar o mouse.|마우스를 올리면 제목과 버튼이 나타납니다.|悬停时显示标题和按钮。|滑鼠移入時顯示標題和按鈕。|カーソルを合わせるとタイトルとボタンを表示します。
 On hover, opacity rises to at least 96%.|Bei Mauskontakt steigt die Deckkraft auf mindestens 96 %.|Al pasar el cursor, la opacidad sube al 96 % como mínimo.|Au survol, l’opacité passe à 96 % minimum.|Al passaggio del mouse l’opacità sale almeno al 96%.|Ao passar o mouse, a opacidade sobe para pelo menos 96%.|마우스를 올리면 불투명도가 최소 96%가 됩니다.|悬停时不透明度至少为 96%。|滑鼠移入時不透明度至少為 96%。|カーソルを合わせると不透明度が最低96%になります。
