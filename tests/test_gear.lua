@@ -203,4 +203,42 @@ for subclass, allowed in pairs(proficiencies) do
     end
 end
 
+do
+    local other = link:gsub("12345:", "12346:")
+    local changes = namespace.Gear.StatChanges
+    ITEM_MOD_AGILITY_SHORT = "Ловкость"
+    ITEM_MOD_STAMINA_SHORT = "Выносливость"
+    ITEM_MOD_SPIRIT_SHORT = "Дух"
+    ITEM_MOD_STRENGTH_SHORT = "Сила"
+    local drop = {ITEM_MOD_AGILITY_SHORT = 8, ITEM_MOD_SPIRIT_SHORT = 5, ITEM_MOD_STRENGTH_SHORT = 2}
+    local worn = {ITEM_MOD_AGILITY_SHORT = 3, ITEM_MOD_SPIRIT_SHORT = 5, ITEM_MOD_STAMINA_SHORT = 4}
+    local items = {[link] = drop, [other] = worn}
+    local calls = 0
+    assert(not changes(link, other))
+    C_Item.GetItemStats = function(value)
+        calls = calls + 1
+        return items[value]
+    end
+    assert(not changes(privateValue, other) and not changes(link, nil) and not changes(link, "bad"))
+    assert(calls == 0)
+    local delta = assert(changes(link, other))
+    assert(delta:find("+5 Ловкость", 1, true) and delta:find("-4 Выносливость", 1, true))
+    assert(delta:find("+2 Сила", 1, true) and not delta:find("Дух", 1, true))
+    assert(not changes(link, link))
+    assert(changes(other, link):find("-5 Ловкость", 1, true))
+    for _, bad in ipairs({privateValue, math.huge, 0/0, "4"}) do
+        worn.ITEM_MOD_STAMINA_SHORT = bad
+        assert(not changes(link, other), "a restricted or invalid value must never count as zero")
+    end
+    worn.ITEM_MOD_STAMINA_SHORT = 4
+    for _, bad in ipairs({privateValue, {}, {[privateValue] = 4}}) do
+        items[other] = bad
+        assert(not changes(link, other))
+    end
+    items[other] = nil
+    assert(not changes(link, other))
+    C_Item.GetItemStats = function() error("unavailable") end
+    assert(not changes(link, other))
+end
+
 print("Gear tests passed")

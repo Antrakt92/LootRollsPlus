@@ -733,6 +733,11 @@ end
 local function newCard(index)
     local card = newPanel("LootRollsPlusLiveRoll" .. index)
     card:SetClampedToScreen(true)
+    -- Stay inside the unused bottom padding; textures never take mouse focus.
+    card.timeBar = card:CreateTexture(nil, "OVERLAY")
+    card.timeBar:SetPoint("BOTTOMLEFT", PADDING, 2)
+    card.timeBar:SetHeight(2)
+    card.timeBar:Hide()
     card.icon = card:CreateTexture(nil, "ARTWORK")
     card.icon:SetSize(17, 17)
     card.icon:SetPoint("LEFT", PADDING, 0)
@@ -826,6 +831,27 @@ local function cardPresentation(entry, raid)
     return { winner = winner, status = status, party = party, canExpand = canExpand, height = height }
 end
 
+local needFlashes = setmetatable({}, { __mode = "k" })
+local function updateAccents(card, now)
+    local entry = card.entry
+    local fraction = ns.LiveTimeFraction(entry, now)
+    card.timeBar:SetShown(fraction ~= nil)
+    if fraction then
+        card.timeBar:SetWidth(math.max(1, (card:GetWidth() - PADDING * 2) * fraction))
+        if fraction <= 0.2 then card.timeBar:SetColorTexture(1, 0.64, 0.2, 0.92)
+        else card.timeBar:SetColorTexture(0.35, 0.78, 0.94, 0.85) end
+    end
+    if card.flashStart then
+        local age = finite(now) and now - card.flashStart or 1
+        if age >= 0.6 or age < 0 then
+            card.flashStart = nil
+            card:SetBackdropColor(0.21, 0.04, 0.03, 0.92)
+        else
+            card:SetBackdropColor(0.21 + 0.16 * (1 - age / 0.6), 0.04, 0.03, 0.92)
+        end
+    end
+end
+
 local function drawCard(card, entry, presentation)
     card.entry = entry
     local detached = entry.detached ~= nil
@@ -839,7 +865,14 @@ local function drawCard(card, entry, presentation)
         local icon = entry.icon or (view.ItemIcon and view.ItemIcon(entry.link))
         card.icon:SetTexture(icon or 134400)
     end
+    local now = read(_G.GetTime)
+    card.flashStart = nil
     if view.highlightNeed and entry.pendingNeed then
+        if entry.generation and not entry.demo and finite(now) then
+            local start = needFlashes[entry.generation] or now
+            needFlashes[entry.generation] = start
+            if now - start < 0.6 then card.flashStart = start end
+        end
         card:SetBackdropBorderColor(1, 0.28, 0.18, 1)
         card:SetBackdropColor(0.21, 0.04, 0.03, 0.92)
     else
@@ -868,6 +901,7 @@ local function drawCard(card, entry, presentation)
     drawRows(card.rows, party and entry.players or noPlayers, 0, 0, width, card, true)
     drawRows(card.winnerRows, winner and { winner } or noPlayers, 0, 0, width, card, true)
     card:SetHeight(presentation.height)
+    updateAccents(card, now)
     card:Show()
     return canExpand
 end
@@ -1007,6 +1041,10 @@ geometryWatch:SetScript("OnUpdate", function(self, elapsed)
     self.elapsed = self.elapsed + elapsed
     if self.elapsed < 0.2 then return end
     self.elapsed = 0
+    local now = read(_G.GetTime)
+    for _, card in pairs(cards) do
+        if card.entry and (card.entry.timerEnd or card.flashStart) then updateAccents(card, now) end
+    end
     local width, height, scale = viewport()
     if not width or not height or not scale then return end
     local pawnRects = view.VisiblePawnRects()

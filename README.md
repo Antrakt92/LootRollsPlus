@@ -46,8 +46,11 @@ Choices and numbers appear as the game reports them. Loot Rolls Plus tries to in
 Open **List settings** from **Options** or **Settings → AddOns → Loot Rolls Plus**.
 
 - Turn on **Start fresh with each group** to start a new list the next time you join a group. Previous rolls stay in **History** by date.
-- Turn on **Hide item names** for a compact list. Hover an icon for item details. You can also change the background color and opacity, choose a border color and thickness, or hide the border.
-- Drag the bottom-right corner to resize the list down to a single row. The list remembers separate widths with and without item names. Right-click the corner to restore automatic height.
+- Click the die in the header to switch between item names and icons. Hover an icon for details. Gold marks your wins and blue marks active rolls.
+- Scroll the list or History with the mouse wheel. If active rolls don't fit, click **+N** to expand the list temporarily.
+- Open **Summary** to see who won by Need or Greed in the latest tracked group. Before the first group is recorded, the summary shows the most recent date with rolls.
+- Drag the bottom-right corner to resize the list down to a single row. Each view remembers its width. Right-click the corner to restore automatic height. **Lock window** prevents moving and resizing.
+- Choose **Style** for Midnight, Minimal or Blizzard presets, background opacity and border colors. You can also show the header only on hover, darken the list on hover or enable a sound for your wins.
 
 ## Installation
 

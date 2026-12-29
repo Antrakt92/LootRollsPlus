@@ -136,4 +136,23 @@ end
 view = ns.BuildLiveRolls({{rolls = {first}}}, classify)[1]
 assert(not view.players[1].level and not view.players[1].warning,
     "a recycled unit token may not supply another player's level")
+do
+    local active = {rolls = {}, timerEnd = 125, timerDuration = 50, detached = {}}
+    local card = ns.BuildLiveRolls({active})[1]
+    assert(ns.LiveTimeFraction(card, 100) == 0.5 and not ns.LiveTimeFraction(card, 125))
+    assert(not ns.LiveTimeFraction(card, restricted) and not ns.LiveTimeFraction(card, 74))
+    for _, key in ipairs({"finished", "allPassed", "ambiguous"}) do
+        active[key] = true
+        assert(not ns.LiveTimeFraction(ns.BuildLiveRolls({active})[1], 100))
+        active[key] = nil
+    end
+    active.timerDuration = restricted
+    assert(not ns.LiveTimeFraction(ns.BuildLiveRolls({active})[1], 100))
+    for _, raid in ipairs({true, false}) do
+        local function fraction(step)
+            return ns.LiveTimeFraction(ns.BuildLiveRolls(ns.LiveRollDemo(raid, step))[1])
+        end
+        assert(fraction(0) > fraction(2) and fraction(2) > 0)
+    end
+end
 print("live roll model and party/raid previews passed")

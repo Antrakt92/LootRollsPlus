@@ -418,6 +418,12 @@ do
     press(LootRollsPlusFreshGroup)
     LootRollsPlusCompactItems:SetChecked(true)
     press(LootRollsPlusCompactItems)
+    press(LootRollsPlusListStyle)
+    press(LootRollsPlusPresetMinimal)
+    assert(db.listBorder == 0 and db.listOpacity == 62)
+    press(LootRollsPlusPresetBlizzard)
+    assert(db.listBorder == 2 and db.listOpacity == 98)
+    press(LootRollsPlusPresetMidnight)
     LootRollsPlusOpacity:SetValue(0)
     press(LootRollsPlusBorder)
     press(LootRollsPlusBorder)
@@ -429,14 +435,18 @@ do
     press(LootRollsPlusHistoryTab)
     assert(main.background[4] == 0)
     press(LootRollsPlusOpenListSettings)
+    press(LootRollsPlusListStyle)
     press(LootRollsPlusResetList)
-    assert(db.freshGroup and not db.compactItems and LootRollsPlusOpacity.number == 70)
+    assert(db.freshGroup and db.compactItems and LootRollsPlusOpacity.number == 96)
+    press(LootRollsPlusListSettings)
+    LootRollsPlusCompactItems:SetChecked(false)
+    press(LootRollsPlusCompactItems)
     LootRollsPlusFreshGroup:SetChecked(false)
     press(LootRollsPlusFreshGroup)
     press(LootRollsPlusListSettings)
     assert(LootRollsPlusClearHistory:IsVisible())
     press(LootRollsPlusOptionsTab)
-    assert(legacy.left:IsVisible() and main.background[4] == 0.7 and main.border[4] == 1)
+    assert(legacy.left:IsVisible() and main.background[4] == 0.96 and main.border[4] == 1)
 end
 do
     local main, options = LootRollsPlusFrame, LootRollsPlusOptions
@@ -479,7 +489,7 @@ do
     assert(options:IsVisible() and options.events.GLOBAL_MOUSE_DOWN)
     SlashCmdList.LOOTROLLSPLUS("histroy")
     assert(options:IsVisible() and not LootRollsPlusDB.hidden, "a typo must not hide the window")
-    assert(not legacy:IsVisible() and grip:IsVisible() and main:GetHeight() == originalHeight)
+    assert(originalHeight == 51 and not legacy:IsVisible() and grip:IsVisible() and main:GetHeight() == 153)
     mouseDown("LeftButton", LootRollsPlusShowLiveRolls)
     fire("PLAYER_ENTERING_WORLD", false, false)
     assert(options:IsVisible() and not legacy:IsVisible(), "a refresh exposed the list under Options")
@@ -1381,6 +1391,29 @@ assert(not druidRow.classUnknown:IsShown())
 
 local frame = LootRollsPlusFrame
 local grip = LootRollsPlusResizeGrip
+do
+    local settings = LootRollsPlusDB
+    settings.windowHeight = 51
+    frame:RefreshListLayout()
+    local row = nextVisibleRow(frame)
+    row:GetScript("OnEnter")(row)
+    local firstLink = row.entry.link
+    frame:GetScript("OnMouseWheel")(frame, -1)
+    assert(row.entry.link ~= firstLink and GameTooltip:IsOwned(row) and tooltip[1] == row.entry.link)
+    row:GetScript("OnLeave")(row)
+    frame:GetScript("OnMouseWheel")(frame, 1)
+    assert(row.entry.link == firstLink)
+    settings.lockList = true
+    local tab = LootRollsPlusHistoryTab
+    tab:GetScript("OnClick")(tab)
+    local handle = LootRollsPlusHistoryResizeGrip
+    assert(not handle:IsShown())
+    handle:GetScript("OnMouseUp")(handle, "RightButton")
+    assert(settings.windowHeight == 51)
+    tab:GetScript("OnClick")(tab)
+    settings.lockList, settings.windowHeight = false, nil
+    frame:RefreshListLayout()
+end
 local width = frame:GetWidth()
 assert(frame.resizeBounds[1] < width and frame.resizeBounds[3] > width and frame.resizeBounds[2] == 51)
 do
@@ -1787,14 +1820,23 @@ fire("PLAYER_ENTERING_WORLD", false, false)
 assert(leftCard.tooltipLink == cloth and not rightCard.tooltipLink)
 contains(rightCard.value, "Equipment slot is empty")
 local cachedOffHand = "|cff00ff00|Hitem:4322::::::::|h[Equipped offhand]|h|r"
+ITEM_MOD_AGILITY_SHORT = "Agility"
+function C_Item.GetItemStats(link)
+    if link == cloth then return {ITEM_MOD_AGILITY_SHORT = 8} end
+    if link == equipped then return {ITEM_MOD_AGILITY_SHORT = 5} end
+    if link == cachedOffHand then return {ITEM_MOD_AGILITY_SHORT = 10} end
+end
 comparisonRow.entry.inspections.Self = {class = "PALADIN", guid = "Player-Test", count = 2, links = {[2] = cachedOffHand}}
 fire("PLAYER_ENTERING_WORLD", false, false)
 assert(leftCard.tooltipLink == cloth and rightCard.tooltipLink == cachedOffHand)
+contains(leftCard.footer, "-2 Agility")
 assert(not rightCard.value, "an available item must replace the unavailable message")
 comparisonRow.entry.inspections.Self = {class = "PALADIN", guid = "Player-Test", count = 2, links = {equipped, cachedOffHand}}
 fire("PLAYER_ENTERING_WORLD", false, false)
 assert(rightCard.tooltipLink == equipped)
 contains(rightCard.footer, "1/2")
+contains(leftCard.footer, "+3 Agility")
+assert(#leftCard.doubleLines == 2, "stat changes must preserve vendor and auction prices")
 do
     local down, up = rightCard:GetScript("OnMouseDown"), rightCard:GetScript("OnMouseUp")
     up(rightCard, "LeftButton")
@@ -1816,6 +1858,7 @@ fire("PLAYER_ENTERING_WORLD", false, false)
 rightCard:GetScript("OnMouseUp")(rightCard, "LeftButton")
 assert(leftCard.tooltipLink == cloth and rightCard.tooltipLink == cachedOffHand)
 contains(rightCard.footer, "2/2")
+contains(leftCard.footer, "-2 Agility")
 fire("PLAYER_ENTERING_WORLD", false, false)
 assert(rightCard.tooltipLink == cachedOffHand, "refreshing the same comparison must retain the selected slot")
 comparisonRow.entry.inspections.Self = {class = "PALADIN", guid = "Player-Test", count = 2,
@@ -1826,6 +1869,8 @@ rightCard:GetScript("OnMouseDown")(rightCard, "LeftButton")
 rightCard:GetScript("OnMouseUp")(rightCard, "LeftButton")
 contains(rightCard.value, "Equipment slot is empty")
 contains(rightCard.value, "1/2")
+assert(not leftCard.footer and #leftCard.doubleLines == 2, "empty slots must clear stale differences only")
+C_Item.GetItemStats, ITEM_MOD_AGILITY_SHORT = nil, nil
 comparisonRow.entry.inspections.Self = savedEquipment
 fire("PLAYER_ENTERING_WORLD", false, false)
 assert(rightCard.tooltipLink == equipped)
@@ -2511,7 +2556,7 @@ LootRollsPlusCharDB.days = {[shortDate] = shortEntries, [17] = "invalid"}
 loadAddon(true)
 local recoveredHeight = LootRollsPlusFrame:GetHeight()
 history = openHistory()
-assert(not LootRollsPlusDB.historyHeight and not LootRollsPlusDB.windowHeight and history:GetHeight() == recoveredHeight)
+assert(not LootRollsPlusDB.historyHeight and not LootRollsPlusDB.windowHeight and history:GetHeight() == math.max(153, recoveredHeight))
 assert(LootRollsPlusDB.maxDays == 365 and LootRollsPlusCharDB.days[shortDate] == shortEntries)
 assert(nextVisibleRow(LootRollsPlusHistoryScroll.scrollChild).entry == shortEntries[1])
 assert(shortEntries[#shortEntries].link ~= "bad link")
@@ -5402,6 +5447,33 @@ do
         fire("GROUP_JOINED", 1, "Party-E")
         recent()
         assert(#char.days[date("%Y-%m-%d", wallTime)] == 1)
+        local function press(btn) btn:GetScript("OnClick")(btn) end
+        db.windowHeight = 51
+        for key = 9920, 9922 do record(key, true) end
+        recent(9922)
+        assert(LootRollsPlusMoreRolls:IsShown() and LootRollsPlusFrame.moreLabel == "+2")
+        press(LootRollsPlusMoreRolls)
+        recent(9922, 9921, 9920)
+        press(LootRollsPlusMoreRolls)
+        recent(9922)
+        press(LootRollsPlusQuickCompact)
+        assert(db.compactItems)
+        press(LootRollsPlusQuickCompact)
+        local winner = {playerName = "Self", playerClass = "PALADIN", playerGUID = "Player-Test", state = 3, roll = 94}
+        drops[9922].rollInfos, drops[9922].winner = {winner}, winner
+        local oldPlay, played = PlaySound, 0
+        PlaySound = function() played = played + 1 end
+        db.winSound = true
+        for i = 1, 2 do fire("LOOT_HISTORY_UPDATE_DROP", 20, 9922) end
+        PlaySound = oldPlay
+        assert(played == 1, "expected one win sound, got " .. played)
+        db.freshGroup = false
+        press(LootRollsPlusSummaryTab)
+        local summary = LootRollsPlusHistory.summary
+        assert(summary:IsVisible() and summary.lines[2]:IsShown())
+        fire("GROUP_JOINED", 1, "Party-F")
+        assert(not summary:IsShown(), "new group must clear visible totals")
+        press(LootRollsPlusHistoryTab)
     end
     verifyRecentGroups()
 end

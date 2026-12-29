@@ -61,6 +61,18 @@ None|Keiner|Ninguno|Aucune|Nessuno|Nenhuma|없음|无|無|なし
 Thin|Dünn|Fino|Fine|Sottile|Fina|얇게|细|細|細い
 Thick|Dick|Grueso|Épaisse|Spesso|Grossa|두껍게|粗|粗|太い
 Reset appearance|Ansicht zurücksetzen|Restablecer aspecto|Rétablir l’apparence|Ripristina aspetto|Restaurar aparência|모양 초기화|重置外观|重設外觀|外観をリセット
+Reset size|Größe zurücksetzen|Restablecer tamaño|Rétablir la taille|Ripristina dimensioni|Restaurar tamanho|크기 초기화|重置大小|重設大小|サイズをリセット
+Style|Darstellung|Estilo|Style|Stile|Estilo|스타일|样式|樣式|スタイル
+Header on hover|Titel bei Mauskontakt|Título al pasar el ratón|En-tête au survol|Titolo al passaggio|Título sob o cursor|마우스 오버 시 제목 표시|悬停时显示标题栏|滑鼠移入時顯示標題列|ホバー時に見出しを表示
+Darken on hover|Bei Mauskontakt abdunkeln|Oscurecer al pasar el ratón|Assombrir au survol|Scurisci al passaggio|Escurecer sob o cursor|마우스 오버 시 어둡게|悬停时加深背景|滑鼠移入時加深背景|ホバー時に暗くする
+Quality color|Qualitätsfarbe|Color de calidad|Couleur de qualité|Colore qualità|Cor da qualidade|품질 색상|品质颜色|品質顏色|品質の色
+Lock window|Fenster fixieren|Fijar ventana|Verrouiller|Blocca finestra|Fixar janela|창 잠금|锁定窗口|鎖定視窗|ウィンドウ固定
+Win sound|Gewinnton|Sonido al ganar|Son de victoire|Suono di vittoria|Som de vitória|획득 효과음|获胜音效|獲勝音效|獲得音
+Listen|Anhören|Escuchar|Écouter|Ascolta|Ouvir|미리 듣기|试听|試聽|試聴
+Summary|Übersicht|Resumen|Bilan|Riepilogo|Resumo|요약|汇总|摘要|概要
+No winners yet|Noch keine Gewinner|Aún no hay ganadores|Aucun gagnant pour le moment|Ancora nessun vincitore|Ainda sem vencedores|아직 당첨자 없음|暂无获胜者|暫無獲勝者|まだ獲得者はいません
+Compact list|Kompakte Liste|Lista compacta|Liste compacte|Elenco compatto|Lista compacta|간략 목록|紧凑列表|精簡清單|コンパクトリスト
+Active rolls|Laufende Würfe|Tiradas activas|Jets en cours|Tiri in corso|Rolagens ativas|진행 중인 주사위|正在掷骰|擲骰中|ロール中
 Clear|Löschen|Borrar|Effacer|Cancella|Limpar|삭제|清空|清除|消去
 Cancel|Abbrechen|Cancelar|Annuler|Annulla|Cancelar|취소|取消|取消|キャンセル
 Rolling...|Würfeln…|Tirando…|Jets en cours…|Tiro in corso…|Rolando…|주사위 굴리는 중...|掷骰中…|擲骰中…|ロール中…

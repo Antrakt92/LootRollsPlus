@@ -563,9 +563,8 @@ local function noteSpelling(pair, dropIndex, name, choice, won)
     pair.dropIndex, pair.name, pair.choice, pair.wasWinner = dropIndex, name, choice, won
 end
 
-function History.VisitStats(days, keys, visit, firstDay, participantGUID)
+local function collectStats(days, keys, visit, firstDay, participantGUID)
     local rows, players = {}, {}
-    if not visit then return rows, players end
     local pairsByGUID, unconfirmed, dropIndex = {}, {}, 0
     local function record(entry, name, roll, won)
         local choice = voteType(entry, roll, won)
@@ -603,7 +602,7 @@ function History.VisitStats(days, keys, visit, firstDay, participantGUID)
         if keys[i] < firstDay then break end
         for _, entry in ipairs(days[keys[i]]) do
             local run = entry.visit
-            if run and run.id == visit.id and run.startedAt == visit.startedAt then
+            if not visit or (run and run.id == visit.id and run.startedAt == visit.startedAt) then
                 dropIndex = dropIndex + 1
                 local roster, winner = votes(entry)
                 for name, roll in pairs(roster or {}) do
@@ -646,6 +645,24 @@ function History.VisitStats(days, keys, visit, firstDay, participantGUID)
         return a.name < b.name
     end)
     return rows, players
+end
+
+function History.VisitStats(days, keys, visit, firstDay, participantGUID)
+    if not visit then return {}, {} end
+    return collectStats(days, keys, visit, firstDay, participantGUID)
+end
+
+function History.GroupWins(entries, participantGUID)
+    local rows = collectStats({entries}, {1}, nil, 1, participantGUID)
+    local winners = {}
+    for _, row in ipairs(rows) do
+        if row.won > 0 then winners[#winners + 1] = row end
+    end
+    table.sort(winners, function(a, b)
+        if a.won ~= b.won then return a.won > b.won end
+        return a.name < b.name
+    end)
+    return winners
 end
 
 local searchLower = {}

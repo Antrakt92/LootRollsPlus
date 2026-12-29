@@ -53,6 +53,41 @@ local weaponSlots = {
 
 local clean = addon.CleanValue
 
+-- GetItemStats returns client-localized global string keys. Missing metadata
+-- must not turn every stat on the other item into a gain or loss.
+local function collectStats(link, direction, totals)
+    local stats = clean(addon.ReadAPI(C_Item and C_Item.GetItemStats, link), "table")
+    if not stats then return end
+    local found = false
+    for token, value in pairs(stats) do
+        if not clean(token, "string") or not clean(value, "number") then return end
+        if token:match("^ITEM_MOD_[A-Z0-9_]+$") or token:match("^RESISTANCE%d_NAME$") then
+            totals[token] = (totals[token] or 0) + direction * value
+            found = true
+        end
+    end
+    return found
+end
+
+function Gear.StatChanges(drop, equipped)
+    if not addon.GetLootItemID(equipped) or not addon.GetLootItemID(drop) or drop == equipped then return end
+    local totals = {}
+    if not collectStats(drop, 1, totals) or not collectStats(equipped, -1, totals) then return end
+    local parts = {}
+    for token, delta in pairs(totals) do
+        local label = clean(_G[token], "string")
+        if label and label ~= "" and not label:find("%%") and addon.IsFiniteNumber(delta) and math.abs(delta) >= 0.005 then
+            local amount = ("%+.2f"):format(delta):gsub("0+$", ""):gsub("[.,]$", "")
+            local color = delta > 0 and "|cff55dd77" or "|cffff6868"
+            parts[#parts + 1] = color .. amount .. " " .. label .. "|r"
+        end
+    end
+    if #parts > 0 then
+        table.sort(parts)
+        return table.concat(parts, "  ")
+    end
+end
+
 local function hasClass(mask, classBit)
     return math.floor(mask / classBit) % 2 == 1
 end

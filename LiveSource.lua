@@ -117,12 +117,24 @@ local function updateObservationStart(observation, id, historyTime, duration, al
     local remaining = number(read(_G.GetLootRollTimeLeft, id))
     if fullDuration and remaining and remaining > 0 and remaining <= fullDuration and fullDuration <= 180000 then
         observation.start = historyTime - (fullDuration - remaining) / 1000
+        observation.fullDuration = fullDuration
         observation.provisionalStart = nil
         return remaining
     elseif allowFallback and not observation.start then
         -- START can reach us after the popup has already begun counting down.
         observation.start, observation.provisionalStart = historyTime, true
     end
+end
+
+-- The native prompt and its APIs may disappear immediately after voting.
+-- Retain timing only for this occurrence, independently of roll attribution.
+local function rememberTimer(observation, id, clock, remaining, fallback)
+    if not clock or not remaining or remaining <= 0 or remaining > 180000 then return end
+    local api = clean(_G.C_Loot, "table")
+    local duration = observation.fullDuration or (api and number(read(api.GetLootRollDuration, id))) or number(fallback)
+    if not duration or remaining > duration or duration > 180000 then return end
+    observation.timerEnd = clock + remaining / 1000
+    observation.timerDuration = duration / 1000
 end
 
 local function confirmedStart(observation)
@@ -172,6 +184,7 @@ local function sameSnapshot(a, b)
     for i, old in ipairs(a) do
         local new = b[i]
         if old.id ~= new.id or old.generation ~= new.generation or old.anchor ~= new.anchor or old.detached ~= new.detached or old.link ~= new.link
+            or old.timerEnd ~= new.timerEnd or old.timerDuration ~= new.timerDuration
             or old.ambiguous ~= new.ambiguous or old.allPassed ~= new.allPassed or old.finished ~= new.finished
             or old.hasHistory ~= new.hasHistory or not samePlayer(old.winner, new.winner)
             or #old.rolls ~= #new.rolls then return false end
@@ -520,6 +533,9 @@ end
 local function carryAnchorChoice(previous, replacement, now, remaining)
     if previous.recheckStart ~= "anchor" or not previous.anchorChoice or not now or not remaining then return end
     replacement.promptDeadline = now + remaining / 1000
+    if replacement.fullDuration then
+        replacement.timerEnd, replacement.timerDuration = replacement.promptDeadline, replacement.fullDuration / 1000
+    end
     replacement.selectionUntil = previous.selectionUntil
     replacement.promptCancelConsumed = previous.promptCancelConsumed
     replacement.lastPromptBounds = previous.lastPromptBounds
@@ -951,10 +967,11 @@ function Source:Refresh(scanHistory)
             if observation then
                 active[#active + 1] = { id = id, anchor = anchor, observation = observation }
                 anchored[id] = true
-                if not observation.promptDeadline then
+                if not observation.promptDeadline or not observation.timerEnd then
                     local remaining = number(read(_G.GetLootRollTimeLeft, id))
                     if remaining and remaining > 0 and remaining <= 180000 then
-                        observation.promptDeadline = now + remaining / 1000
+                        observation.promptDeadline = observation.promptDeadline or now + remaining / 1000
+                        if not observation.timerEnd then rememberTimer(observation, id, clock, remaining, anchor.rollTime) end
                     end
                 end
             end
@@ -1079,13 +1096,17 @@ function Source:Refresh(scanHistory)
         -- A proven result belongs to this popup generation, even if a later read masks it.
         if candidate and candidate.finished then observation.finished = true end
         local finished = hasProvenCompletion(observation)
+        local timerEnd = observation.timerEnd
+        if observation.recheckStart or observation.linkUnconfirmed or missingIdentity then timerEnd = nil end
         local row = observation.rendered
         if not row or row.anchor ~= item.anchor or row.detached ~= item.detached or row.link ~= observation.link
+            or row.timerEnd ~= timerEnd
             or row.ambiguous ~= ambiguous or row.finished ~= finished or observation.renderedFrom ~= candidate then
             -- Keep transient UI tied to this occurrence even when the native ID and item are reused.
             observation.generation = observation.generation or {}
             row = {
                 id = item.id, generation = observation.generation, anchor = item.anchor, detached = item.detached, link = observation.link,
+                timerEnd = timerEnd, timerDuration = observation.timerDuration,
                 rolls = {}, allPassed = false, ambiguous = ambiguous, finished = finished,
             }
             if candidate then
@@ -1366,6 +1387,7 @@ function Source:OnEvent(event, first, second, replay)
                 if geometryChanged(observation, prompt) and observation.rendered then self.forceRefresh = true end
                 if observation.lastPromptBounds and not observation.promptDeadline then
                     observation.promptDeadline = now + countdown / 1000
+                    rememberTimer(observation, id, now, countdown, second)
                 end
             end
             observation.seenAt = now

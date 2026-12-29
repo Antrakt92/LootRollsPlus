@@ -32,6 +32,9 @@ do
     local days = {[old] = {drop(2, "Ёж", "greed"), first},
         [day] = {second, pass, pending, overlap, duplicate, drop(3, "Bear", "greed")}}
     local rows, byName = History.VisitStats(days, keys, run, old)
+    local wins = History.GroupWins({first, second, pass, pending, overlap, duplicate})
+    assert(#wins == 2 and wins[1].name == "Tank" and wins[1].won == 2 and wins[2].needWon == 1)
+    assert(#History.GroupWins({}) == 0)
     assert(#rows == 3 and not byName.Twin and byName.Tank.won == 3)
     local mage = byName["Ёж"]
     assert(mage.need == 2 and mage.won == 1 and mage.needWon == 1 and mage.pass == 1 and mage.greed == 0)

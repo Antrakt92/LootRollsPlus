@@ -25,6 +25,15 @@ local function copyPlayer(raw)
         guid = raw.guid, namesake = raw.namesake, demoEquipped = raw.demoEquipped }
 end
 
+function ns.LiveTimeFraction(entry, now)
+    if entry.demo then return entry.demoFraction end
+    local deadline, duration = entry.timerEnd, entry.timerDuration
+    if not ns.IsFiniteNumber(now) or not ns.IsFiniteNumber(deadline) or not ns.IsFiniteNumber(duration)
+        or duration <= 0 or duration > 180 then return end
+    local left = deadline - now
+    if left > 0 and left <= duration then return left / duration end
+end
+
 function ns.BuildLiveRolls(rolls, warning, hasSlot)
     local entries = {}
     local units, levels
@@ -99,6 +108,11 @@ function ns.BuildLiveRolls(rolls, warning, hasSlot)
             winner = winner, allPassed = raw.allPassed, ambiguous = raw.ambiguous,
             hasHistory = raw.hasHistory, demo = raw.demo, canInspect = canInspect,
         }
+        if not (raw.finished or raw.allPassed or winner or raw.ambiguous) then
+            entries[i].timerEnd = ns.CleanValue(raw.timerEnd, "number")
+            entries[i].timerDuration = ns.CleanValue(raw.timerDuration, "number")
+            entries[i].demoFraction = raw.demo and raw.demoFraction
+        end
     end
     return entries
 end
@@ -160,6 +174,7 @@ function ns.LiveRollDemo(raid, step)
                 roll = roll, isSelf = j == size, demoEquipped = item.equipped and item.equipped[class] }
         end
         rolls[i] = { id = i, name = item.name, icon = item.icon, link = item.link,
+            demoFraction = math.max(0.1, 1 - step / (raid and 42 or 5) - (i - 1) * 0.06),
             rolls = players, hasHistory = true, demo = true, demoHasSlot = item.equipped ~= nil }
     end
     return rolls

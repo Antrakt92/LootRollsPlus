@@ -619,6 +619,8 @@ for _, scenario in ipairs({"vote", "early cancel", "cancel", "hidden", "masked",
     if scenario == "vote" or scenario == "early cancel" then
         local row = expect(live, id)
         assert(row.detached and row.detached.left == 300 and #row.rolls == 2, scenario)
+        assert(row.timerEnd and row.timerEnd > clock + 59 and row.timerDuration == 60,
+            "a fast vote must retain the validated deadline after the prompt disappears")
         current.winner = need
         emit("LOOT_HISTORY_UPDATE_DROP", 77, 6011)
         advance()
@@ -2902,4 +2904,20 @@ for _, scenario in ipairs({"refresh", "START", "second anchor"}) do
     end
 end
 
+do
+    reset()
+    local prompt = positionedPopup(9091, clock - 15)
+    local original = GetLootRollTimeLeft
+    GetLootRollTimeLeft = function() return secret end
+    local live = newSource()
+    assert(not expect(live, 9091).timerEnd)
+    GetLootRollTimeLeft = function() return 180001 end
+    advance(0.3)
+    assert(not expect(live, 9091).timerEnd)
+    GetLootRollTimeLeft = original
+    advance(0.3)
+    local current = expect(live, 9091)
+    assert(current.timerEnd == 545 and current.timerDuration == 60, "a late timer must use the actual countdown")
+    prompt:Hide()
+end
 print("Live source timing, attribution, privacy, and lifecycle tests passed")
