@@ -64,13 +64,19 @@ function ItemRequests:DeferWarning(link, class)
     end
 end
 
+local function takeDeferred(self)
+    if self.deferredCount == 0 then return end
+    local deferred = self.deferred
+    self.deferred, self.deferredCount = {}, 0
+    return deferred
+end
+
 function ItemRequests:KeepLiveWarnings()
     -- A metadata-only redraw cannot rebuild the queue below.
     if self.metadataOnly then return end
     self.nextRow = nil
-    if self.deferredCount == 0 then return end
-    local deferred = self.deferred
-    self.deferred, self.deferredCount = {}, 0
+    local deferred = takeDeferred(self)
+    if not deferred then return end
     -- Recent and History rows will queue their own warnings during this redraw.
     for _, roll in ipairs(self.view.liveRolls()) do
         local class = deferred[roll.link]
@@ -191,9 +197,8 @@ end
 function ItemRequests:RetryWarnings()
     if not self.view.worldReady() or not self:HasRoom() then return end
     if self.nextRow then self:RefillHistory() end
-    if self.deferredCount == 0 then return end
-    local deferred = self.deferred
-    self.deferred, self.deferredCount = {}, 0
+    local deferred = takeDeferred(self)
+    if not deferred then return end
     -- Request deferred visible links without redrawing all the timed-out rows.
     for link, class in pairs(deferred) do
         if self.view.isShown(link) then

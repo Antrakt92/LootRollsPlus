@@ -4,7 +4,7 @@ local Label = display.Label
 local finite = ns.IsFiniteNumber
 
 function ns.CreateHistoryView(ui, main)
-    local histBtn, summaryBtn, grip = ui.histBtn, main.summaryButton, ui.grip
+    local histBtn, summaryBtn = ui.histBtn, main.summaryButton
     local histRows, dayKeys, pendingItems = ui.historyRows, ui.dayKeys, ui.items
     local L, ROW_H = ui.labels, ui.rowHeight
     local HISTORY_WIDTH, HISTORY_MIN_HEIGHT = 430, 128
@@ -785,8 +785,6 @@ function ns.CreateHistoryView(ui, main)
         self.closeSearch()
         self.expandedVisit = nil
         main:LeaveAuxiliary()
-        grip:SetShown(not ui.db.lockList)
-        if main:IsShown() then ui.UpdateVisibility() end
     end)
     hist:SetScript("OnEvent", function(self)
         ui.DismissOutside(self, function(focus) return ui.OwnsComparison(self, focus) end)

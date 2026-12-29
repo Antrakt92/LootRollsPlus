@@ -282,10 +282,6 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         end)
         main.more:SetScript("OnLeave", ui.ReleaseTooltip)
         main.more:SetScript("OnHide", ui.ReleaseTooltip)
-        main.rule = main:CreateTexture(nil, "BORDER")
-        main.rule:SetPoint("TOPLEFT", 5, -20)
-        main.rule:SetPoint("TOPRIGHT", -5, -20)
-        main.rule:SetHeight(1)
         function main:SyncHover(force)
             local over = ns.CleanValue(ns.ReadAPI(self.IsMouseOver, self), "boolean") == true
             if force or self.lastHover ~= over then
@@ -362,7 +358,6 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         self.auxWidth, self.auxMin, self.auxResizable = width, minHeight, minWidth ~= nil
         self.minWidth, self.maxWidth = minWidth, maximum
         self:SetScript("OnUpdate", nil)
-        self.summaryButton:Show()
         self.context:Hide()
         self.quick:Hide()
         self.more:Hide()
@@ -414,6 +409,8 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
             self:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", unpack(self.listAnchor))
             self.listAnchor = nil
         end
+        self.resize:SetShown(not ui.db.lockList)
+        if self:IsShown() then ui.UpdateVisibility() end
     end
 
     function main:SaveListPosition()
@@ -488,15 +485,12 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         main.skip, main.hasMore = offset, #latest > limit
         main:UpdateShortcut(active - math.min(limit, math.max(0, active - offset)))
         main.quick:Show()
-        main.summaryButton:Show()
         main.rule:Show()
         main:SyncHover(true)
         main:SetScript("OnUpdate", ui.db.hoverShade and main.WatchHover or nil)
-        if main.resize then
-            local size = ui.db.compactItems and 10 or 15
-            main.resize:SetSize(size, size)
-            main.resize:SetShown(not ui.db.lockList)
-        end
+        local size = ui.db.compactItems and 10 or 15
+        main.resize:SetSize(size, size)
+        main.resize:SetShown(not ui.db.lockList)
         local visible = math.min(limit, #latest)
         local visit = latest[1] and latest[1].visit
         main.context:SetShown(not ui.db.compactItems and visit and visit.name ~= nil or false)
@@ -644,10 +638,9 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         return handle
     end
 
-    local grip = CreateResizeGrip(main, "LootRollsPlusResizeGrip")
-    main.resize = grip
+    main.resize = CreateResizeGrip(main, "LootRollsPlusResizeGrip")
     local function HideMainList()
-        grip:Hide()
+        main.resize:Hide()
         for _, row in ipairs(mainRows) do row:Hide() end
     end
 
@@ -695,7 +688,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
 
     ui.CreateResizeGrip, ui.PaintButton, ui.TextButton = CreateResizeGrip, PaintButton, TextButton
     ui.HideMainList, ui.DismissOutside = HideMainList, DismissOutside
-    ui.histBtn, ui.optBtn, ui.grip = histBtn, optBtn, grip
+    ui.histBtn, ui.optBtn = histBtn, optBtn
     ui.ApplyWindowHeight, ui.KeepMainTopRight = ApplyWindowHeight, KeepMainTopRight
     ui.mainWidth = MAIN_WIDTH
     main.DrawList = DrawMain

@@ -331,6 +331,12 @@ local function coversText(font, needs, text)
     return not (needs.koKR and font.id == "do-hyeon")
 end
 
+local function coveringPath(fonts, needs, visible)
+    for _, font in ipairs(fonts) do
+        if coversText(font, needs, visible) and canLoad(font.path) then return font.path end
+    end
+end
+
 fontForText = function(originalPath, text)
     local needs, unknown, visible = textScripts(text)
     if unknown then return exactCoverage(effectiveFace, visible) and effectivePath or originalPath end
@@ -347,30 +353,24 @@ fontForText = function(originalPath, text)
         if code ~= "latin" and code ~= "enUS" and code ~= locale.Client() then native = false; break end
     end
     if native then return originalPath end
-    for _, font in ipairs(gameFonts) do
-        if coversText(font, needs, visible) and canLoad(font.path) then return font.path end
-    end
-    for _, font in ipairs(catalog) do
-        if coversText(font, needs, visible) and canLoad(font.path) then return font.path end
-    end
-    return originalPath
+    return coveringPath(gameFonts, needs, visible) or coveringPath(catalog, needs, visible) or originalPath
 end
 
-local function compatible(font, code)
-    return font and supports(font, code) and supports(font, locale.Client())
+local function usableFont(font, code)
+    return font and supports(font, code) and supports(font, locale.Client()) and canLoad(font.path)
 end
 
 local function resolve(code, id)
     local font = byID[id]
-    if compatible(font, code) and canLoad(font.path) then return true, font.path, font end
+    if usableFont(font, code) then return true, font.path, font end
     if nativeCovers(code) then return true end
     for _, candidate in ipairs(gameFonts) do
-        if candidate.fallback == code and compatible(candidate, code) and canLoad(candidate.path) then
+        if candidate.fallback == code and usableFont(candidate, code) then
             return true, candidate.path, candidate
         end
     end
     for _, candidate in ipairs(catalog) do
-        if compatible(candidate, code) and canLoad(candidate.path) then return true, candidate.path, candidate end
+        if usableFont(candidate, code) then return true, candidate.path, candidate end
     end
     return false
 end
@@ -449,7 +449,7 @@ local function choices(kind)
     local other = {}
     for _, fonts in ipairs({ gameFonts, catalog }) do
         for _, font in ipairs(fonts) do
-            if compatible(font, code) and canLoad(font.path) then
+            if usableFont(font, code) then
                 local group = db.fontFavorites[font.id] == true and list or other
                 group[#group + 1] = { key = font.id, code = code, label = font.name }
             end
@@ -507,7 +507,7 @@ local function compareFonts(owner)
     if not open or not owner:IsVisible() then return false end
     local allowed, items, code = {}, {}, locale.Current()
     for _, font in ipairs(catalog) do
-        if compatible(font, code) and canLoad(font.path) then
+        if usableFont(font, code) then
             items[#items + 1] = { path = font.path, favorite = db.fontFavorites[font.id] == true }
             allowed[font.id] = font
         end

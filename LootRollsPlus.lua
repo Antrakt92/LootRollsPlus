@@ -610,7 +610,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, ...)
                 ui.KeepMainTopRight(nil, true)
                 ui.PlaceHistoryComparison()
             else
-                ui.grip:StopHeightDrag()
+                main.resize:StopHeightDrag()
                 if main.auxWidth then main:EnterAuxiliary(main.auxWidth, main.auxMin) else main.DrawList() end
                 ui.KeepMainTopRight(nil, true)
                 details.Place(main)

@@ -972,6 +972,14 @@ function ns.NewCapture(callbacks)
         return false
     end
 
+    local function addRecent(entries, entry, closedAt, observedAt)
+        if closedAt and observedAt >= closedAt and observedAt - closedAt <= LATE_CHAT_GRACE then
+            entries = entries or {}
+            entries[#entries + 1] = entry
+        end
+        return entries
+    end
+
     local function handleLootChat(message)
         local parsed = parseChat(chatRules, message)
         if not parsed then return end
@@ -984,10 +992,7 @@ function ns.NewCapture(callbacks)
                 if slot.entry.closed then
                     multipleClosed = multipleClosed or closedTarget ~= nil
                     closedTarget = slot
-                    if slot.closedAt and observedAt >= slot.closedAt and observedAt - slot.closedAt <= LATE_CHAT_GRACE then
-                        recentlyClosed = recentlyClosed or {}
-                        recentlyClosed[#recentlyClosed + 1] = slot.entry
-                    end
+                    recentlyClosed = addRecent(recentlyClosed, slot.entry, slot.closedAt, observedAt)
                 else
                     if target or slot.entry.ambiguous then return end
                     target = slot
@@ -1001,10 +1006,7 @@ function ns.NewCapture(callbacks)
         if not target or target.entry.ambiguous then return end
         -- A native result may have already replaced its popup's chat row.
         for slot, completedAt in pairs(nativeCompleted[parsed.identity] or {}) do
-            if observedAt >= completedAt and observedAt - completedAt <= LATE_CHAT_GRACE then
-                recentlyClosed = recentlyClosed or {}
-                recentlyClosed[#recentlyClosed + 1] = slot.entry
-            end
+            recentlyClosed = addRecent(recentlyClosed, slot.entry, completedAt, observedAt)
         end
         local entry = target.entry
         for rollID, pending in pairs(pendingChatLinks) do

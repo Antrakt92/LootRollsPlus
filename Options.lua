@@ -237,7 +237,7 @@ end
 
 function ns.CreateOptions(ui, main, hist, details)
     local L, MAIN_WIDTH = ui.labels, ui.mainWidth
-    local optBtn, grip = ui.optBtn, ui.grip
+    local optBtn, grip = ui.optBtn, main.resize
 
     function main:ToggleOptions()
         if main.options:IsShown() then
@@ -417,7 +417,11 @@ function ns.CreateOptions(ui, main, hist, details)
         end
         local borders = { [0] = {"None", "Нет"}, {"Thin", "Тонкая"}, {"Thick", "Толстая"} }
 
-        local function decorate(panel)
+        local function decorate(panel, ruleLayer)
+            panel.rule = panel:CreateTexture(nil, ruleLayer)
+            panel.rule:SetPoint("TOPLEFT", 5, -20)
+            panel.rule:SetPoint("TOPRIGHT", -5, -20)
+            panel.rule:SetHeight(1)
             panel.band = panel:CreateTexture(nil, "BORDER")
             panel.band:SetPoint("TOPLEFT", 2, -2)
             panel.band:SetPoint("TOPRIGHT", -2, -2)
@@ -432,7 +436,7 @@ function ns.CreateOptions(ui, main, hist, details)
                 end
             end
         end
-        decorate(main)
+        decorate(main, "BORDER")
 
         local function paint(panel, style, auxiliary, hovered)
             local bg = palette[style.listBackground] or palette[1]
@@ -629,11 +633,7 @@ function ns.CreateOptions(ui, main, hist, details)
             ground:SetTexture("Interface\\FrameGeneral\\UI-Background-Marble")
             ground:SetTexCoord(0.1, 0.9, 0.4, 0.57)
             ground:SetVertexColor(0.72, 0.80, 0.88, 0.45)
-            preview.rule = preview:CreateTexture(nil, "ARTWORK")
-            preview.rule:SetPoint("TOPLEFT", 5, -20)
-            preview.rule:SetPoint("TOPRIGHT", -5, -20)
-            preview.rule:SetHeight(1)
-            decorate(preview)
+            decorate(preview, "ARTWORK")
             local title = text(preview)
             title:SetTextColor(0.90, 0.93, 0.95)
             local logo = texture(preview, "Interface\\AddOns\\LootRollsPlus\\media\\addon-icon.png", 16)
@@ -882,8 +882,6 @@ function ns.CreateOptions(ui, main, hist, details)
             optBtn.active = nil
             ui.PaintButton(optBtn)
             main:LeaveAuxiliary()
-            grip:SetShown(not ui.db.lockList)
-            if main:IsShown() then ui.UpdateVisibility() end
         end)
 
         opts:SetScript("OnEvent", function(self) ui.DismissOutside(self) end)
