@@ -2749,6 +2749,49 @@ do
     emitDrop(capture, 995)
     assert(#row == 1 and not row[1].allpassed and row[1].winnerValue == 93)
 end
+-- Reject a disputed victory without discarding changes to participant identity.
+for _, mask in ipairs({"both", "winner", "vote", "roster", "changed"}) do
+    setDrops()
+    local capture = new()
+    capture:Start()
+    local pass = roll("Myself", "WARRIOR", 5)
+    pass.playerGUID = "Player-Other"
+    local item = drop(201, clock, {pass})
+    item.allPassed = true
+    setDrops(item)
+    emitDrop(capture, 201)
+    local saved = row[1]
+    local function guid(_, name) return capture:GetParticipantGUID(saved, name) end
+    local function mine()
+        return ns.History.IsPlayerWin(saved, "Myself Ember", "Myself", "WARRIOR", "Player-Self", guid)
+    end
+    local pending = roll("Myself", "WARRIOR", secret, secret)
+    local vote = roll("Myself", "WARRIOR", secret, secret)
+    if mask == "changed" then
+        pending.playerGUID, vote.playerGUID = "Player-Next", "Player-Next"
+    else
+        if mask == "both" or mask == "winner" then pending.playerGUID = secret end
+        if mask == "both" or mask == "vote" then vote.playerGUID = secret end
+    end
+    local updates = #notices
+    item.allPassed, item.winner, item.rollInfos = secret, pending, mask == "roster" and secret or {vote}
+    emitDrop(capture, 201)
+    assert(saved.allpassed and not saved.winner and saved.rolls[1].type == "pass")
+    assert(#notices > updates and not notices[#notices].new, "identity did not refresh: " .. mask)
+    if mask == "changed" then
+        assert(capture:GetParticipantGUID(saved, "Myself", "invalidate") == "Player-Next")
+    else
+        assert(guid(nil, "Myself") == false, "hidden identity leaked: " .. mask)
+    end
+    local bare = roll("Myself", "WARRIOR", 0, 89)
+    item.allPassed, item.winner, item.rollInfos = false, bare, {bare}
+    emitDrop(capture, 201)
+    assert(guid(nil, "Myself") == false and not mine(), "a name cannot resolve a hidden identity: " .. mask)
+    bare.playerGUID = "Player-Self"
+    emitDrop(capture, 201)
+    assert(mine() and guid(nil, "Myself") == "Player-Self" and saved.winnerValue == 89)
+end
+
 for _, scenario in ipairs({"empty", "confirmed", "matching", "delayed roster", "delayed winner", "pending"}) do
     setDrops()
     local capture = new()

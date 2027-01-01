@@ -85,6 +85,12 @@ local function missingSavedDetails(previous, roll, raw, sameState)
     return false
 end
 
+local function maskParticipant(slot, name)
+    if not name then return end
+    slot.maskedNames = slot.maskedNames or {}
+    slot.maskedNames[name] = true
+end
+
 local function readRolls(rawRolls, stateTypes, previous, resolveLevels, slot, winningRoll, winnerName)
     local playersByGUID, restoredChoiceChanges = slot.playersByGUID, slot.restoredChoiceChanges
     if not clean(rawRolls, "table") then return nil end
@@ -97,10 +103,7 @@ local function readRolls(rawRolls, stateTypes, previous, resolveLevels, slot, wi
             elseif isSecret(raw.playerGUID) then
                 -- The identity can be masked before the choice is readable.
                 local name = rawequal(raw, winningRoll) and winnerName or nonempty(raw.playerName)
-                if name then
-                    slot.maskedNames = slot.maskedNames or {}
-                    slot.maskedNames[name] = true
-                end
+                maskParticipant(slot, name)
             end
         end
     end
@@ -1203,15 +1206,15 @@ function ns.NewCapture(callbacks)
             if restrictedWinner then candidateGUID = false end
             winningRoll = ns.FindWinningLootRoll(raw.rollInfos, winnerName, candidateGUID, winnerClass, slot)
         end
-        local disputedWinner = false
+        local disputedWinner, disputedName
         if (allpassed and winnerInfo) or (entry.allpassed and (winnerInfo or winningRoll)) then
             -- A masked flag cannot weaken a confirmed all-pass result. Require
             -- the same independent evidence as for a contradictory live flag.
             local vote = readRoll(winningRoll, states)
-            if not vote and rollInfos and not next(rollInfos) and winnerName and winnerGUID then
+            if not vote and rollInfos and not next(rollInfos) and winnerName and winnerGUID
+                and not (entry.done and (entry.winner or #entry.rolls > 0)) then
                 -- The winner can precede the roster. Keep a complete result, retry for
                 -- the votes, and never replace a confirmed roster with an empty one.
-                if entry.done and (entry.winner or #entry.rolls > 0) then return false end
                 local result = readRoll(winnerInfo, states)
                 if result and result.value then
                     vote = result
@@ -1219,7 +1222,14 @@ function ns.NewCapture(callbacks)
                 end
             end
             if not vote or vote.type == "pass" or vote.type == "undecided" then
-                if entry.done then return false end
+                if entry.done and not entry.allpassed then return false end
+                if entry.allpassed then
+                    -- Keep the verdict and roster but still refresh identity restrictions.
+                    -- A later name-only read cannot settle this disputed participant.
+                    disputedName = winnerName or (winningRoll and nonempty(winningRoll.playerName))
+                    maskParticipant(slot, disputedName)
+                    allpassed = true
+                end
                 -- Publish a new drop once even if the winner table is masked.
                 winnerInfo, winningRoll, winnerName, winnerGUID = nil, nil, nil, nil
                 disputedWinner = true
@@ -1273,7 +1283,8 @@ function ns.NewCapture(callbacks)
             end
         end
         -- Preserve the last roster as a unit when a masked refresh would discard known votes.
-        local useCurrentRolls = rolls and (rosterComplete or coversRoster(rolls, entry.rolls))
+        local useCurrentRolls = rolls and not (disputedWinner and entry.allpassed)
+            and (rosterComplete or coversRoster(rolls, entry.rolls))
         -- Accept a readable correction immediately, but recheck a shorter list
         -- within this drop's existing retry window. The winner can arrive first.
         local expected = math.max(#entry.rolls, pending and slot.expectedVotes or 0)
@@ -1411,10 +1422,10 @@ function ns.NewCapture(callbacks)
         if slot.maskedNames and not (bindings and bindings[incompleteRoster]) then
             bindings = bindings or {}
             for name in pairs(slot.maskedNames) do
-                if bindings[name] then
-                    slot.maskedNames[name] = nil
-                else
+                if not bindings[name] or (name == disputedName and restrictedWinner) then
                     bindings[name] = false
+                elseif name ~= disputedName then
+                    slot.maskedNames[name] = nil
                 end
             end
             if not next(slot.maskedNames) then slot.maskedNames = nil end
