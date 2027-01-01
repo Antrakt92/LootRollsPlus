@@ -529,7 +529,10 @@ for _, lateFirst in ipairs({true, false}) do
     if not lateFirst then readFirst() end
     start(1931)
     chat("You need " .. link)
+    local readList = C_LootHistory.GetSortedDropsForEncounter
+    C_LootHistory.GetSortedDropsForEncounter = function() end
     advance(0.5)
+    C_LootHistory.GetSortedDropsForEncounter = readList
     if lateFirst then readFirst() end
     local second = row[2]
     assert(second and not second.ambiguous and #second.rolls == 1, "a known past win erased a new Need")
@@ -539,6 +542,56 @@ for _, lateFirst in ipairs({true, false}) do
     advance(3)
     chat("You won " .. link)
     assert(#row == 2 and second.done and second.winner == "Myself" and second.winnerType == "need")
+end
+
+-- The original marker's deadline must not invalidate an exact match that is
+-- already being retried. A first observation after expiry stays separate.
+do
+    setDrops()
+    engine = new()
+    engine:Start()
+    local first = clock
+    start(1932)
+    chat("You need " .. link)
+    chat("You won " .. link)
+    advance(14)
+    local item = drop(1933, first, secret, secret)
+    item.allPassed = secret
+    setDrops(item)
+    emitDrop(engine, 1933)
+    advance(0.5)
+    advance(0.5)
+    local winner = roll("Myself", "WARRIOR", 0, 98)
+    item.rollInfos, item.winner, item.allPassed = {winner}, winner, false
+    advance(0.5)
+    assert(#row == 1 and row[1].winnerValue == 98, "an in-flight match expired during its bounded retry")
+end
+
+for _, outcome in ipairs({"pass", "undecided", "unreadable", "unrelated", "contradiction"}) do
+    setDrops()
+    engine = new()
+    engine:Start()
+    local first = clock
+    start(1934)
+    local passed = outcome == "pass" or outcome == "undecided"
+    if passed then chat("Everyone passed " .. link) else chat("You need " .. link) chat("You won " .. link) end
+    local settled = row[1]
+    advance(4)
+    local me = roll("Myself", "WARRIOR", outcome == "undecided" and 4 or 5)
+    me.playerGUID, me.isWinner = "Player-Self", true
+    local item = drop(1935, first, {me}, me)
+    if not passed then
+        item.winner, item.allPassed = nil, true
+        if outcome == "unreadable" then item.rollInfos = secret end
+        if outcome == "unrelated" then item.rollInfos = {roll("Other", "MAGE", 5)} end
+    end
+    setDrops(item)
+    emitDrop(engine, 1935)
+    assert(#row == 1 and row[1] == settled, "contradictory chat replacement: " .. outcome)
+    if passed then me.state, me.roll = 0, 92 else me.isWinner, item.rollInfos = false, {me} end
+    advance(0.5)
+    assert(#row == 1 and row[1].capture == "history" and (passed and row[1].winnerValue == 92
+        or not passed and row[1].allpassed), "missing verified correction: " .. outcome)
 end
 
 for _, masked in ipairs({"size", "raid"}) do

@@ -725,12 +725,24 @@ function ns.NewCapture(callbacks)
         return nativeSlot.entry.groupID == groupID
     end
 
-    local function blockChatForNative(identity, nativeSlot, encounterDrops)
+    local function canReplaceVerdict(slot, previous, raw)
+        local entry = slot.entry
+        if entry.allpassed then
+            return previous.allpassed or confirmsAllPassed(raw, states, previous)
+        end
+        if not entry.winner then return false end
+        -- An isWinner marker on a Pass or NoRoll cannot reverse all-pass.
+        return not previous.allpassed or (slot.winnerGUID and entry.winnerType)
+    end
+
+    local function blockChatForNative(identity, nativeSlot, encounterDrops, raw, retry)
         local slots = chatByLink[identity]
-        if not slots then return end
-        local candidate, multiple, pending
+        local candidate = retry and retry.matchedChat
+        if candidate and candidate.confirmedSlot ~= nativeSlot then candidate = nil end
+        if not slots and not candidate then return end
+        local multiple, pending, hold
         local now = time()
-        for _, slot in pairs(slots) do
+        for _, slot in pairs(slots or {}) do
             -- A previous group's popup can be the only timestamped observation
             -- before a late native read. Never use countdown tolerance across groups.
             local exactPrevious = groups and not nativeSlot.entry.groupID and slot.entry.groupID
@@ -754,11 +766,16 @@ function ns.NewCapture(callbacks)
         elseif candidate and not nativeSlot.covered and not couldBePredecessor(nativeSlot, candidate.predecessor) then
             local unique = uniqueNativeStart(nativeSlot, candidate.historyStart, candidate.entry.t, encounterDrops,
                 nativeSlot.pendingChat or (candidate.entry.done and now > candidate.expires))
-            if unique ~= false and candidate.entry.done and not (nativeSlot.entry.winner or nativeSlot.entry.allpassed) then
+            if unique == false then
+                if candidate.confirmedSlot == nativeSlot then candidate.confirmedSlot = nil end
+            elseif unique and candidate.entry.done and nativeSlot.startTime == candidate.historyStart then
+                candidate.confirmedSlot = nativeSlot
+            end
+            if unique ~= false and candidate.entry.done and not canReplaceVerdict(nativeSlot, candidate.entry, raw) then
                 -- A matching start identifies the item, not the result. Keep
                 -- the chat verdict until the winner or all-pass is readable.
-                pending = candidate.entry
-                if unique and nativeSlot.startTime == candidate.historyStart then
+                pending, hold = candidate.entry, true
+                if candidate.confirmedSlot == nativeSlot then
                     -- A proven earlier award cannot compete with the next
                     -- popup for the same item, even if its roster is still hidden.
                     stopNativeActivity(nativeSlot)
@@ -787,7 +804,7 @@ function ns.NewCapture(callbacks)
                 end
             end
         end
-        return pending
+        return pending, hold
     end
 
     local function openChatRoll(rollID, duration, link, identity, observedAt, historyStart, deadline, predecessor, groupID, elapsed)
@@ -836,6 +853,15 @@ function ns.NewCapture(callbacks)
         callbacks.onDrop(entry, true)
         _G.C_Timer.After(remainingLifetime, function()
             if chatByID[rollID] == slot then closeChatSlot(slot) end
+            -- Only a read already in flight for this exact generation can
+            -- finish the match after expiry. Never extend the item/ID index.
+            local matched = slot.confirmedSlot
+            if matched and matched.pendingChat then
+                local entry = matched.entry
+                local retries = readRetries[seen[entry.encounterID]]
+                local retry = retries and retries[entry.lootListKey]
+                if retry then retry.matchedChat = slot end
+            end
             removeChatSlot(slot)
         end)
         return slot
@@ -1486,9 +1512,9 @@ function ns.NewCapture(callbacks)
         -- Validate that transfer against this read, including a newly hidden GUID.
         local bindingsChanged = not sameBindings(participantGUIDs[entry], bindings)
         participantGUIDs[entry] = bindings
-        local waiting, pendingChat = slot.pendingChat
+        local waiting, pendingChat, hold = slot.pendingChat
         if fallbackAvailable and not baseline and (isNew or wasActive or slot.expiry or waiting) then
-            pendingChat = blockChatForNative(identity, slot, encounterDrops)
+            pendingChat, hold = blockChatForNative(identity, slot, encounterDrops, raw, retry)
             slot.pendingChat = pendingChat and true
             if pendingChat then complete = false end
         end
@@ -1505,7 +1531,7 @@ function ns.NewCapture(callbacks)
         -- Avoid publishing a second, empty row while waiting for the verdict.
         -- If the list later proves a different drop, publish that row normally.
         if isNew or slot.unpublished then
-            if pendingChat and not (entry.winner or entry.allpassed) then
+            if hold then
                 slot.unpublished = true
                 return false
             end
