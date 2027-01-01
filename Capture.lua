@@ -1204,8 +1204,9 @@ function ns.NewCapture(callbacks)
             winningRoll = ns.FindWinningLootRoll(raw.rollInfos, winnerName, candidateGUID, winnerClass, slot)
         end
         local disputedWinner = false
-        if allpassed and winnerInfo then
-            -- A stale all-pass flag can accompany a corrected, independently confirmed winner.
+        if (allpassed and winnerInfo) or (entry.allpassed and (winnerInfo or winningRoll)) then
+            -- A masked flag cannot weaken a confirmed all-pass result. Require
+            -- the same independent evidence as for a contradictory live flag.
             local vote = readRoll(winningRoll, states)
             if not vote and rollInfos and not next(rollInfos) and winnerName and winnerGUID then
                 -- The winner can precede the roster. Keep a complete result, retry for
@@ -1225,8 +1226,6 @@ function ns.NewCapture(callbacks)
             end
         elseif allpassed and entry.done and not entry.allpassed
             and not confirmsAllPassed(raw, states, entry, slot.winnerGUID) then
-            return false
-        elseif entry.allpassed and winnerInfo and not winnerName and not winningRoll then
             return false
         end
         local presentationWinner = winningRoll

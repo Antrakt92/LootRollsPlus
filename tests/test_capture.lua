@@ -2709,6 +2709,21 @@ do
         and not saved.winnerValue and not saved.winnerType and saved.rolls[1].type == "pass"
         and not mineAfterReload() and #ns.History.GroupWins({saved}) == 0,
         "a complete all-pass correction must replace the old winner in both History and Summary")
+    for _, flag in ipairs({secret, false}) do
+        local disputed = roll("Myself", "WARRIOR", secret, secret)
+        disputed.playerGUID = "Player-Self"
+        item.winner, item.rollInfos, item.allPassed = disputed, {disputed}, flag
+        emitDrop(capture, 994)
+        assert(saved.allpassed and not saved.winner and not saved.rolls[1].isWinner and not mineAfterReload(),
+            "a masked winner cannot turn a confirmed Pass into a win")
+        disputed.state, disputed.isWinner = 5, true
+        emitDrop(capture, 994)
+        assert(saved.allpassed and not saved.winner and not mineAfterReload(), "a Pass cannot win")
+        item.winner = nil
+        emitDrop(capture, 994)
+        assert(saved.allpassed and not saved.winner and #ns.History.GroupWins({saved}) == 0,
+            "a stale winner marker on a Pass cannot overwrite all-pass")
+    end
     winner.playerGUID = "Player-Other"
     item.winner, item.rollInfos, item.allPassed = winner, {winner}, false
     emitDrop(capture, 994)
