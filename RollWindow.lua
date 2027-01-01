@@ -495,6 +495,10 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         minimum = math.min(minimum, maximum)
         local preferred = ui.db.compactItems and (ui.db.compactWidth or 190) or ui.db.windowWidth or MAIN_WIDTH
         local width = math.max(minimum, math.min(maximum, self.dragRows and self:GetWidth() or preferred))
+        if self.dragRows and self:GetWidth() + 0.5 < minimum then
+            -- SetResizeBounds can enlarge the frame before the next sizing event.
+            self.resize.forcedWidth = minimum
+        end
         local minHeight = ListPadding() + ROW_H
         local limit = WindowHeightLimit()
         if self.minHeight ~= minHeight or self.minWidth ~= minimum or self.maxWidth ~= maximum or self.heightLimit ~= limit then
@@ -608,7 +612,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         handle:SetScript("OnMouseDown", function(self, button)
             if button ~= "LeftButton" or not ui.db or ui.db.lockList then return end
             self.dragging = true
-            self.widthDelta = nil
+            self.widthDelta, self.forcedWidth = nil, nil
             self.startHeight, self.startWidth = main:GetHeight(), main:GetWidth()
             self.listDrag = not main.auxWidth and not fitHistory
             self.summaryDrag = main.auxResizable
@@ -645,7 +649,9 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
                 if self.summaryDrag then ApplyWindowHeight() end
             end
             -- Revealing a longer result may raise the minimum width during a vertical drag.
-            if (self.listDrag or self.summaryDrag) and (not self.widthDelta or math.abs(self.widthDelta) > 0.5)
+            local automatic = self.widthDelta and math.abs(self.widthDelta) <= 0.5
+                or (not self.widthDelta and self.forcedWidth and math.abs(main:GetWidth() - self.forcedWidth) <= 0.5)
+            if (self.listDrag or self.summaryDrag) and not automatic
                 and math.abs(main:GetWidth() - self.startWidth) > 0.5 then
                 if self.summaryDrag then
                     main.listWidth = main:GetWidth()

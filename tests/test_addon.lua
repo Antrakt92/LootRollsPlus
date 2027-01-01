@@ -1818,13 +1818,23 @@ do
     druidRow:GetScript("OnEnter")(druidRow)
     assert(GameTooltip:IsOwned(druidRow) and tooltip[1] == cloth)
     druidRow:GetScript("OnLeave")(druidRow)
+    -- Native sizing is used when the client cannot report cursor geometry.
+    -- Only a real width change should replace the user's preferred size.
+    local originalWidth = frame:GetWidth()
+    grip:GetScript("OnMouseDown")(grip, "LeftButton")
+    assert(not grip:GetScript("OnUpdate"))
     druidRow.right.mockGlyphWidth = 19
-    frame:RefreshListLayout()
+    frame:SetHeight(frame:GetHeight() + 17)
+    frame:GetScript("OnSizeChanged")(frame, frame:GetWidth(), frame:GetHeight())
+    assert(frame:GetWidth() > originalWidth)
+    grip:GetScript("OnMouseUp")(grip, "LeftButton")
+    assert(not settings.compactWidth, "native sizing saved an automatically widened result")
     assert(druidRow.right:GetWidth() >= druidRow.right:GetUnboundedStringWidthForText(druidRow.right.value))
     assert(frame:GetWidth() >= druidRow.right:GetWidth() + 8 + 19 + 81 and not settings.compactWidth,
         "a long localized result should enlarge the list without changing the saved width")
     druidRow.right.mockGlyphWidth = nil
     frame:RefreshListLayout()
+    assert(frame:GetWidth() == originalWidth)
     grip:GetScript("OnMouseDown")(grip, "LeftButton")
     frame:SetSize(264.99998, 50.99998)
     frame:GetScript("OnSizeChanged")(frame, 265, 51)
