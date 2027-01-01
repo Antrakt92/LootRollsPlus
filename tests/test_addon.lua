@@ -6963,6 +6963,32 @@ do
     history:Refresh(nil, true)
     assert(history.searchPage == 2 and list:GetVerticalScroll() == 227,
         "My wins lost its position while the player name was unavailable")
+    local oldGUID = UnitGUID
+    UnitGUID = function() return "Player-Test" end
+    local function confirmWin(entry)
+        entry.capture, entry.wonByPlayer = "history", true
+        entry.inspections = {Self = {guid = "Player-Test", atDrop = true, links = {cloth}}}
+    end
+    confirmWin(own[100])
+    history:Refresh(day)
+    function latestNS.GetLootPlayerNames() end
+    history:Refresh(nil, true)
+    assert(nextVisibleRow(list.scrollChild).entry == own[100] and not history.searchNext:IsShown())
+    history:Refresh(day)
+    latestNS.GetLootPlayerNames = names
+    history:Refresh(nil, true)
+    assert(history.searchPage == 2 and list:GetVerticalScroll() == 227,
+        "one remaining confirmed win should not discard the missing page")
+    for i = 81, 99 do confirmWin(own[i]) end
+    function latestNS.GetLootPlayerNames() end
+    history:Refresh(day)
+    assert(history.searchPage == 1 and list:GetVerticalScrollRange() >= 78)
+    list:SetVerticalScroll(78)
+    latestNS.GetLootPlayerNames = names
+    history:Refresh(nil, true)
+    assert(history.searchPage == 1 and list:GetVerticalScroll() == 78,
+        "scrolling the remaining wins should supersede the interrupted position")
+    UnitGUID = oldGUID
     function latestNS.GetLootPlayerNames() return "Other", "Other" end
     history:Refresh(nil, true)
     for _, row in ipairs(list.scrollChild.children) do assert(not row.entry, "search kept another player's results") end

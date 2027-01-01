@@ -276,8 +276,9 @@ function ns.CreateHistoryView(ui, main)
     -- Rows are recycled. Remember the drop and participant under the top
     -- edge, with a pixel fallback if a correction removes them from the list.
     local function ListPosition()
-        if interruptedWins then return interruptedWins end
         local top = scroll:GetVerticalScroll()
+        -- Scrolling the reduced result set takes precedence over recovery.
+        if interruptedWins and interruptedWins.fallbackOffset == top then return interruptedWins end
         local position = {day = selectedDay, visit = hist.expandedVisit, offset = top,
             winsKey = shownWinsKey, page = hist.searchPage, expanded = hist.expandedMatch}
         if top > 0 then
@@ -320,7 +321,7 @@ function ns.CreateHistoryView(ui, main)
             return
         end
         -- The client can temporarily hide the player's identity. Keep just
-        -- the bookmark while My wins is empty, never the old visible rows.
+        -- the bookmark while My wins is incomplete, never the old visible rows.
         interruptedWins = nil
         if position then
             hist.expandedVisit = position.visit
@@ -495,7 +496,6 @@ function ns.CreateHistoryView(ui, main)
         historyEmpty:SetText(empty)
         historyEmpty:SetShown(rowIndex == 0)
         shownWinsKey = rowIndex > 0 and playerKey or nil
-        if rowIndex > 0 then interruptedWins = nil end
         content:SetHeight(math.max(offset, ROW_H))
         return expandedOffset, target or (position and position.offset)
     end
@@ -508,6 +508,7 @@ function ns.CreateHistoryView(ui, main)
             target = math.max(0, math.min(target, scroll:GetVerticalScrollRange()))
             if target ~= scroll:GetVerticalScroll() then scroll:SetVerticalScroll(target) end
         end
+        if interruptedWins then interruptedWins.fallbackOffset = scroll:GetVerticalScroll() end
     end
 
     function hist.ToggleMatch(row)
