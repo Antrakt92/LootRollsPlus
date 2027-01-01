@@ -294,8 +294,9 @@ function ns.CreateHistoryView(ui, main)
         if position and position.day == selectedDay then return position end
     end
 
+    local searchCache
     local function BuildEntries(presentationOnly, position)
-        local isMyWin = ui.NewWinCheck()
+        local isMyWin, playerKey = ui.NewWinCheck(hist.searchTerms and hist.myWins.active)
         if hist.totals then
             ui.ReleaseRows(histRows, 1)
             for _, header in ipairs(visitHeaders) do header:Hide() end
@@ -334,9 +335,9 @@ function ns.CreateHistoryView(ui, main)
         local page, more = hist.searchPage, false
         if hist.searchTerms then
             local first = (page - 1) * SEARCH_PAGE_SIZE + 1
-            local results = presentationOnly and hist.searchResults
-            if results then
-                more = hist.searchMore
+            local results
+            if presentationOnly and searchCache and searchCache.playerKey == playerKey then
+                results, more = searchCache.results, searchCache.more
             else
                 local function search(start)
                     return ns.History.SearchPage(ui.days, dayKeys, hist.searchTerms, start, SEARCH_PAGE_SIZE,
@@ -349,7 +350,7 @@ function ns.CreateHistoryView(ui, main)
                     scroll:SetVerticalScroll(0)
                     results, more = search(1)
                 end
-                hist.searchResults, hist.searchMore = results, more
+                searchCache = { results = results, more = more, playerKey = playerKey }
             end
             for _, result in ipairs(results) do
                 addEntry(result.entry, result.day)
@@ -574,9 +575,7 @@ function ns.CreateHistoryView(ui, main)
             if terms and not hist.searchTerms then hist.datePosition = ListPosition() end
             hist.searchTerms = terms or nil
             changePage(1, not terms and TakeDatePosition())
-            if not terms then
-                hist.searchResults, hist.searchMore = nil, nil
-            end
+            if not terms then searchCache = nil end
         end
 
         needOnly:SetScript("OnClick", function(self)
@@ -601,7 +600,7 @@ function ns.CreateHistoryView(ui, main)
         hist.closeSearch = function()
             closeSearch()
             hist.searchTerms, hist.searchPage = nil, 1
-            hist.searchMemo, hist.searchResults, hist.searchMore = nil, nil, nil
+            hist.searchMemo, searchCache = nil, nil
             hist.searchPrev:Hide()
             hist.searchNext:Hide()
             hist.searchPageText:Hide()

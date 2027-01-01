@@ -174,19 +174,28 @@ local function PlayerClass()
     if ok then return ns.CleanValue(class, "string") end
 end
 
--- Take one player snapshot for a draw, only if a winner needs checking.
--- Never cache a missing or restricted name across updates.
-function ui.NewWinCheck()
-    local read, fullName, firstName, class, playerGUID
+local function PlayerIdentity()
+    local fullName, firstName = ns.GetLootPlayerNames("player")
+    return fullName, firstName, PlayerClass(), ns.CleanValue(ns.ReadAPI(UnitGUID, "player"), "string")
+end
+
+-- Check every row against the same snapshot. A filtered search also
+-- needs the identity before deciding whether its last page is reusable.
+function ui.NewWinCheck(withKey)
+    local read, fullName, firstName, class, playerGUID, key
+    if withKey then
+        fullName, firstName, class, playerGUID = PlayerIdentity()
+        key = table.concat({fullName or "", firstName or "", class or "", playerGUID or ""}, "\0")
+        read = true
+    end
     return function(entry)
         if not entry.done or not entry.winner then return false end
         if not read then
-            fullName, firstName = ns.GetLootPlayerNames("player")
-            playerGUID = ns.CleanValue(ns.ReadAPI(UnitGUID, "player"), "string")
-            class, read = PlayerClass(), true
+            fullName, firstName, class, playerGUID = PlayerIdentity()
+            read = true
         end
         return ns.History.IsPlayerWin(entry, fullName, firstName, class, playerGUID, ParticipantGUID)
-    end
+    end, key
 end
 
 function main:PlayWinSound()

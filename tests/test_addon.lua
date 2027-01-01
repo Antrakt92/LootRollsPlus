@@ -6888,6 +6888,29 @@ do
     latestNS.GetLootPlayerNames = names
     click(history.myWins)
     assert(nextVisibleRow(list.scrollChild).entry)
+    click(history.searchButton)
+    local box = history.searchBox
+    box:SetText("Cloth")
+    box:GetScript("OnEnterPressed")(box)
+    local searchPage, scans = latestNS.History.SearchPage, 0
+    function latestNS.History.SearchPage(...)
+        scans = scans + 1
+        return searchPage(...)
+    end
+    function latestNS.GetLootPlayerNames() end
+    click(history.myWins)
+    for _, row in ipairs(list.scrollChild.children) do assert(not row.entry) end
+    latestNS.GetLootPlayerNames = names
+    history:Refresh(nil, true)
+    assert(scans == 2 and nextVisibleRow(list.scrollChild).entry,
+        "search kept an empty My wins page after the player name returned")
+    history:Refresh(nil, true)
+    assert(scans == 2, "stable My wins redrew the entire search")
+    function latestNS.GetLootPlayerNames() return "Other", "Other" end
+    history:Refresh(nil, true)
+    for _, row in ipairs(list.scrollChild.children) do assert(not row.entry, "search kept another player's results") end
+    latestNS.History.SearchPage = searchPage
+    latestNS.GetLootPlayerNames = names
     click(LootRollsPlusHistoryTab)
     for _, row in ipairs(list.scrollChild.children) do assert(not row.entry, "closed History retained archived data") end
 end
