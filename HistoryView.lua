@@ -382,12 +382,13 @@ function ns.CreateHistoryView(ui, main)
                 results, more = search((page - 1) * SEARCH_PAGE_SIZE + 1)
                 if #results == 0 and page > 1 then
                     page = 1
-                    position = nil
                     scroll:SetVerticalScroll(0)
                     results, more = search(1)
                 end
                 searchCache = { results = results, more = more, playerKey = playerKey }
             end
+            -- A cached first page must not inherit the missing page's scroll.
+            if position and position.page ~= page then position = nil end
             hist.searchPage = page
             for _, result in ipairs(results) do
                 addEntry(result.entry, result.day)

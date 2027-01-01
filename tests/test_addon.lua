@@ -7046,6 +7046,13 @@ do
     function latestNS.GetLootPlayerNames() end
     history:Refresh(day)
     assert(history.searchPage == 1 and list:GetVerticalScrollRange() >= 78)
+    for i = 1, 2 do
+        assert(list:GetVerticalScroll() == 0, "a missing second page moved the remaining wins")
+        history:Refresh(nil, true)
+        assert(list:GetVerticalScroll() == 0, "refresh applied the second page offset to the first")
+        click(LootRollsPlusOptionsTab)
+        click(LootRollsPlusOptionsTab)
+    end
     list:SetVerticalScroll(78)
     latestNS.GetLootPlayerNames = names
     history:Refresh(nil, true)
