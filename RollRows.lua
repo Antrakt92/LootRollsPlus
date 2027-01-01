@@ -28,29 +28,11 @@ function ns.CreateRollRows(ui, pendingItems, L, ROW_H, ParticipantGUID, IsActive
         return display.ChoiceText(rollType, value) or Label("Result unavailable", "Результат неизвестен")
     end
 
-    local function WinnerVote(e)
-        if not e.winner or e.stale or e.ambiguous or e.allpassed then return end
-        local marked, match, multiple
-        for _, roll in ipairs(e.rolls) do
-            if roll.isWinner then
-                if marked or roll.name ~= e.winner then return end
-                marked = roll
-            elseif roll.name == e.winner then
-                multiple = match ~= nil
-                match = roll
-            end
-        end
-        if not marked and multiple then return end
-        local vote = marked or match
-        if not vote then return ns.History.WinnerAlias(e, ParticipantGUID) end
-        if not ns.History.ConflictsWithWinner(e, vote) then return vote end
-    end
-
     local function ParticipantLines(e)
         local sorted = {}
-        local vote = WinnerVote(e)
+        local vote, duplicate = ns.History.WinnerVote(e, ParticipantGUID)
         for _, r in ipairs(e.rolls) do
-            if r ~= vote and ns.History.IsCurrentVote(e, r) then sorted[#sorted + 1] = r end
+            if r ~= vote and r ~= duplicate and ns.History.IsCurrentVote(e, r) then sorted[#sorted + 1] = r end
         end
         local winnerRoll
         if e.winner then
@@ -200,7 +182,7 @@ function ns.CreateRollRows(ui, pendingItems, L, ROW_H, ParticipantGUID, IsActive
         if e.ambiguous then return Label("Overlapping rolls", "Совпавшие розыгрыши") end
         if e.allpassed and not e.winner then return "|cff909090" .. L.allPassed .. "|r" end
         if e.winner or e.winnerType then
-            local result = ns.History.WinnerResult(e, WinnerVote(e))
+            local result = ns.History.WinnerResult(e, ns.History.WinnerVote(e, ParticipantGUID))
             return ui.RollText(result.type, result.value), CheckGear(e, result), e.winner, result.class
         end
         local counts, needCount = {}, 0
@@ -294,7 +276,7 @@ function ns.CreateRollRows(ui, pendingItems, L, ROW_H, ParticipantGUID, IsActive
         end
     end
 
-    function ui.FillRow(row, e, caption, participant)
+    function ui.FillRow(row, e, ownWin, caption, participant)
         local changed = row.entry ~= e
         row.entry = e
         row.participant = participant
@@ -306,7 +288,7 @@ function ns.CreateRollRows(ui, pendingItems, L, ROW_H, ParticipantGUID, IsActive
         if r then row.rim:SetColorTexture(r, g, b, 0.85) end
         row.rim:SetShown(r ~= nil)
         local live = IsActive(e)
-        local won = not participant and e.done and e.winner and ns.IsMyWin(e)
+        local won = ownWin and not participant
         if won then
             row.stripe:SetColorTexture(0.98, 0.75, 0.32, 0.10)
             row.mark:SetColorTexture(1, 0.80, 0.43)

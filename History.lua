@@ -204,6 +204,16 @@ function History.NormalizeDays(days, dateKey)
     return maxVisitID, maxGroupID
 end
 
+-- Late observations can precede existing rows. Keep arrival order within a second.
+function History.InsertChronological(rows, entry)
+    local i = #rows + 1
+    while i > 1 and rows[i - 1].t > entry.t do
+        rows[i] = rows[i - 1]
+        i = i - 1
+    end
+    rows[i] = entry
+end
+
 -- Group membership is independent of dungeon visits and of the display option.
 -- Only the current group's rows are indexed. The archive owns the actual entries.
 function History.NewGroups(charDB, archivedID)
@@ -294,13 +304,7 @@ function History.NewGroups(charDB, archivedID)
 
     function current:Add(entry)
         if not self.id or entry.groupID ~= self.id then return end
-        local rows = self.rows
-        local i = #rows + 1
-        while i > 1 and rows[i - 1].t > entry.t do
-            rows[i] = rows[i - 1]
-            i = i - 1
-        end
-        rows[i] = entry
+        History.InsertChronological(self.rows, entry)
     end
 
     function current:Remove(entry)
@@ -479,19 +483,29 @@ function History.IsPlayerWin(entry, fullName, shortName, playerClass, playerGUID
         if entry.wonByPlayer == false then return false end
         confirmed = entry.wonByPlayer == true
     end
-    local found = false
+    local direct, alternate
     for _, roll in ipairs(entry.rolls or {}) do
         local name = plainText(roll.name)
         if name == winner or (not exact and name and name == fullName) then
-            if found or History.ConflictsWithWinner(entry, roll) then return false end
-            found = true
+            if name == winner then
+                if direct or History.ConflictsWithWinner(entry, roll) then return false end
+                direct = roll
+            else
+                if alternate then return false end
+                alternate = roll
+            end
             local class = plainText(roll.class)
             if playerClass and class and class ~= playerClass then return false end
         elseif not exact and name and firstName(name) == shortName and not confirmed then
             return false
         end
     end
-    return true
+    if direct and alternate then
+        if not confirmed or not guid then return false end
+        local vote, duplicate = History.WinnerVote(entry, participantGUID)
+        return (vote == direct and duplicate == alternate) or (vote == alternate and duplicate == direct)
+    end
+    return not alternate or not History.ConflictsWithWinner(entry, alternate)
 end
 
 -- A masked final roster can leave an earlier Need or Greed in the archive.
@@ -521,35 +535,66 @@ local function votes(entry)
     return players, winner
 end
 
--- A separate winner can have a longer name than the matching roster vote.
--- Do not infer identity from spelling, or rewrite either saved record.
-function History.WinnerAlias(entry, participantGUID)
+local function voteType(entry, roll, won)
+    if won and entry.winnerType then return entry.winnerType end
+    if not roll or (won and roll.type == "pass") then return end
+    if History.IsCurrentVote(entry, roll) then return roll.type end
+end
+
+local function useAlternateChoice(preferred, other)
+    return (not preferred or preferred == "undecided") and (other == "need" or other == "greed")
+end
+
+-- Resolve identity separately from choice. A stale Pass can belong to
+-- the same player, but it can never supply the winning choice.
+local function winnerAlias(entry, participantGUID, direct)
     local winner = entry.winner
-    if not winner or not entry.done or entry.ambiguous or entry.stale or entry.allpassed then return end
     local guid = participantIdentity(entry, winner, participantGUID)
     if not guid then return end
     local match
-    for i, roll in ipairs(entry.rolls or {}) do
-        if roll.name == winner or roll.isWinner then return end
-        if roll.name and participantIdentity(entry, roll.name, participantGUID) == guid then
+    for _, roll in ipairs(entry.rolls or {}) do
+        if roll ~= direct and roll.name and participantIdentity(entry, roll.name, participantGUID) == guid then
             if match or (roll.class and entry.winnerClass and roll.class ~= entry.winnerClass)
+                or (roll.class and direct and direct.class and roll.class ~= direct.class)
                 or (firstName(roll.name) ~= winner and firstName(winner) ~= roll.name) then return end
-            match = i
+            match = roll
         end
     end
-    local roll = match and entry.rolls[match]
-    if roll and (roll.type == "need" or roll.type == "greed") then return roll, match end
+    return match
 end
 
-local function voteType(entry, roll, won)
-    if won and entry.winnerType then return entry.winnerType end
-    if won and roll.type == "pass" then return end
-    if History.IsCurrentVote(entry, roll) then return roll.type end
+-- Return the displayed vote and any second roster row for the same winner.
+-- Leave both saved rows intact so later corrections can still supersede them.
+function History.WinnerVote(entry, participantGUID)
+    local winner = entry.winner
+    if not winner or entry.stale or entry.ambiguous or entry.allpassed then return end
+    local marked, match, multiple, possibleAlias
+    for _, roll in ipairs(entry.rolls or {}) do
+        local name = roll.name
+        if roll.isWinner then
+            if marked or name ~= winner then return end
+            marked = roll
+        elseif name == winner then
+            multiple = match ~= nil
+            match = roll
+        elseif not possibleAlias and name and (name:find(winner, 1, true) == 1 or winner:find(name, 1, true) == 1) then
+            possibleAlias = true
+        end
+    end
+    if not marked and multiple then return end
+    local direct = marked or match
+    if direct and History.ConflictsWithWinner(entry, direct) then return end
+    if not entry.done or not possibleAlias or (marked and match) then return direct end
+    local alias = winnerAlias(entry, participantGUID, direct)
+    if alias and useAlternateChoice(direct and voteType(entry, direct, true), alias.type) then
+        return alias, direct
+    end
+    if direct then return direct, alias end
 end
 
 -- A native roster score can survive a correction to the actual winning roll.
 function History.WinnerResult(entry, vote)
-    local choice = entry.winnerType or (vote and voteType(entry, vote, true) or nil)
+    local choice = voteType(entry, vote, true)
     local score = entry.winnerValue
     if not score and vote and choice and entry.capture ~= "history" and choice == vote.type then
         score = vote.value
@@ -594,8 +639,7 @@ local function noteSpelling(pair, dropIndex, name, choice, won)
         end
         pair.changes = pair.changes or {[keep] = {}, [discard] = {}}
         countChoice(pair.changes[discard], other, false, -1)
-        if (won or pair.wasWinner) and (not preferred or preferred == "undecided")
-            and (other == "need" or other == "greed") then
+        if (won or pair.wasWinner) and useAlternateChoice(preferred, other) then
             -- The separate winner supplied no choice. Keep the roster vote.
             countChoice(pair.changes[keep], other, true, 1)
         elseif not won and not pair.wasWinner and preferred ~= other then
@@ -681,17 +725,18 @@ local function collectStats(days, keys, visit, firstDay, participantGUID)
         end
     end
     for _, row in ipairs(rows) do row.other = nil end
+    return rows, players
+end
+
+function History.VisitStats(days, keys, visit, firstDay, participantGUID)
+    if not visit then return {}, {} end
+    local rows, players = collectStats(days, keys, visit, firstDay, participantGUID)
     table.sort(rows, function(a, b)
         if a.need ~= b.need then return a.need > b.need end
         if a.won ~= b.won then return a.won > b.won end
         return a.name < b.name
     end)
     return rows, players
-end
-
-function History.VisitStats(days, keys, visit, firstDay, participantGUID)
-    if not visit then return {}, {} end
-    return collectStats(days, keys, visit, firstDay, participantGUID)
 end
 
 function History.GroupWins(entries, participantGUID)
@@ -818,7 +863,6 @@ local function hasCandidate(entry, term, cache)
     return false
 end
 
--- Unlike WinnerAlias, both spellings may already be present in the roster.
 -- Only collapse a verified pair, keeping the actual winner or the fuller name.
 local function mergeSearchNames(entry, roster, winner, participantGUID)
     if not participantGUID and not entry.inspections then return end
@@ -856,15 +900,16 @@ local function matchEntry(entry, terms, memo, needOnly, cache, participantGUID)
     if missing and not hasCandidate(entry, missing, cache) then return false end
     local roster, winner = votes(entry)
     if not roster then return not needOnly and winnerMatches end
-    local alias = winner and History.WinnerAlias(entry, participantGUID)
+    local vote, duplicate
+    if winner and roster[winner] then vote, duplicate = History.WinnerVote(entry, participantGUID) end
+    local alias = vote and (vote.name ~= winner and vote or duplicate)
     if alias then
         winnerMatches = winnerMatches or matchesSearch(context .. " " .. foldSearchText(alias.name), terms)
         roster[alias.name] = nil
     end
     local alternate = mergeSearchNames(entry, roster, winner, participantGUID)
     if alternate then winnerMatches = winnerMatches or matchesSearch(context .. " " .. foldSearchText(alternate), terms) end
-    local vote = alias or roster[winner]
-    local choice = vote and voteType(entry, vote, true)
+    local choice = roster[winner] and voteType(entry, vote, true)
     local showWinner = winner and winnerMatches and (not needOnly or choice == "need")
     if contextOnly and showWinner then return true end
     local found, group

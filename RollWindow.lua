@@ -542,6 +542,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         local visit = latest[1] and latest[1].visit
         main.context:SetShown(not ui.db.compactItems and visit and visit.name ~= nil or false)
         if main.context:IsShown() then ns.Appearance.SetText(main.context, visit.name) end
+        local isMyWin = ui.NewWinCheck()
         for i = 1, visible do
             local entry = latest[i]
             local row = mainRows[i]
@@ -551,7 +552,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
                 mainRows[i] = row
             end
             local changed = row == ui.hoverRow and row.entry ~= entry
-            ui.FillRow(row, entry)
+            ui.FillRow(row, entry, isMyWin(entry))
             if changed and GameTooltip:IsOwned(row) then ui.ShowTooltip(row, entry) end
         end
         ui.ReleaseRows(mainRows, visible + 1)

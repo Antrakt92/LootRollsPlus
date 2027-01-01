@@ -272,20 +272,17 @@ function ns.CreateHistoryView(ui, main)
     end
 
     local function BuildEntries(presentationOnly, keepPosition)
+        local isMyWin = ui.NewWinCheck()
         if hist.totals then
             ui.ReleaseRows(histRows, 1)
             for _, header in ipairs(visitHeaders) do header:Hide() end
             local entries = ns.groups.id and ns.groups.rows or ui.days[dayKeys[#dayKeys]] or {}
             local winners = ns.History.GroupWins(entries, ui.ParticipantGUID)
             local finished, own = 0, 0
-            local full, first = ns.GetLootPlayerNames("player")
-            local guid, class = ns.CleanValue(ns.ReadAPI(UnitGUID, "player"), "string"), ui.PlayerClass()
             for _, entry in ipairs(entries) do
                 if entry.done and not entry.ambiguous and not entry.stale then
                     finished = finished + 1
-                    if entry.winner and ns.History.IsPlayerWin(entry, full, first, class, guid, ui.ParticipantGUID) then
-                        own = own + 1
-                    end
+                    if isMyWin(entry) then own = own + 1 end
                 end
             end
             hist.breakdown:SetText(Label("My wins", "Мои выигрыши") .. "  " .. own .. " / " .. finished)
@@ -296,15 +293,7 @@ function ns.CreateHistoryView(ui, main)
         end
         local groups, byVisit = {}, {}
         local participants, matches = {}, {}
-        local include
-        if hist.myWins.active then
-            local fullName, firstName = ns.GetLootPlayerNames("player")
-            local playerClass = ui.PlayerClass()
-            local playerGUID = ns.CleanValue(ns.ReadAPI(UnitGUID, "player"), "string")
-            include = function(entry)
-                return ns.History.IsPlayerWin(entry, fullName, firstName, playerClass, playerGUID, ui.ParticipantGUID)
-            end
-        end
+        local include = hist.myWins.active and isMyWin or nil
         local function addEntry(entry, day)
             local key = entry.visit and (entry.visit.id .. ":" .. entry.visit.startedAt)
                 or (entry.legacy and "legacy" or "outside")
@@ -460,7 +449,7 @@ function ns.CreateHistoryView(ui, main)
                         if source then item = item .. "|cff9a9a9a" .. ns.Locale.Separator() .. display.Escape(source) .. "|r" end
                     end
                     pendingItems:SetHistoryRow(row, rowIndex)
-                    ui.FillRow(row, e, item, participant)
+                    ui.FillRow(row, e, include ~= nil or isMyWin(e), item, participant)
                     pendingItems:SetHistoryRow()
                     offset = offset + ROW_H
                 end
@@ -678,7 +667,7 @@ function ns.CreateHistoryView(ui, main)
     end
 
     BuildDayList = function()
-        if not hist:IsShown() then return end
+        if hist.totals or not hist:IsShown() then return end
         for i = #dayKeys, 1, -1 do
             local idx = #dayKeys - i + 1
             local b = dayButtons[idx]
@@ -707,6 +696,7 @@ function ns.CreateHistoryView(ui, main)
                 dayButtons[idx] = b
             end
             b.key = dayKeys[i]
+            b.count = #ui.days[b.key]
             b.text:SetText(DayText(b.key, true))
             b.sel:SetShown(b.key == selectedDay)
             b:Show()
@@ -719,12 +709,15 @@ function ns.CreateHistoryView(ui, main)
         dayContent:SetHeight(math.max(#dayKeys * ROW_H, 1))
     end
 
-    -- Al llegar una tirada solo se actualiza el contador de ese dia
     local function UpdateDayCount(key)
+        if hist.totals then return end
         for _, b in ipairs(dayButtons) do
             if b:IsShown() and b.key == key then
-                b.text:SetText(DayText(key, true))
-                FitDates()
+                if b.count ~= #ui.days[key] then
+                    b.count = #ui.days[key]
+                    b.text:SetText(DayText(key, true))
+                    FitDates()
+                end
                 return
             end
         end
@@ -790,7 +783,8 @@ function ns.CreateHistoryView(ui, main)
         MarkTab(self.totals, nil)
         self.totals, self.summary.winners = nil, nil
         self.closeSearch()
-        self.expandedVisit = nil
+        self.expandedVisit, self.expandedMatch = nil, nil
+        ui.ReleaseRows(histRows, 1)
         main:LeaveAuxiliary()
     end)
     hist:SetScript("OnEvent", function(self)

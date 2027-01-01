@@ -6450,6 +6450,56 @@ do
     verifyRecentGroups(true)
     verifyRecentGroups()
 end
+
+-- A redraw must use a consistent player even if a later API read goes missing.
+do
+    local day = date("%Y-%m-%d", wallTime)
+    local own = {}
+    for i = 1, 100 do own[i] = savedResult(cloth, -i, "Self", "PALADIN", "need") end
+    LootRollsPlusCharDB = {days = {[day] = own}, importedInspector = true}
+    LootRollsPlusDB = {windowMode = "always"}
+    drops = {}
+    loadAddon(false)
+    local window, history = LootRollsPlusFrame, LootRollsPlusHistory
+    local function click(button) button:GetScript("OnClick")(button) end
+    local dates = LootRollsPlusDayScroll.scrollChild
+    click(LootRollsPlusSummaryTab)
+    history:Refresh(day)
+    assert(#dates.children == 0, "Summary created hidden date controls")
+    click(LootRollsPlusSummaryTab)
+    local names, calls = latestNS.GetLootPlayerNames, 0
+    function latestNS.GetLootPlayerNames(unit)
+        assert(unit == "player")
+        calls = calls + 1
+        if calls == 1 then return "Self", "Self" end
+    end
+    local function check(parent, count)
+        local visible = 0
+        for _, row in ipairs(parent.children) do
+            if row.entry and row:IsVisible() then
+                assert(row.mark:IsShown(), "one redraw used conflicting player identities")
+                visible = visible + 1
+            end
+        end
+        assert(visible == count and calls == 1, "unexpected row count or repeated player lookup")
+        calls = 0
+    end
+    window:RefreshListLayout()
+    check(window, 10)
+    local _, _, list = openHistory()
+    assert(#dates.children > 0)
+    check(list.scrollChild, 100)
+    click(history.myWins)
+    check(list.scrollChild, 100)
+    function latestNS.GetLootPlayerNames() return "Other", "Other" end
+    history:Refresh(day)
+    for _, row in ipairs(list.scrollChild.children) do assert(not row.entry, "stale My wins result") end
+    latestNS.GetLootPlayerNames = names
+    click(history.myWins)
+    assert(nextVisibleRow(list.scrollChild).entry)
+    click(LootRollsPlusHistoryTab)
+    for _, row in ipairs(list.scrollChild.children) do assert(not row.entry, "closed History retained archived data") end
+end
 do
     for _, hidden in ipairs({true, false, "false", "yes", 0, 1, {}, math.huge}) do
         LootRollsPlusDB = {windowMode = "always", hidden = hidden}

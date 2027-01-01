@@ -174,10 +174,19 @@ local function PlayerClass()
     if ok then return ns.CleanValue(class, "string") end
 end
 
-function ns.IsMyWin(entry)
-    local fullName, firstName = ns.GetLootPlayerNames("player")
-    local playerGUID = ns.CleanValue(ns.ReadAPI(UnitGUID, "player"), "string")
-    return ns.History.IsPlayerWin(entry, fullName, firstName, PlayerClass(), playerGUID, ParticipantGUID)
+-- Take one player snapshot for a draw, only if a winner needs checking.
+-- Never cache a missing or restricted name across updates.
+function ui.NewWinCheck()
+    local read, fullName, firstName, class, playerGUID
+    return function(entry)
+        if not entry.done or not entry.winner then return false end
+        if not read then
+            fullName, firstName = ns.GetLootPlayerNames("player")
+            playerGUID = ns.CleanValue(ns.ReadAPI(UnitGUID, "player"), "string")
+            class, read = PlayerClass(), true
+        end
+        return ns.History.IsPlayerWin(entry, fullName, firstName, class, playerGUID, ParticipantGUID)
+    end
 end
 
 function main:PlayWinSound()
@@ -227,7 +236,7 @@ do
 end
 
 ui.DayKey, ui.DayLabel, ui.ItemLine = DayKey, DayLabel, ItemLine
-ui.PlayerClass, ui.ParticipantGUID = PlayerClass, ParticipantGUID
+ui.ParticipantGUID = ParticipantGUID
 
 ui.labels, ui.rowHeight = L, ROW_H
 ui.historyRows, ui.dayKeys, ui.items = histRows, dayKeys, pendingItems
@@ -403,16 +412,11 @@ local function RecordDrop(entry, isNew, skipInspection)
         newDay = type(days[key]) ~= "table"
         local list = EnsureDay(key)
         if days[key] ~= list then return end
-        local index = #list + 1
-        while index > 1 and list[index - 1].t > entry.t do
-            list[index] = list[index - 1]
-            index = index - 1
-        end
-        list[index] = entry
+        ns.History.InsertChronological(list, entry)
         ns.groups:Add(entry)
     end
     if db.winSound and ui.worldReady and entry.done and not skipInspection and activeEntries[entry]
-        and not entry.ambiguous and entry.winner and ns.IsMyWin(entry) then
+        and not entry.ambiguous and entry.winner and ui.NewWinCheck()(entry) then
         main:PlayWinSound()
     end
     if IsActive(entry) and (isNew or HasRoll(entry)) then

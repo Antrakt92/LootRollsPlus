@@ -253,6 +253,98 @@ do
     assert(#page("star", true)[1].matches == 4, "shared first names alone do not prove identity")
 end
 
+do
+    local run = {id = 6, startedAt = 1}
+    local function drop(name, choice, other)
+        return {done = true, visit = run, winner = name, rolls = {{name = name, type = choice}, other}}
+    end
+    local entries = {drop("Zed", "greed", {name = "Bob", type = "need"}), drop("Zed", "greed"),
+        drop("Ada", "need"), drop("Bob", "need")}
+    local stats = History.VisitStats({[day] = entries}, {day}, run, day)
+    local wins = History.GroupWins(entries)
+    assert(stats[1].name == "Bob" and stats[2].name == "Ada" and stats[3].name == "Zed",
+        "visit totals rank Need before wins")
+    assert(wins[1].name == "Zed" and wins[2].name == "Ada" and wins[3].name == "Bob",
+        "group totals rank wins then names, regardless of Need")
+end
+
+do
+    local function saved(guid) return {atDrop = true, guid = guid, links = {link}} end
+    for _, winner in ipairs({"Bear", "Bear Frost"}) do
+        local other = winner == "Bear" and "Bear Frost" or "Bear"
+        local direct = {name = winner, type = "undecided", class = "MAGE", isWinner = true}
+        local alias = {name = other, type = "need", class = "MAGE", isWinner = false}
+        local entry = {done = true, t = 3, link = link, capture = "history", winner = winner, wonByPlayer = true,
+            inspections = {[winner] = saved("A"), [other] = saved("A")}}
+        local days = {[day] = {entry}}
+        local function search(query, identity)
+            return History.SearchPage(days, {day}, History.SearchTerms(query) or {}, 1, 10, nil, nil, true, identity)
+        end
+        local function mine(identity)
+            return History.IsPlayerWin(entry, "Bear Frost", "Bear", "MAGE", "A", identity)
+        end
+        for _, rolls in ipairs({{direct, alias}, {alias, direct}}) do
+            entry.rolls = rolls
+            History.NormalizeDays(days, function() return day end)
+            local wins = History.GroupWins(days[day])
+            assert(#wins == 1 and wins[1].needWon == 1)
+            local hits = search("frost")
+            assert(#hits == 1 and not hits[1].participant and #search("") == 1,
+                "Need search must retain the verified vote when the winner's own row is undecided")
+            local vote, duplicate = History.WinnerVote(entry)
+            assert(vote == alias and duplicate == direct)
+            assert(mine(), "one verified winner in two spellings still counts as My wins")
+            direct.type = "greed"
+            vote, duplicate = History.WinnerVote(entry)
+            assert(vote == direct and duplicate == alias and #search("") == 0 and mine(),
+                "a recorded winner choice takes priority over an alias")
+            direct.type, entry.winnerType = "undecided", "greed"
+            assert(History.WinnerVote(entry) == direct and #search("") == 0 and mine(),
+                "a corrected winner choice takes priority over an alias")
+            entry.winnerType = nil
+            for _, stale in ipairs({"undecided", "pass"}) do
+                for _, need in ipairs({direct, alias}) do
+                    local extra = need == direct and alias or direct
+                    need.type, extra.type = "need", stale
+                    vote, duplicate = History.WinnerVote(entry)
+                    wins = History.GroupWins(days[day])
+                    assert(#wins == 1 and wins[1].needWon == 1 and wins[1].pass == 0)
+                    assert(vote == need and duplicate == extra and History.WinnerResult(entry, vote).type == "need"
+                        and #search("frost") == 1 and mine(),
+                        "a verified stale choice cannot hide the winner's Need or create a second player")
+                end
+            end
+            direct.type, alias.type = "undecided", "need"
+        end
+        assert(not entry.winnerType and direct.type == "undecided" and alias.type == "need")
+        if winner == "Bear" then
+            local function disputed(identity)
+                local vote, duplicate = History.WinnerVote(entry, identity)
+                return not mine(identity) and vote == direct and not duplicate
+            end
+            for _, identity in ipairs({false, "B"}) do
+                local function lookup(_, name) if name == other then return identity end end
+                assert(disputed(lookup))
+            end
+            entry.inspections[other] = nil
+            assert(disputed())
+            entry.inspections[other] = saved("A")
+            alias.class = "PRIEST"
+            assert(disputed())
+            alias.class = "MAGE"
+            alias.isWinner = true
+            assert(not mine() and not History.WinnerVote(entry), "two marked winners cannot form a pair")
+            alias.isWinner = false
+            direct.isWinner = false
+            assert(not mine() and not History.WinnerVote(entry), "a native non-winner cannot claim a second vote")
+            direct.isWinner = true
+            entry.inspections["Bear Fire"] = saved("A")
+            entry.rolls[3] = {name = "Bear Fire", type = "need"}
+            assert(disputed(), "a second full spelling disputes the pair")
+        end
+    end
+end
+
 local function dateKey(timestamp)
     assert(timestamp < 1000)
     return day
@@ -696,6 +788,15 @@ do
     groups:Add({groupID = 7, t = 2})
     groups:Add(early)
     assert(#groups.rows == 2 and groups.rows[1] == early and groups.rows[2] == late)
+    local tied = {groupID = 9, t = 2}
+    groups:Add(tied)
+    local entries = {early, late}
+    History.InsertChronological(entries, tied)
+    for _, rows in ipairs({groups.rows, entries}) do
+        assert(#rows == 3 and rows[1] == early and rows[2] == tied and rows[3] == late,
+            "equal timestamps preserve arrival order in both the group and the day")
+    end
+    groups:Remove(tied)
     groups:Remove(early)
     assert(#groups.rows == 1 and groups.rows[1] == late)
 end
