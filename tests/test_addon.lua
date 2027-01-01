@@ -6549,7 +6549,8 @@ do
     function C_LootHistory.GetSortedDropsForEncounter(id) return id == 20 and drops or {} end
     function GetLootRollItemLink() return cloth end
     function GetActiveLootRollIDs() return {7901} end
-    for _, scenario in ipairs({"immediate", "masked", "provisional", "chat", "after cancel", "muted", "other", "all pass"}) do
+    for _, scenario in ipairs({"immediate", "masked", "provisional", "chat", "after cancel",
+        "muted", "other", "all pass", "namesake", "no name", "no guid"}) do
         drops = {}
         LootRollsPlusCharDB = {days = {}, importedInspector = true}
         LootRollsPlusDB = {winSound = scenario ~= "muted"}
@@ -6584,12 +6585,21 @@ do
         end
         if scenario == "all pass" then item.allPassed, item.rollInfos = true, {}
         else item.winner, item.rollInfos = finished, {finished} end
+        local guid, names = UnitGUID, latestNS.GetLootPlayerNames
+        if scenario == "namesake" then me.playerGUID = "Player-Other" end
+        if scenario == "no name" then latestNS.GetLootPlayerNames = function() end end
+        if scenario == "namesake" or scenario == "no guid" then UnitGUID = function() end end
         update()
+        if scenario == "namesake" or scenario == "no guid" then
+            assert(played == 0, "a known winner GUID must not match by name while our GUID is unavailable")
+        end
+        UnitGUID, latestNS.GetLootPlayerNames = guid, names
+        if scenario == "no name" then assert(played == 1, "an exact player GUID identified the winner") end
         LootRollsPlusDB.winSound = true
         finished.roll = 97
         update()
         update()
-        local wanted = (scenario == "other" or scenario == "all pass" or scenario == "muted") and 0 or 1
+        local wanted = (scenario == "other" or scenario == "all pass" or scenario == "muted" or scenario == "namesake") and 0 or 1
         assert(played == wanted, scenario .. ": unexpected number of win sounds " .. played)
         local entries = LootRollsPlusCharDB.days[date("%Y-%m-%d", wallTime)]
         assert(#entries == 1 and entries[1].done)
@@ -6598,6 +6608,7 @@ do
         update()
         assert(played == wanted, "a restored roll replayed its sound: " .. scenario)
         historyTime, wallTime = historyTime + 10, wallTime + 10
+        me.playerGUID = "Player-Test"
         item.startTime, item.winner, item.rollInfos, item.allPassed = historyTime, me, {me}, false
         update()
         assert(played == wanted + 1, "a new roll of the same item lost its own sound: " .. scenario)

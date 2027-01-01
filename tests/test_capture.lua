@@ -2782,6 +2782,44 @@ do
     emitDrop(capture, 995)
     assert(#row == 1 and not row[1].allpassed and row[1].winnerValue == 93)
 end
+-- A conflicting winner and vote cannot invalidate gear for either namesake.
+do
+    assert(loadfile(addonPath .. "/DropInspections.lua"))("LootRollsPlus", ns)
+    setDrops()
+    local capture = new()
+    capture:Start()
+    local vote = roll("Myself", "WARRIOR", 0)
+    vote.playerGUID = "Player-Original"
+    local item = drop(207, clock, {vote})
+    setDrops(item)
+    emitDrop(capture, 207)
+    local saved = row[1]
+    local store = ns.CreateDropInspections({capture = capture}, nil, nil, function() return true end)
+    local snapshot = {links = {link}, at = wall, count = 1}
+    assert(store.SaveInspection(saved, vote.playerName, vote.playerClass, vote.playerGUID, snapshot, vote.playerGUID, true))
+    local function refresh()
+        emitDrop(capture, 207)
+        store.Update(saved, true)
+    end
+    vote.state, item.allPassed = 5, true
+    refresh()
+    assert(saved.allpassed and saved.inspections.Myself == snapshot)
+    local winner, other = roll("Myself", "WARRIOR", 0, 89), roll("Myself", "WARRIOR", 5)
+    winner.playerGUID, other.playerGUID = vote.playerGUID, "Player-Other"
+    item.winner, item.allPassed, item.rollInfos = winner, false, {other}
+    refresh()
+    assert(saved.allpassed and not saved.winner and saved.rolls[1].type == "pass")
+    assert(capture:GetParticipantGUID(saved, "Myself") == false
+        and capture:GetParticipantGUID(saved, "Myself", "invalidate") == false)
+    assert(saved.inspections and saved.inspections.Myself == snapshot)
+    item.rollInfos = {winner}
+    refresh()
+    assert(saved.winnerValue == 89 and saved.inspections.Myself == snapshot)
+    winner.playerGUID = other.playerGUID
+    refresh()
+    assert(not (saved.inspections and saved.inspections.Myself), "a confirmed replacement must invalidate old gear")
+end
+
 -- Reject a disputed victory without discarding changes to participant identity.
 for _, mask in ipairs({"both", "winner", "vote", "roster", "changed"}) do
     setDrops()
@@ -2820,6 +2858,14 @@ for _, mask in ipairs({"both", "winner", "vote", "roster", "changed"}) do
     item.allPassed, item.winner, item.rollInfos = false, bare, {bare}
     emitDrop(capture, 201)
     assert(guid(nil, "Myself") == false and not mine(), "a name cannot resolve a hidden identity: " .. mask)
+    bare.isWinner = true
+    emitDrop(capture, 201)
+    assert(saved.allpassed and not saved.winner, "a bare marker cannot claim a disputed participant: " .. mask)
+    oldEntry = saved
+    capture = new()
+    capture:Start()
+    oldEntry = nil
+    assert(saved.allpassed and not mine(), "reload must preserve a disputed result: " .. mask)
     bare.playerGUID = "Player-Self"
     emitDrop(capture, 201)
     assert(mine() and guid(nil, "Myself") == "Player-Self" and saved.winnerValue == 89)

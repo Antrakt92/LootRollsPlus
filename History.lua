@@ -471,7 +471,8 @@ function History.IsPlayerWin(entry, fullName, shortName, playerClass, playerGUID
     if not winner then return false end
     fullName, shortName = playerNames(fullName, shortName)
     local exact = winner == fullName
-    if not exact and winner ~= shortName then return false end
+    local missingName = not fullName and not shortName
+    if not missingName and not exact and winner ~= shortName then return false end
 
     playerClass = plainText(playerClass)
     local winnerClass = plainText(entry.winnerClass)
@@ -479,8 +480,10 @@ function History.IsPlayerWin(entry, fullName, shortName, playerClass, playerGUID
     local guid = participantIdentity(entry, winner, participantGUID)
     if guid == false or (playerGUID and guid and guid ~= playerGUID) then return false end
     local confirmed = guid and playerGUID == guid
+    if missingName and not (confirmed and entry.capture == "history" and entry.wonByPlayer == true) then return false end
     if not confirmed and entry.capture == "history" then
-        if entry.wonByPlayer == false then return false end
+        -- A temporarily missing player GUID must not turn a known namesake into a win.
+        if entry.wonByPlayer == false or (guid and entry.wonByPlayer ~= true) then return false end
         confirmed = entry.wonByPlayer == true
     end
     local direct, alternate

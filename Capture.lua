@@ -1215,11 +1215,17 @@ function ns.NewCapture(callbacks)
             if restrictedWinner then candidateGUID = false end
             winningRoll = ns.FindWinningLootRoll(raw.rollInfos, winnerName, candidateGUID, winnerClass, slot)
         end
-        local disputedWinner, disputedName
+        local disputedWinner, disputedName, disputedGUID
         if (allpassed and winnerInfo) or (entry.allpassed and (winnerInfo or winningRoll)) then
             -- A masked flag cannot weaken a confirmed all-pass result. Require
             -- the same independent evidence as for a contradictory live flag.
             local vote = readRoll(winningRoll, states)
+            if entry.allpassed and #entry.rolls > 0 and winningRoll
+                and (restrictedWinner or isSecret(winningRoll.playerGUID)
+                    or not (winnerGUID or nonempty(winningRoll.playerGUID))) then
+                -- A bare isWinner marker can refer to a namesake, including after reload.
+                vote = nil
+            end
             if not vote and rollInfos and not next(rollInfos) and winnerName and winnerGUID
                 and not (entry.done and (entry.winner or #entry.rolls > 0)) then
                 -- The winner can precede the roster. Keep a complete result, retry for
@@ -1236,6 +1242,7 @@ function ns.NewCapture(callbacks)
                     -- Keep the verdict and roster but still refresh identity restrictions.
                     -- A later name-only read cannot settle this disputed participant.
                     disputedName = winnerName or (winningRoll and nonempty(winningRoll.playerName))
+                    disputedGUID = winnerGUID
                     maskParticipant(slot, disputedName)
                     allpassed = true
                 end
@@ -1427,11 +1434,17 @@ function ns.NewCapture(callbacks)
             bindings[entry.winner] = false
             complete = false
         end
+        -- Even a partial roster can invalidate saved gear. Never do so when the
+        -- two sources disagree about which player owns the name.
+        if disputedName and bindings and (restrictedWinner
+            or (disputedGUID and bindings[disputedName] ~= disputedGUID)) then
+            bindings[disputedName] = false
+        end
         -- Keep a masked participant blocked across partial reads until a unique GUID returns.
         if slot.maskedNames and not (bindings and bindings[incompleteRoster]) then
             bindings = bindings or {}
             for name in pairs(slot.maskedNames) do
-                if not bindings[name] or (name == disputedName and restrictedWinner) then
+                if not bindings[name] then
                     bindings[name] = false
                 elseif name ~= disputedName then
                     slot.maskedNames[name] = nil
