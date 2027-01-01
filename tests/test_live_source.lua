@@ -708,6 +708,62 @@ for _, scenario in ipairs({"winner", "all passed", "marker", "pass marker", "wai
     end
 end
 
+-- Two identical items may be reported in the same frame but only the
+-- first result may be readable. Do not spend the other popup's vote on it.
+for _, scenario in ipairs({"missing", "hidden start", "hidden link", "hidden key", "hidden row",
+    "list only", "different item", "never returns", "masked score"}) do
+    reset()
+    local live = newSource()
+    local id = 6015
+    positionedPopup(id)
+    emit("START_LOOT_ROLL", id, 60000)
+    GroupLootContainer.rollFrames, rolls[id] = {}, nil
+    choiceHooks.RollOnLoot(id, 2)
+    emit("CANCEL_LOOT_ROLL", id)
+    local other = player("Other", "MAGE", 0, 95)
+    local finished = drop(6017, clock, link, {other, player("Self", "DRUID", 5, nil, true)}, other)
+    local current = drop(6016, clock, link, {need, player("Self", "DRUID", 3, nil, true)})
+    drops[77] = {finished}
+    if scenario == "missing" or scenario == "different item" or scenario == "never returns" then
+        emit("LOOT_HISTORY_UPDATE_DROP", 77, 6017)
+        emit("LOOT_HISTORY_UPDATE_DROP", 77, 6016)
+    elseif scenario == "masked score" then
+        other.roll = secret
+        emit("LOOT_HISTORY_UPDATE_DROP", 77, 6017)
+    else
+        drops[77][2] = (scenario == "hidden row" or scenario == "list only") and secret or current
+        if scenario == "hidden start" then current.startTime = secret end
+        if scenario == "hidden link" then current.itemHyperlink = secret end
+        if scenario == "hidden key" then current.lootListKey = secret end
+        if scenario == "list only" then
+            emit("LOOT_HISTORY_UPDATE_DROP", 77, 6017)
+        else
+            emit("LOOT_HISTORY_UPDATE_ENCOUNTER", 77)
+        end
+    end
+    advance(0.15)
+    if scenario == "masked score" then
+        assert(not lookup(live, id), "a missing score cannot block an identified result")
+    else
+        local pending = expect(live, id)
+        assert(pending.detached and not pending.winner and #pending.rolls == 0, scenario)
+        if scenario == "never returns" then
+            advance(2.5)
+            assert(not lookup(live, id), "a missing record must not extend the retry window")
+        else
+            drops[77][2] = current
+            current.startTime, current.lootListKey = finished.startTime, 6016
+            current.itemHyperlink = scenario == "different item" and different or link
+            advance(0.55)
+            if scenario == "different item" then
+                assert(not lookup(live, id), "a different item cannot block a known result")
+            else
+                assert(expect(live, id).ambiguous, "the second copy must survive the first result: " .. scenario)
+            end
+        end
+    end
+end
+
 -- Before the click, a restricted outcome can masquerade as an open roll.
 -- Partial player details alone must not hide a readable choice or the timer.
 for _, scenario in ipairs({"outcome", "winner", "all passed", "marker", "masked score", "masked choice",

@@ -215,12 +215,12 @@ local function queueDueHistoryRetries(retries, updates, now)
     end
 end
 
-local function deferHistoryRead(retries, encounter, lootKey, previousDeadline, now)
+local function deferHistoryRead(retries, encounter, lootKey, previousDeadline, now, unidentified)
     local deadline = previousDeadline == true and now + HISTORY_RETRY_WINDOW or previousDeadline
     local at = now + HISTORY_RETRY_INTERVAL
     if at <= deadline then
         local token = encounter .. ":" .. (lootKey or "")
-        retries[token] = { encounter = encounter, lootKey = lootKey, deadline = deadline, at = at }
+        retries[token] = { encounter = encounter, lootKey = lootKey, deadline = deadline, at = at, unidentified = unidentified }
     end
 end
 
@@ -265,17 +265,20 @@ local function trackGUIDs(observation, row, rosterComplete, names)
     if not next(masked) then observation.maskedNames = nil end
 end
 
-local function readHistory(api, interests, bindings, updates, previous, retries, now, states)
+local function readHistory(source, api, interests, bindings, previous, now, states)
+    local updates, retries = source.updates, source.historyRetries
     local drops = previous or {}
     for identity in pairs(drops) do
         if not interests[identity] then drops[identity] = nil end
     end
+    -- The second result distinguishes an unidentified drop from a known
+    -- item with missing player details, which cannot hide another copy.
     local function collect(encounter, raw)
-        if not clean(raw, "table") then return false end
+        if not clean(raw, "table") then return false, true end
         local lootKey = key(raw.lootListKey)
         local identity = itemLink(raw.itemHyperlink)
         local start = number(raw.startTime)
-        if not lootKey or not identity then return false end
+        if not lootKey or not identity then return false, true end
         local historyKey = encounter .. ":" .. lootKey
         local binding = bindings[historyKey]
         -- A key's item cannot change within one generation. Retry an
@@ -284,7 +287,7 @@ local function readHistory(api, interests, bindings, updates, previous, retries,
             or (start == binding.historyStart and identity ~= binding.identity)) then return false end
         local popupStart = interests[identity]
         if not popupStart then return end
-        if not start then return false end
+        if not start then return false, true end
         if math.abs(start - popupStart) > START_TOLERANCE
             and not (binding and start == binding.historyStart and identity == binding.identity) then return end
         local prior = binding and binding.historyStart == start and binding
@@ -331,19 +334,29 @@ local function readHistory(api, interests, bindings, updates, previous, retries,
         if incomplete then return false end
     end
 
-    local function scan(encounter)
+    local function scan(encounter, deadline)
+        if not deadline and updates[encounter] and updates[encounter].all then return true end
         local rows = clean(read(api.GetSortedDropsForEncounter, encounter), "table")
-        if not rows then return false end
-        local complete = true
+        if not rows then
+            if deadline then deferHistoryRead(retries, encounter, nil, deadline, now, true) end
+            return false
+        end
+        local complete, unidentified = true
         for _, row in ipairs(rows) do
-            if collect(encounter, row) == false then complete = false end
+            local result, unknown = collect(encounter, row)
+            if result == false then complete = false end
+            unidentified = unidentified or unknown
         end
         -- Even a successful encounter read can omit a previously bound drop.
         for historyKey, binding in pairs(bindings) do
             local candidates = drops[binding.identity]
             if binding.historyEncounter == encounter and interests[binding.identity]
-                and not (candidates and candidates[historyKey]) then return false end
+                and not (candidates and candidates[historyKey]) then complete = false end
         end
+        -- An unknown row can appear in the initial list before its own event.
+        -- Reuse the warmup deadline so repeated scans cannot extend the wait.
+        if not deadline and unidentified and not retries[encounter .. ":"] then deadline = source.warmupUntil end
+        if not complete and deadline then deferHistoryRead(retries, encounter, nil, deadline, now, unidentified) end
         return complete
     end
     if not previous then
@@ -373,13 +386,13 @@ local function readHistory(api, interests, bindings, updates, previous, retries,
                 end
             end
         end
-        if update.all and not scan(encounter) then
-            deferHistoryRead(retries, encounter, nil, update.all, now)
-        end
+        if update.all then scan(encounter, update.all) end
         for lootKey, deadline in pairs(update.keys) do
             local raw = clean(read(api.GetSortedInfoForDrop, encounter, lootKey), "table")
-            if not raw or key(raw.lootListKey) ~= lootKey or collect(encounter, raw) == false then
-                deferHistoryRead(retries, encounter, lootKey, deadline, now)
+            local result, unidentified = false, true
+            if raw and key(raw.lootListKey) == lootKey then result, unidentified = collect(encounter, raw) end
+            if result == false then
+                deferHistoryRead(retries, encounter, lootKey, deadline, now, unidentified)
             end
         end
     end
@@ -1098,7 +1111,7 @@ function Source:Refresh(scanHistory)
                     end
                 end
             end
-            self.history = readHistory(api, interests, bindings, self.updates, previous, self.historyRetries, now, states)
+            self.history = readHistory(self, api, interests, bindings, previous, now, states)
             self.updates = {}
             if warmingUp then self.warmupAt = now + HISTORY_RETRY_INTERVAL end
         end
@@ -1115,6 +1128,13 @@ function Source:Refresh(scanHistory)
         if not (observation.ambiguous or observation.provisionalOverlap or observation.recheckStart or missingIdentity) then
             local inactiveSelection = item.detached and advertised and not advertised[item.id]
             candidate, fastResult = matchHistory(observation, self.history[observation.identity], now, inactiveSelection)
+            if fastResult then
+                -- A simultaneous, unreadable drop could be the one we voted on.
+                -- Only defer this unbound shortcut for the existing retry window.
+                for _, retry in pairs(self.historyRetries) do
+                    if retry.unidentified then fastResult = nil break end
+                end
+            end
         end
         local ambiguous = observation.ambiguous == true or observation.provisionalOverlap == true
             or observation.retirementUnconfirmed == true
