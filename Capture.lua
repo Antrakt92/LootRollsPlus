@@ -1525,7 +1525,8 @@ function ns.NewCapture(callbacks)
         participantGUIDs[entry] = bindings
         local waiting, pendingChat, hold = slot.pendingChat
         if fallbackAvailable and not baseline and (isNew or wasActive or slot.expiry or waiting) then
-            pendingChat, hold = blockChatForNative(identity, slot, encounterDrops, raw, retry)
+            -- A fresh event may complete the exact pending match before its timer fires.
+            pendingChat, hold = blockChatForNative(identity, slot, encounterDrops, raw, pending)
             slot.pendingChat = pendingChat and true
             if pendingChat then complete = false end
         end

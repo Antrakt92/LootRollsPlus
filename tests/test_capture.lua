@@ -546,7 +546,7 @@ end
 
 -- The original marker's deadline must not invalidate an exact match that is
 -- already being retried. A first observation after expiry stays separate.
-do
+for _, route in ipairs({"timer", "drop", "encounter"}) do
     setDrops()
     engine = new()
     engine:Start()
@@ -563,8 +563,10 @@ do
     advance(0.5)
     local winner = roll("Myself", "WARRIOR", 0, 98)
     item.rollInfos, item.winner, item.allPassed = {winner}, winner, false
+    if route == "drop" then emitDrop(engine, 1933) end
+    if route == "encounter" then engine:HandleEvent("LOOT_HISTORY_UPDATE_ENCOUNTER", 7) end
     advance(0.5)
-    assert(#row == 1 and row[1].winnerValue == 98, "an in-flight match expired during its bounded retry")
+    assert(#row == 1 and row[1].winnerValue == 98, "an in-flight match expired on " .. route)
 end
 
 for _, outcome in ipairs({"pass", "undecided", "unreadable", "unrelated", "contradiction"}) do
