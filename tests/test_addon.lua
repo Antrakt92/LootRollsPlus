@@ -7058,6 +7058,29 @@ do
     history:Refresh(nil, true)
     assert(history.searchPage == 1 and list:GetVerticalScroll() == 78,
         "scrolling the remaining wins should supersede the interrupted position")
+    local function resize(h)
+        local grip = LootRollsPlusHistoryResizeGrip
+        grip:GetScript("OnMouseDown")(grip, "LeftButton")
+        window:SetHeight(h)
+        window:GetScript("OnSizeChanged")(window, window:GetWidth(), h)
+        history:GetScript("OnSizeChanged")(history)
+        grip:GetScript("OnMouseUp")(grip, "LeftButton")
+    end
+    resize(128)
+    click(history.searchNext)
+    list:SetVerticalScroll(227)
+    for i = 23, 80 do confirmWin(own[i]) end
+    function latestNS.GetLootPlayerNames() end
+    history:Refresh(day)
+    assert(history.searchPage == 2 and list:GetVerticalScroll() == 227)
+    resize(330)
+    assert(list:GetVerticalScrollRange() > 0 and list:GetVerticalScrollRange() < 227)
+    assert(list:GetVerticalScroll() == list:GetVerticalScrollRange())
+    resize(454)
+    assert(list:GetVerticalScrollRange() == 0 and list:GetVerticalScroll() == 0)
+    latestNS.GetLootPlayerNames = names
+    history:Refresh(nil, true)
+    assert(list:GetVerticalScroll() == 227, "a resize while names were hidden was mistaken for a manual scroll")
     UnitGUID = oldGUID
     function latestNS.GetLootPlayerNames() return "Other", "Other" end
     history:Refresh(nil, true)

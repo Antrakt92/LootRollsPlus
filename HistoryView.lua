@@ -36,7 +36,7 @@ function ns.CreateHistoryView(ui, main)
     scroll:SetScrollChild(content)
     hist.content = content
 
-    local selectedDay
+    local selectedDay, interruptedWins
     local dayButtons, visitHeaders = {}, {}
     local historyEmpty = ns.Appearance.Text(content, nil, "OVERLAY", "GameFontHighlightSmall")
     hist.breakdown = ns.Appearance.Text(hist, nil, "OVERLAY", "GameFontNormalSmall")
@@ -57,7 +57,9 @@ function ns.CreateHistoryView(ui, main)
         end
         local showDates = not hist.totals and not hist.searchTerms and #dayKeys > 0
         local datesOverflow = showDates and math.floor(dayContent:GetHeight() - viewport) > 0
-        local itemOverflow = math.floor(content:GetHeight() - viewport) > 0
+        local topOffset = scroll:GetVerticalScroll()
+        local limit = math.max(0, math.floor(content:GetHeight() - viewport))
+        local itemOverflow = limit > 0
         local showBar = itemOverflow and (not hist.totals or viewport >= 60)
         local dateWidth = showDates and dayContent:GetWidth() or 0
         local itemsLeft = (hist.totals and 4 or 8) + dateWidth + (datesOverflow and SCROLL_GUTTER or 0) + (dateWidth > 0 and 4 or 0)
@@ -73,7 +75,14 @@ function ns.CreateHistoryView(ui, main)
         if dayScroll.ScrollBar then dayScroll.ScrollBar:SetShown(datesOverflow) end
         if scroll.ScrollBar then scroll.ScrollBar:SetShown(showBar) end
         if showDates and not datesOverflow then dayScroll:SetVerticalScroll(0) end
-        if not itemOverflow then scroll:SetVerticalScroll(0) end
+        if topOffset > limit then
+            scroll:SetVerticalScroll(limit)
+            -- A larger viewport can clamp the temporary results without
+            -- the player scrolling away from the original position.
+            if interruptedWins and interruptedWins.fallbackOffset == topOffset then
+                interruptedWins.fallbackOffset = limit
+            end
+        end
         for _, header in ipairs(visitHeaders) do
             if header:IsShown() then header:SetWidth(itemWidth - 4) end
         end
@@ -291,7 +300,7 @@ function ns.CreateHistoryView(ui, main)
         end
     end
 
-    local shownWinsKey, interruptedWins
+    local shownWinsKey
 
     -- Rows are recycled. Remember the drop and participant under the top
     -- edge, with a pixel fallback if a correction removes them from the list.
