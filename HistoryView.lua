@@ -271,7 +271,30 @@ function ns.CreateHistoryView(ui, main)
         end
     end
 
-    local function BuildEntries(presentationOnly, keepPosition)
+    -- Rows are recycled. Remember the drop and participant under the top
+    -- edge, with a pixel fallback if a correction removes them from the list.
+    local function ListPosition()
+        local top = scroll:GetVerticalScroll()
+        local position = {day = selectedDay, visit = hist.expandedVisit, offset = top}
+        if top > 0 then
+            for _, row in ipairs(histRows) do
+                if row.entry and row.offset + ROW_H > top then
+                    position.entry, position.inset = row.entry, top - row.offset
+                    position.player = row.matchChild and row.displayedPlayer
+                    break
+                end
+            end
+        end
+        return position
+    end
+
+    local function TakeDatePosition()
+        local position = hist.datePosition
+        hist.datePosition = nil
+        if position and position.day == selectedDay then return position end
+    end
+
+    local function BuildEntries(presentationOnly, position)
         local isMyWin = ui.NewWinCheck()
         if hist.totals then
             ui.ReleaseRows(histRows, 1)
@@ -291,6 +314,7 @@ function ns.CreateHistoryView(ui, main)
             historyEmpty:SetText(#entries > 0 and Label("No winners yet", "Победителей пока нет") or L.noRolls)
             return
         end
+        if position then hist.expandedVisit = position.visit end
         local groups, byVisit = {}, {}
         local participants, matches = {}, {}
         local include = hist.myWins.active and isMyWin or nil
@@ -321,6 +345,7 @@ function ns.CreateHistoryView(ui, main)
                 results, more = search(first)
                 if #results == 0 and page > 1 then
                     hist.searchPage, page = 1, 1
+                    position = nil
                     scroll:SetVerticalScroll(0)
                     results, more = search(1)
                 end
@@ -345,19 +370,7 @@ function ns.CreateHistoryView(ui, main)
 
         pendingItems:KeepLiveWarnings()
         hist.summary:Hide()
-        -- Save the entry before reusing its row. New visit headers can also
-        -- change the distance from the top, even for a single incoming drop.
-        local anchor, anchorPlayer, inset, target, expandedOffset
-        local top = scroll:GetVerticalScroll()
-        if keepPosition and top > 0 then
-            for _, row in ipairs(histRows) do
-                if row.entry and row.offset + ROW_H > top then
-                    anchor, inset = row.entry, top - row.offset
-                    anchorPlayer = row.matchChild and row.displayedPlayer
-                    break
-                end
-            end
-        end
+        local target, expandedOffset
         local rowIndex, headerIndex, offset = 0, 0, 0
         for groupIndex, group in ipairs(groups) do
             if groupIndex > 1 then offset = offset + 4 end
@@ -423,8 +436,8 @@ function ns.CreateHistoryView(ui, main)
                     row:SetPoint("TOPLEFT", 0, -offset)
                     row.offset = offset
                     -- Fall back to the drop if a corrected vote no longer matches.
-                    if e == anchor and (index == 0 or people[index].name == anchorPlayer) then
-                        target = offset + inset
+                    if position and e == position.entry and (index == 0 or people[index].name == position.player) then
+                        target = offset + position.inset
                     end
                     row.matchChild = index > 0
                     row.grouped = people and index == 0 and ((expanded and "[-] " or "[+] ")
@@ -465,10 +478,17 @@ function ns.CreateHistoryView(ui, main)
         historyEmpty:SetText(empty)
         historyEmpty:SetShown(rowIndex == 0)
         content:SetHeight(math.max(offset, ROW_H))
-        if target and target ~= top then
-            scroll:SetVerticalScroll(math.max(0, math.min(target, scroll:GetVerticalScrollRange())))
+        return expandedOffset, target or (position and position.offset)
+    end
+
+    local function ShowEntries(position, presentationOnly)
+        local _, target = BuildEntries(presentationOnly, position)
+        FitHistory()
+        -- Fit first: the search field and pager change the available range.
+        if target then
+            target = math.max(0, math.min(target, scroll:GetVerticalScrollRange()))
+            if target ~= scroll:GetVerticalScroll() then scroll:SetVerticalScroll(target) end
         end
-        return expandedOffset
     end
 
     function hist.ToggleMatch(row)
@@ -488,7 +508,7 @@ function ns.CreateHistoryView(ui, main)
         self.active = not self.active
         ui.PaintButton(self)
         hist.searchPage = 1
-        hist.searchDateOffset = nil
+        hist.datePosition = nil
         ui.HideAttachedDetails(hist)
         scroll:SetVerticalScroll(0)
         BuildEntries()
@@ -530,13 +550,12 @@ function ns.CreateHistoryView(ui, main)
         box:Hide()
 
         local revision, pending = 0, false
-        local function changePage(page)
+        local function changePage(page, position)
             hist.expandedMatch = nil
             hist.searchPage = page
             ui.HideAttachedDetails(hist)
-            BuildEntries()
-            FitHistory()
             scroll:SetVerticalScroll(0)
+            ShowEntries(position)
         end
         hist.searchPrev:SetScript("OnClick", function() changePage(hist.searchPage - 1) end)
         hist.searchNext:SetScript("OnClick", function() changePage(hist.searchPage + 1) end)
@@ -552,17 +571,10 @@ function ns.CreateHistoryView(ui, main)
                 FitHistory()
                 return
             end
-            if terms and not hist.searchTerms then
-                hist.searchDateOffset = scroll:GetVerticalScroll()
-                hist.searchDate = selectedDay
-            end
+            if terms and not hist.searchTerms then hist.datePosition = ListPosition() end
             hist.searchTerms = terms or nil
-            changePage(1)
+            changePage(1, not terms and TakeDatePosition())
             if not terms then
-                if selectedDay == hist.searchDate and hist.searchDateOffset then
-                    scroll:SetVerticalScroll(math.min(hist.searchDateOffset, scroll:GetVerticalScrollRange()))
-                end
-                hist.searchDateOffset, hist.searchDate = nil, nil
                 hist.searchResults, hist.searchMore = nil, nil
             end
         end
@@ -602,7 +614,7 @@ function ns.CreateHistoryView(ui, main)
                 applySearch()
             end
             return {text = box:GetText(), page = self.searchPage, need = needOnly.active, expanded = self.expandedMatch,
-                offset = scroll:GetVerticalScroll()}
+                position = ListPosition()}
         end
         function hist:OpenSearch(saved)
             if saved then
@@ -742,18 +754,9 @@ function ns.CreateHistoryView(ui, main)
             EnsureSelected()
             if saved then hist:OpenSearch(saved) end
             BuildDayList()
-            BuildEntries()
-            FitHistory()
-            if totals then
-                scroll:SetVerticalScroll(0)
-            elseif saved then
-                scroll:SetVerticalScroll(math.min(saved.offset, scroll:GetVerticalScrollRange()))
-            elseif selectedDay == hist.searchDate and hist.searchDateOffset then
-                scroll:SetVerticalScroll(math.min(hist.searchDateOffset, scroll:GetVerticalScrollRange()))
-            elseif selectedDay == hist.savedDay and hist.savedOffset then
-                scroll:SetVerticalScroll(math.min(hist.savedOffset, scroll:GetVerticalScrollRange()))
-            end
-            if not totals and not hist.searchTerms then hist.searchDateOffset, hist.searchDate = nil, nil end
+            local position = not totals and (saved and hist.searchTerms and saved.position or TakeDatePosition())
+            if not position then scroll:SetVerticalScroll(0) end
+            ShowEntries(position)
         end
     end
     histBtn:SetScript("OnClick", function() hist.Toggle(false, true) end)
@@ -779,7 +782,7 @@ function ns.CreateHistoryView(ui, main)
         historyGrip:StopHeightDrag()
         ui.HideAttachedDetails(self)
         if not self.totals and not self.searchTerms then
-            self.savedDay, self.savedOffset = selectedDay, scroll:GetVerticalScroll()
+            self.datePosition = ListPosition()
         end
         MarkTab(self.totals, nil)
         self.totals, self.summary.winners = nil, nil
@@ -801,13 +804,16 @@ function ns.CreateHistoryView(ui, main)
         if hist:IsShown() then
             local changedDay = EnsureSelected()
             if key and not changedDay then
-                if hist.totals or hist.searchTerms or key == selectedDay or hist.expandedVisit then BuildEntries(false, true) end
                 UpdateDayCount(key)
+                if hist.totals or hist.searchTerms or key == selectedDay or hist.expandedVisit then
+                    ShowEntries(not hist.totals and ListPosition())
+                else
+                    FitHistory()
+                end
             else
                 BuildDayList()
-                BuildEntries(presentationOnly and not changedDay, not changedDay)
+                ShowEntries(not hist.totals and not changedDay and ListPosition(), presentationOnly and not changedDay)
             end
-            FitHistory()
         end
     end
 

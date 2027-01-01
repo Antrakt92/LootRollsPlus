@@ -2868,7 +2868,7 @@ do
     minimap:GetScript("OnClick")(minimap, "LeftButton")
     timerNow = timerNow + 0.25
     flushTimers()
-    assert(results()[current] and itemScroll:GetVerticalScroll() == 0 and history.searchDateOffset == 30)
+    assert(results()[current] and itemScroll:GetVerticalScroll() == 0 and history.datePosition.offset == 30)
     click(nextPage)
     click(prev)
     assert(results()[current], "Previous should return to the newest results")
@@ -2948,6 +2948,14 @@ do
             "returning from Options must keep the expanded search result and participant")
         local fresh = savedResult(cloth, 0, "Bear New", "MAGE", "need")
         fresh.sourceName = large.sourceName
+        click(LootRollsPlusOptionsTab)
+        recent[#recent + 1] = fresh
+        history:Refresh(shortDate)
+        click(LootRollsPlusOptionsTab)
+        assert(itemScroll:GetVerticalScroll() == memberOffset() + 3,
+            "a drop during Options displaced the selected search participant")
+        table.remove(recent)
+        history:Refresh(shortDate)
         recent[#recent + 1] = fresh
         history:Refresh(shortDate)
         assert(itemScroll:GetVerticalScroll() == memberOffset() + 3, "new drop displaced the visible participant")
@@ -6777,6 +6785,44 @@ do
     end
     PlaySound, C_LootHistory.GetSortedDropsForEncounter = oldPlay, oldDrops
     GetActiveLootRollIDs, GetLootRollItemLink = oldActive, oldLink
+end
+
+-- An expanded visit is part of the list geometry. A pixel alone can refer to
+-- a different roll after switching tabs or clearing the search field.
+do
+    local function click(button) button:GetScript("OnClick")(button) end
+    local rows, visit = {}, {id = 1, name = "Raid", startedAt = wallTime - 150}
+    for i = 1, 45 do
+        rows[i] = savedResult(cloth, i - 45, "Person" .. i, "MAGE", "need")
+        rows[i].visit = visit
+    end
+    local day = date("%Y-%m-%d", wallTime)
+    LootRollsPlusCharDB = {importedInspector = true, days = {[day] = rows}}
+    LootRollsPlusDB = {windowHeight = 128}
+    drops = {}
+    loadAddon(false)
+    local history, _, scroll = openHistory()
+    click(LootRollsPlusVisit1)
+    local function position()
+        for _, row in ipairs(scroll.scrollChild.children) do
+            if row.entry == rows[45] and row:IsShown() then return row.offset + 3 end
+        end
+    end
+    scroll:SetVerticalScroll(position())
+    click(LootRollsPlusOptionsTab)
+    rows[46] = savedResult(cloth, 0, "Someone", "MAGE", "need")
+    history:Refresh(day)
+    click(LootRollsPlusOptionsTab)
+    assert(history.summary:IsVisible() and scroll:GetVerticalScroll() == position(), "Options lost an expanded visit")
+    click(history.searchButton)
+    local box = history.searchBox
+    local function search(text)
+        box:SetText(text)
+        box:GetScript("OnEnterPressed")(box)
+    end
+    search("Person")
+    search("")
+    assert(history.summary:IsVisible() and scroll:GetVerticalScroll() == position(), "search lost an expanded visit")
 end
 
 -- A redraw must use a consistent player even if a later API read goes missing.

@@ -202,7 +202,8 @@ StaticPopupDialogs["LOOTROLLSPLUS_CLEAR"] = {
         wipe(days)
         wipe(dayKeys)
         wipe(activeEntries)
-        main.history.expandedMatch = nil
+        main.history.expandedMatch, main.history.datePosition = nil, nil
+        main.options.savedSearch = nil
         ui.ReleaseRows(mainRows, 1)
         ui.ReleaseRows(histRows, 1)
         inspections.Reset()
