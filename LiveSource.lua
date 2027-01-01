@@ -1459,16 +1459,29 @@ function Source:OnEvent(event, first, second, replay)
                 end
             end
             local active
+            -- A quick second vote can remove the new ID before OnUpdate.
+            -- Exclude a selected predecessor now only when the new prompt
+            -- and the old drop's exact terminal record are both verifiable.
+            local function canRetire(prior)
+                local needsResult = prior.id ~= id and not prior.finished
+                if needsResult and (not prompt or not observation.promptDeadline or identity ~= prior.identity
+                    or not confirmedStart(observation) or observation.recheckStart or observation.recheckLinkUntil) then
+                    return false
+                end
+                if active == nil then active = readActiveRollSet() or false end
+                if not active or not active[id] or (prior.id ~= id and active[prior.id]) then return false end
+                if needsResult then prior.finished = hasBoundResult(api, prior) end
+                return not needsResult or prior.finished
+            end
             if identity then
                 for otherID, other in pairs(self.observations) do
                     if otherID ~= id and other.identity == identity then
-                        local finished = hasProvenCompletion(other)
-                        if finished and active == nil then active = readActiveRollSet() or false end
-                        if finished and active and active[id] and not active[otherID] then
-                            retirePopup(self.retired, popupEvidence(otherID, other), now)
+                        local selected = pendingChoiceResult(other, now)
+                        local prior = (hasProvenCompletion(other) or selected) and popupEvidence(otherID, other)
+                        if prior and canRetire(prior) then
+                            retirePopup(self.retired, prior, now)
                             self.observations[otherID], self.cancelled[otherID] = nil, true
-                        elseif observation.recheckLinkUntil or other.recheckLinkUntil or awaitingResumeProof(other, now)
-                            or pendingChoiceResult(other, now) then
+                        elseif observation.recheckLinkUntil or other.recheckLinkUntil or awaitingResumeProof(other, now) or selected then
                             observation.provisionalOverlap, other.provisionalOverlap = true, true
                         else
                             rememberAmbiguous(observation, other)
@@ -1485,16 +1498,12 @@ function Source:OnEvent(event, first, second, replay)
                     local unbound = observation.unboundRetirements or {}
                     addRetirement(unbound, prior)
                     observation.unboundRetirements = unbound
-                elseif recent and prior.selected and not prior.finished and prior.id ~= id
+                elseif recent and prior.key and (prior.finished or prior.selected or prior.id == id)
                     and (not identity or prior.identity == identity or observation.recheckLinkUntil) then
-                    deferRetirement(observation, prior)
-                elseif recent and prior.key and (prior.finished or prior.id == id)
-                    and (not identity or prior.identity == identity or observation.recheckLinkUntil) then
-                    if active == nil then active = readActiveRollSet() or false end
-                    local verified = active and active[id] and (prior.id == id or not active[prior.id])
+                    local verified = canRetire(prior)
                     if verified and identity == prior.identity then
                         rememberRetiredBinding(self, id, observation, prior)
-                    elseif verified or prior.id == id then
+                    elseif verified or prior.id == id or (prior.selected and not prior.finished) then
                         -- A known same-ID retirement also needs a retry when active IDs are masked.
                         deferRetirement(observation, prior)
                     end

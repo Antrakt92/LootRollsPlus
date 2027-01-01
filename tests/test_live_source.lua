@@ -888,7 +888,11 @@ local function checkSelectedReplacement(scenario, cancel, delayed, interruption)
         if delayed == "hidden first" then GroupLootContainer.rollFrames[1] = prompt end
         if delayed == "hidden last" then GroupLootContainer.rollFrames[2] = prompt end
         local maskedLink = delayed == "item" or delayed == "toggle"
-        popup(6013, delayed == "hidden first" and 2 or 1, maskedLink and secret or nextLink)
+        if delayed == "quick vote" then
+            positionedPopup(6013)
+        else
+            popup(6013, delayed == "hidden first" and 2 or 1, maskedLink and secret or nextLink)
+        end
         if delayed == "timer" then GetLootRollTimeLeft = function() return secret end end
         if delayed == "clock" or delayed == "toggle clock" then C_LootHistory.GetLootHistoryTime = function() return secret end end
         emit("START_LOOT_ROLL", 6013, 60000)
@@ -921,6 +925,11 @@ local function checkSelectedReplacement(scenario, cancel, delayed, interruption)
     end
     drops[77][2] = drop(6012, rolls[6013].finish - 60, nextLink, {offspec})
     emit("LOOT_HISTORY_UPDATE_DROP", 77, 6012)
+    if delayed == "quick vote" then
+        GroupLootContainer.rollFrames, rolls[6013] = {}, nil
+        choiceHooks.RollOnLoot(6013, 0)
+        emit("CANCEL_LOOT_ROLL", 6013)
+    end
     advance()
     if interruption == "wait" then
         advance(3)
@@ -967,6 +976,11 @@ local function checkSelectedReplacement(scenario, cancel, delayed, interruption)
     end
 end
 
+for _, scenario in ipairs({"winner", "all passed", "winner flag", "overlap", "both active", "unlisted new",
+    "wrong item", "wrong key", "wrong start"}) do
+    checkSelectedReplacement(scenario, "before", "quick vote")
+    checkSelectedReplacement(scenario, nil, "quick vote")
+end
 for _, order in ipairs({"hidden first", "hidden last", "timer", "toggle", "toggle clock"}) do
     checkSelectedReplacement("winner", nil, order)
     checkSelectedReplacement("all passed", nil, order)
