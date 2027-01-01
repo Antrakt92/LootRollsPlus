@@ -1785,6 +1785,23 @@ do
         settings.windowHeight = 43
         frame:RefreshListLayout()
         assert(frame:GetWidth() == preferred)
+        settings.compactWidth = 220
+        frame:RefreshListLayout()
+        grip:GetScript("OnMouseDown")(grip, "LeftButton")
+        x, y = x - 30, y - 70
+        grip:GetScript("OnUpdate")(grip)
+        assert(frame:GetWidth() == 205)
+        druidRow.right.mockGlyphWidth = 19
+        frame:GetScript("OnSizeChanged")(frame, frame:GetWidth(), frame:GetHeight())
+        grip:GetScript("OnMouseUp")(grip, "LeftButton")
+        assert(frame:GetWidth() > 220 and settings.compactWidth == 205,
+            "a newly revealed row replaced the width requested by a diagonal drag")
+        druidRow.right.mockGlyphWidth = nil
+        settings.windowHeight = 43
+        frame:RefreshListLayout()
+        assert(frame:GetWidth() == 205)
+        settings.compactWidth = preferred
+        frame:RefreshListLayout()
         frame.title.mockGlyphWidth = 80 / #"Loot Rolls Plus"
         frame:FitListWidth(0)
         assert(frame.title:IsShown() and frame.title:GetText():find("Loot Rolls Plus", 1, true),

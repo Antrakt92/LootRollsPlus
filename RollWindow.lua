@@ -613,7 +613,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
             if button ~= "LeftButton" or not ui.db or ui.db.lockList then return end
             self.dragging = true
             self.widthDelta, self.forcedWidth = nil, nil
-            self.startHeight, self.startWidth = main:GetHeight(), main:GetWidth()
+            self.startHeight, self.startWidth, self.startMinimum = main:GetHeight(), main:GetWidth(), main.minWidth
             self.listDrag = not main.auxWidth and not fitHistory
             self.summaryDrag = main.auxResizable
             if self.listDrag then main.dragRows = FitRows(self.startHeight) end
@@ -648,17 +648,22 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
                 main.expanded = nil
                 if self.summaryDrag then ApplyWindowHeight() end
             end
-            -- Revealing a longer result may raise the minimum width during a vertical drag.
+            -- Newly revealed results can widen the list during a drag. Keep
+            -- the requested width for when those rows scroll out of view.
+            local width = main:GetWidth()
+            if self.listDrag and self.widthDelta then
+                width = math.min(width, math.max(self.startMinimum, self.startWidth + self.widthDelta))
+            end
             local automatic = self.widthDelta and math.abs(self.widthDelta) <= 0.5
-                or (not self.widthDelta and self.forcedWidth and math.abs(main:GetWidth() - self.forcedWidth) <= 0.5)
+                or (not self.widthDelta and self.forcedWidth and math.abs(width - self.forcedWidth) <= 0.5)
             if (self.listDrag or self.summaryDrag) and not automatic
-                and math.abs(main:GetWidth() - self.startWidth) > 0.5 then
+                and math.abs(width - self.startWidth) > 0.5 then
                 if self.summaryDrag then
-                    main.listWidth = main:GetWidth()
+                    main.listWidth = width
                     main.listAnchor = nil
                 end
                 local key = ui.db.compactItems and "compactWidth" or "windowWidth"
-                ui.db[key] = math.floor(main:GetWidth() + 0.5)
+                ui.db[key] = math.floor(width + 0.5)
             end
             if self.listDrag then
                 main.dragRows = nil
