@@ -2256,6 +2256,41 @@ contains(leftCard.footer, "+3 Agility")
 contains(leftCard.plainLines[#leftCard.plainLines - 1].value, "Item differences")
 assert(#leftCard.doubleLines == 2, "stat changes must preserve vendor and auction prices")
 do
+    local stats, warm, reads = C_Item.GetItemStats, false, 0
+    C_Item.GetItemStats = function(link)
+        if link == equipped then
+            reads = reads + 1
+            if not warm then return end
+        end
+        return stats(link)
+    end
+    local function tick(seconds)
+        timerNow = timerNow + seconds
+        flushTimers()
+    end
+    fire("PLAYER_ENTERING_WORLD", false, false)
+    assert(not leftCard.footer and #leftCard.doubleLines == 2)
+    warm = true
+    tick(0.6)
+    contains(leftCard.footer, "+3 Agility")
+    assert(#leftCard.doubleLines == 2, "late stats must preserve the prices")
+    local before = reads
+    tick(3)
+    assert(reads == before, "resolved item stats must stop retrying")
+    warm = false
+    fire("PLAYER_ENTERING_WORLD", false, false)
+    before = reads
+    tick(0.6)
+    tick(3)
+    assert(reads == before + 2, "unavailable stats need a bounded retry")
+    fire("PLAYER_ENTERING_WORLD", false, false)
+    before = reads
+    tick(4)
+    assert(reads == before, "redraws must not restart exhausted stats retries")
+    C_Item.GetItemStats = stats
+    fire("PLAYER_ENTERING_WORLD", false, false)
+end
+do
     local down, up = rightCard:GetScript("OnMouseDown"), rightCard:GetScript("OnMouseUp")
     up(rightCard, "LeftButton")
     assert(rightCard.tooltipLink == equipped, "releasing from outside must not switch the slot")
@@ -3523,6 +3558,21 @@ contains(live.rows[2].result.value, "common-radiobutton-dot")
 live.rows[1]:GetScript("OnClick")(live.rows[1])
 assert(inspectedUnit == "party1" and not liveDrop:IsVisible())
 contains(liveGear.value, "Inspecting")
+timerNow = timerNow + 5.1
+flushTimers()
+contains(liveGear.value, "No inspect response")
+inspectedUnit = nil
+mouseDown("LeftButton", liveGear)
+liveGear:GetScript("OnMouseDown")(liveGear, "LeftButton")
+liveGear:GetScript("OnMouseUp")(liveGear, "LeftButton")
+contains(liveGear.value, "Inspecting")
+if not inspectedUnit then
+    -- A background inspection may have used the free slot.
+    fire("INSPECT_READY", "Player-Mage")
+    timerNow = timerNow + 2.1
+    flushTimers()
+end
+assert(inspectedUnit == "party1", "the live timeout should retry the selected player")
 mouseDown("LeftButton", live.rows[2])
 live.rows[2]:GetScript("OnClick")(live.rows[2])
 assert(not liveDrop:IsVisible() and liveGear.tooltipLink == equipped)
@@ -4518,6 +4568,43 @@ do
     }
     C_LootHistory.GetSortedDropsForEncounter = function() return {} end
     function GetNumGroupMembers() return 2 end
+    local function checkTimeout(scenario)
+        previous.inspections = nil
+        LootRollsPlusCharDB.days = {[date("%Y-%m-%d", wallTime)] = {previous}}
+        loadAddon(true)
+        local card = LootRollsPlusEquippedTooltip
+        local row = nextVisibleRow(LootRollsPlusFrame)
+        inspectedUnit = nil
+        row:GetScript("OnClick")(row)
+        assert(inspectedUnit == "party1")
+        timerNow = timerNow + 5.1
+        flushTimers()
+        contains(card.value, "No inspect response")
+        inspectedUnit = nil
+        local down, up = card:GetScript("OnMouseDown"), card:GetScript("OnMouseUp")
+        up(card, "LeftButton")
+        assert(not inspectedUnit)
+        mouseDown("LeftButton", card)
+        down(card, "LeftButton")
+        local oldGUID = UnitGUID
+        if scenario == "namesake" then
+            function UnitGUID(unit) return unit == "party1" and "Player-Replacement" or oldGUID(unit) end
+        elseif scenario == "close" then
+            row:GetScript("OnClick")(row)
+        elseif scenario == "hidden" then
+            card.placementBlocked = true
+        end
+        up(card, "LeftButton")
+        if scenario == "retry" then
+            assert(inspectedUnit == "party1", "click the timeout to inspect the same player again")
+            fire("INSPECT_READY", "Player-Mage")
+            assert(card.tooltipLink == memberItem)
+        else
+            assert(not inspectedUnit, "held retry must not transfer: " .. scenario)
+        end
+        UnitGUID = oldGUID
+    end
+    for _, action in ipairs({"close", "namesake", "hidden", "retry"}) do checkTimeout(action) end
     for index, scenario in ipairs({"close", "expire", "retry", "namesake"}) do
         previous.inspections = nil
         LootRollsPlusCharDB.days = {[date("%Y-%m-%d", wallTime)] = {previous}}

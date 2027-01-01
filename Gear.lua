@@ -56,8 +56,11 @@ local clean = addon.CleanValue
 -- GetItemStats returns client-localized global string keys. Missing metadata
 -- must not turn every stat on the other item into a gain or loss.
 local function collectStats(link, direction, totals)
-    local stats = clean(addon.ReadAPI(C_Item and C_Item.GetItemStats, link), "table")
-    if not stats then return end
+    local ok, stats = addon.TryReadAPI(C_Item and C_Item.GetItemStats, link)
+    if not ok then return end
+    -- Only a successful read with no table can be waiting on the item cache.
+    if stats == nil then return nil, true end
+    if type(stats) ~= "table" then return end
     local found = false
     for token, value in pairs(stats) do
         if not clean(token, "string") or not clean(value, "number") then return end
@@ -70,9 +73,16 @@ local function collectStats(link, direction, totals)
 end
 
 function Gear.StatChanges(drop, equipped)
-    if not addon.GetLootItemID(equipped) or not addon.GetLootItemID(drop) or drop == equipped then return end
+    local worn = addon.GetItemLinkIdentity(equipped)
+    if not worn then return end
+    local dropped = addon.GetItemLinkIdentity(drop)
+    if not dropped or worn == dropped then return end
     local totals = {}
-    if not collectStats(drop, 1, totals) or not collectStats(equipped, -1, totals) then return end
+    local haveDrop, pendingDrop = collectStats(drop, 1, totals)
+    if not haveDrop and not pendingDrop then return end
+    local haveWorn, pendingWorn = collectStats(equipped, -1, totals)
+    if not haveWorn and not pendingWorn then return end
+    if pendingDrop or pendingWorn then return nil, true end
     local parts = {}
     for token, delta in pairs(totals) do
         local label = clean(_G[token], "string")

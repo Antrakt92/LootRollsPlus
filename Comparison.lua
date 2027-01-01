@@ -10,14 +10,14 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
     local droppedTooltip, equippedTooltip, ReadMastercraftDisenchant, ShowComparisonTooltip =
         ns.CreateItemTooltips(details, pendingItems)
 
-    local detailEntry, detailDisenchant, detailPriceRetry, priceWatch
+    local detailEntry, detailDisenchant, detailPriceRetry, priceWatch, statWatch
     local function RequestPrices(link)
         local request, full = pendingItems:Request(link)
         detailPriceRetry = full and "uncached" or request
         if request and request.loaded then ui.queueRefresh(nil, nil, true) end
     end
 
-    local selectedPlayer, selectedClass, inspectionState, inspectionAttempt
+    local selectedPlayer, selectedClass, inspectionState, inspectionAttempt, timeoutRetry
     local function comparisonNeedsItem(link, request)
         if not details:IsShown() then return false end
         if not link then
@@ -37,7 +37,7 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
     details:SetScript("OnHide", function(self)
         self:UnregisterEvent("GLOBAL_MOUSE_DOWN")
         detailEntry, selectedPlayer, selectedClass, inspectionState = nil, nil, nil, nil
-        inspectionAttempt = nil
+        inspectionAttempt, timeoutRetry, statWatch = nil, nil, nil
         self.participant = nil
         detailDisenchant, detailPriceRetry, priceWatch = nil, nil, nil
         details.liveComparison = nil
@@ -113,6 +113,8 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
             local changeSlot = Label("Slot %d/2 · Click to switch", "Слот %d/2 · Нажми, чтобы сменить"):format(slot)
             equippedStatus = equippedStatus and (equippedStatus .. "\n" .. changeSlot) or changeSlot
         end
+        timeoutRetry = not snapshot and state == "timeout" and status == inspectionMessages.timeout
+            and (details.liveComparison or inspectionAttempt) or nil
         ShowComparisonTooltip(equippedTooltip, equipped, equippedStatus)
     end
 
@@ -186,7 +188,24 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
         end
         -- Use the same slot for both cards. The footer is part of the tooltip cache key.
         local equipped = equippedTooltip:SelectItem(snapshot)
-        local changes = ns.Gear.StatChanges(detailEntry.link, equipped)
+        local changes, pendingStats = ns.Gear.StatChanges(detailEntry.link, equipped)
+        -- Either stat table can lag behind a fully loaded tooltip and vendor price.
+        -- Keep the exhausted watch until the selection changes so redraws cannot rearm it.
+        if not pendingStats then
+            statWatch = nil
+        elseif not statWatch or statWatch.snapshot ~= snapshot or statWatch.slot ~= equippedTooltip.slot
+            or statWatch.drop ~= detailEntry.link or statWatch.equipped ~= equipped then
+            statWatch = nil
+            if ns.HasInspectSlot(detailEntry.link) then
+                local watch = {drop = detailEntry.link, equipped = equipped, snapshot = snapshot, slot = equippedTooltip.slot}
+                statWatch = watch
+                local function recheck()
+                    if statWatch == watch and detailEntry.link == watch.drop then DrawComparison() end
+                end
+                C_Timer.After(0.5, recheck)
+                C_Timer.After(3, recheck)
+            end
+        end
         local vendorPending = ShowComparisonTooltip(droppedTooltip, detailEntry.link, changes, detailDisenchant)
         -- The load callback can precede GetItemInfo. Re-read only this open
         -- comparison, without starting another load or taking a busy tooltip.
@@ -222,21 +241,6 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
 
     GameTooltip:HookScript("OnHide", function()
         if detailPriceRetry == "tooltip" then ui.queueRefresh(nil, nil, true) end
-    end)
-
-    equippedTooltip:SetScript("OnMouseUp", function(self, button)
-        if button ~= "LeftButton" then return end
-        local press = display.TakeLeftPress(self, button)
-        local target = press and not press.cancelled and press.target
-        if not self.canSwitchSlot or not target or target.snapshot ~= self.snapshot or target.slot ~= self.slot
-            or target.comparison ~= (details.liveComparison or detailEntry) then return end
-        self.slot = 3 - self.slot
-        DrawComparison()
-    end)
-    display.TrackLeftPress(equippedTooltip, function(self)
-        if self.canSwitchSlot then
-            return {snapshot = self.snapshot, slot = self.slot, comparison = details.liveComparison or detailEntry}
-        end
     end)
 
     function ui.RefreshComparison(entry)
@@ -319,7 +323,7 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
         else
             if details.liveComparison then details:Hide() end
             details.participant = owner.participant
-            priceWatch = nil
+            priceWatch, statWatch = nil, nil
             details.detailAnchor = anchor
             detailEntry, selectedPlayer, selectedClass, inspectionState = entry, nil, nil, nil
             droppedTooltip.shownLink = nil
@@ -354,10 +358,10 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
         if matches == 1 then return card end
     end
 
-    local function InspectLivePlayer(comparison, player, retryUntil)
+    local function InspectLivePlayer(comparison, retryUntil)
         if details.liveComparison ~= comparison then return end
         if not LiveComparisonCard(comparison) then details:Hide() return end
-        if player.guid == false then
+        if comparison.guid == false then
             comparison.state = "unavailable"
             DrawComparison()
             return
@@ -367,22 +371,57 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
             DrawComparison()
             return
         end
-        local state, memberGUID = inspector:Request(comparison.link, player.name, player.class, function(result, snapshot)
+        local state, memberGUID = inspector:Request(comparison.link, comparison.name, comparison.class, function(result, snapshot)
             if details.liveComparison ~= comparison then return end
             if not LiveComparisonCard(comparison) then details:Hide() return end
             comparison.state, comparison.snapshot = result, snapshot
             DrawComparison()
-        end, player.guid or comparison.memberGUID)
+        end, comparison.guid or comparison.memberGUID)
         if not state then return end
         if memberGUID then comparison.memberGUID = memberGUID end
         if state == "busy" and GetTime() + 0.5 <= retryUntil then
             comparison.state = "loading"
-            C_Timer.After(0.5, function() InspectLivePlayer(comparison, player, retryUntil) end)
+            C_Timer.After(0.5, function() InspectLivePlayer(comparison, retryUntil) end)
         else
             comparison.state = state
         end
         DrawComparison()
     end
+
+    equippedTooltip:SetScript("OnMouseUp", function(self, button)
+        if button ~= "LeftButton" then return end
+        local press = display.TakeLeftPress(self, button)
+        local target = press and not press.cancelled and press.target
+        if not target or self.placementBlocked or not self:IsVisible() then return end
+        if target.retry then
+            if target.retry ~= timeoutRetry then return end
+            local live = details.liveComparison
+            if live then
+                if target.card == LiveComparisonCard(live) then
+                    InspectLivePlayer(live, GetTime() + 7)
+                end
+            elseif detailEntry and target.link == detailEntry.link and target.player == selectedPlayer then
+                -- A winner, GUID or saved snapshot can change during the press.
+                DrawComparison()
+                if target.retry ~= timeoutRetry then return end
+                ComparePlayer(selectedPlayer, selectedClass, {expires = GetTime() + 6,
+                    guid = inspectionAttempt.guid, inspectedGUID = inspectionAttempt.inspectedGUID})
+            end
+            return
+        end
+        if not self.canSwitchSlot or target.snapshot ~= self.snapshot or target.slot ~= self.slot
+            or target.comparison ~= (details.liveComparison or detailEntry) then return end
+        self.slot = 3 - self.slot
+        DrawComparison()
+    end)
+    display.TrackLeftPress(equippedTooltip, function(self)
+        if timeoutRetry then
+            return {retry = timeoutRetry, card = timeoutRetry.card, player = selectedPlayer,
+                link = detailEntry and detailEntry.link}
+        elseif self.canSwitchSlot then
+            return {snapshot = self.snapshot, slot = self.slot, comparison = details.liveComparison or detailEntry}
+        end
+    end)
 
     ns.LiveView.OnPlayerClick = function(card, entry, player, owner)
         if not entry.canInspect then return end
@@ -419,7 +458,7 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
                     return
                 end
             end
-            InspectLivePlayer(comparison, player, GetTime() + 7)
+            InspectLivePlayer(comparison, GetTime() + 7)
             return
         end
         DrawComparison()

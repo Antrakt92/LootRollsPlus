@@ -214,12 +214,20 @@ do
     local worn = {ITEM_MOD_AGILITY_SHORT = 3, ITEM_MOD_SPIRIT_SHORT = 5, ITEM_MOD_STAMINA_SHORT = 4}
     local items = {[link] = drop, [other] = worn}
     local calls = 0
-    assert(not changes(link, other))
+    local function expectNoChange(a, b)
+        local delta, retry = changes(a, b)
+        assert(not delta and not retry, "invalid, unavailable or equal stats should not trigger a retry")
+    end
+    expectNoChange(link, other)
     C_Item.GetItemStats = function(value)
         calls = calls + 1
         return items[value]
     end
-    assert(not changes(privateValue, other) and not changes(link, nil) and not changes(link, "bad"))
+    expectNoChange(privateValue, other)
+    expectNoChange(link, nil)
+    expectNoChange(link, "bad")
+    expectNoChange(link, link)
+    expectNoChange(link, "|Hitem:12345::::::::|h[Same gear]|h")
     assert(calls == 0)
     local delta = assert(changes(link, other))
     assert(delta:find("+5 Ловкость", 1, true) and delta:find("-4 Выносливость", 1, true))
@@ -227,21 +235,34 @@ do
     assert(delta:find("+5 Ловкость", 1, true) < delta:find("+2 Сила", 1, true))
     assert(delta:find("+2 Сила", 1, true) < delta:find("-4 Выносливость", 1, true))
     assert(select(2, delta:gsub("\n", "")) == 2, "one line per change, gains before losses")
-    assert(not changes(link, link))
+    items[other] = drop
+    expectNoChange(link, other)
+    items[other] = worn
     assert(changes(other, link):find("-5 Ловкость", 1, true))
     for _, bad in ipairs({privateValue, math.huge, 0/0, "4"}) do
         worn.ITEM_MOD_STAMINA_SHORT = bad
-        assert(not changes(link, other), "a restricted or invalid value must never count as zero")
+        expectNoChange(link, other)
     end
     worn.ITEM_MOD_STAMINA_SHORT = 4
-    for _, bad in ipairs({privateValue, {}, {[privateValue] = 4}}) do
+    for _, bad in ipairs({privateValue, false, {}, {[privateValue] = 4}, {unrelated = 1}}) do
         items[other] = bad
-        assert(not changes(link, other))
+        expectNoChange(link, other)
+        items[link] = nil
+        expectNoChange(link, other)
+        items[link] = drop
     end
-    items[other] = nil
-    assert(not changes(link, other))
+    items[other] = worn
+    for _, cold in ipairs({link, other}) do
+        local cached = items[cold]
+        items[cold] = nil
+        local result, retry = changes(link, other)
+        assert(not result and retry == true, "wait for a missing stat table on either item")
+        items[cold] = cached
+        result, retry = changes(link, other)
+        assert(result == delta and not retry)
+    end
     C_Item.GetItemStats = function() error("unavailable") end
-    assert(not changes(link, other))
+    expectNoChange(link, other)
 end
 
 print("Gear tests passed")
