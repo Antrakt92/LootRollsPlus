@@ -2881,10 +2881,28 @@ do
     click(LootRollsPlusOptionsTab)
     assert(box:IsVisible() and box:GetText() == " NEEDLECASE  " and history.searchPage == 2,
         "Options must return to the same search and page")
-    assert(itemScroll:GetVerticalScroll() == math.min(12, itemScroll:GetVerticalScrollRange()))
+    local restoredOffset = math.min(12, itemScroll:GetVerticalScrollRange())
+    assert(itemScroll:GetVerticalScroll() == restoredOffset)
+    -- FrameXML can deliver the edit change after opening the restored search.
+    box:GetScript("OnTextChanged")(box, false)
+    timerNow = timerNow + 0.25
+    flushTimers()
+    assert(history.searchPage == 2 and itemScroll:GetVerticalScroll() == restoredOffset,
+        "a late text event for the restored query moved the player to page one")
+    box:SetText("other")
+    box:SetText(" NEEDLECASE  ")
+    timerNow = timerNow + 0.25
+    flushTimers()
+    assert(history.searchPage == 2 and itemScroll:GetVerticalScroll() == restoredOffset,
+        "undoing an edit before the search timer must keep the original position")
     rows, count = results()
     assert(rows[own] and not rows[current] and count == 7 and prev:IsShown() and not nextPage:IsShown(),
         "older matches must remain accessible through pagination")
+    box.value = "missing edit before OnTextChanged"
+    click(LootRollsPlusOptionsTab)
+    click(LootRollsPlusOptionsTab)
+    assert(box:GetText() == "missing edit before OnTextChanged" and history.searchPage == 1 and select(2, results()) == 0,
+        "navigation must commit an edit even before the text callback arrives")
     box:SetText("")
     click(LootRollsPlusOptionsTab)
     click(LootRollsPlusOptionsTab)

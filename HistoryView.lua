@@ -568,7 +568,7 @@ function ns.CreateHistoryView(ui, main)
         box:SetMaxLetters(512)
         box:Hide()
 
-        local revision, pending = 0, false
+        local revision, appliedText = 0, ""
         local function changePage(page, position)
             hist.expandedMatch = nil
             hist.searchPage = page
@@ -579,13 +579,16 @@ function ns.CreateHistoryView(ui, main)
         hist.searchPrev:SetScript("OnClick", function() changePage(hist.searchPage - 1) end)
         hist.searchNext:SetScript("OnClick", function() changePage(hist.searchPage + 1) end)
 
-        local function currentTerms()
-            local terms = box:IsShown() and ns.History.SearchTerms(box:GetText())
+        local function queryText()
+            return ns.CleanValue(box:GetText(), "string") or ""
+        end
+        local function readTerms()
+            appliedText = queryText()
+            local terms = box:IsShown() and ns.History.SearchTerms(appliedText)
             return terms or (needOnly.active and {}) or nil
         end
         local function applySearch()
-            pending = false
-            local terms = currentTerms()
+            local terms = readTerms()
             if not terms and not hist.searchTerms then
                 FitHistory()
                 return
@@ -596,6 +599,12 @@ function ns.CreateHistoryView(ui, main)
             if not terms then searchCache = nil end
         end
 
+        -- A navigation click can arrive before OnTextChanged or its timer.
+        local function flushSearch()
+            revision = revision + 1
+            if queryText() ~= appliedText then applySearch() end
+        end
+
         needOnly:SetScript("OnClick", function(self)
             self.active = not self.active
             ui.PaintButton(self)
@@ -604,7 +613,7 @@ function ns.CreateHistoryView(ui, main)
         end)
 
         local function closeSearch()
-            pending = false
+            appliedText = ""
             revision = revision + 1
             button.active = nil
             ui.PaintButton(button)
@@ -625,12 +634,8 @@ function ns.CreateHistoryView(ui, main)
         end
         function hist:SaveSearch()
             if not box:IsShown() then return end
-            -- A navigation click can arrive before the text-change timer.
-            if pending then
-                revision = revision + 1
-                applySearch()
-            end
-            return {text = box:GetText(), need = needOnly.active, position = ListPosition()}
+            flushSearch()
+            return {text = appliedText, need = needOnly.active, position = ListPosition()}
         end
         function hist:OpenSearch(saved)
             if saved then
@@ -644,7 +649,7 @@ function ns.CreateHistoryView(ui, main)
             needOnly:Show()
             box:Show()
             if saved then
-                self.searchTerms = currentTerms()
+                self.searchTerms = readTerms()
             else
                 FitHistory()
                 box:SetFocus()
@@ -660,18 +665,19 @@ function ns.CreateHistoryView(ui, main)
             end
         end)
         box:HookScript("OnTextChanged", function()
-            ns.Appearance.StyleText(box, box:GetText())
+            local text = queryText()
+            ns.Appearance.StyleText(box, text)
             if not box:IsShown() or not hist:IsShown() then return end
-            pending = true
             revision = revision + 1
+            -- Restoring a saved search can notify us after the box is shown.
+            if text == appliedText then return end
             local requested = revision
             C_Timer.After(0.12, function()
-                if revision == requested and box:IsVisible() then applySearch() end
+                if revision == requested and box:IsVisible() then flushSearch() end
             end)
         end)
         box:SetScript("OnEnterPressed", function()
-            revision = revision + 1
-            if pending then applySearch() end
+            flushSearch()
             box:ClearFocus()
         end)
         box:SetScript("OnEscapePressed", function()
