@@ -2831,10 +2831,13 @@ do
     capture:Start()
     wall = math.ceil(wall)
     local winner = roll("Myself", "WARRIOR", 0, 91)
-    winner.playerGUID = "Player-Other"
+    winner.playerGUID, winner.isSelf = "Player-Other", false
     local item = drop(994, clock, {winner}, winner)
     setDrops(item)
+    roster.player[5] = secret
     emitDrop(capture, 994)
+    for i = 1, 5 do advance(0.5) end
+    roster.player[5] = "Player-Self"
     local saved = row[1]
     local function mineAfterReload()
         local day = "2026-11-14"
@@ -2844,10 +2847,15 @@ do
         return ns.History.IsPlayerWin(saved, "Myself Ember", "Myself", "WARRIOR", "Player-Self")
     end
     assert(not mineAfterReload(), "a namesake's win must not become mine when session GUIDs expire")
+    winner.isSelf = secret
+    emitDrop(capture, 994)
+    assert(not mineAfterReload(), "a masked self flag cannot remove the prior decision")
+    winner.isSelf = false
     winner.playerGUID = "Player-Self"
     item.rollInfos[2] = roll("Myself Other", "WARRIOR", 5)
     emitDrop(capture, 994)
-    assert(mineAfterReload(), "a corrected winner GUID must replace the earlier decision")
+    assert(mineAfterReload(), "a corrected winner GUID must override the older self flag")
+    winner.isSelf = nil
     item.rollInfos[2] = nil
     emitDrop(capture, 994)
     item.winner, item.allPassed = nil, true
