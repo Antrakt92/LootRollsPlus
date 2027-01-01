@@ -601,7 +601,7 @@ function ns.CreateHistoryView(ui, main)
                 revision = revision + 1
                 applySearch()
             end
-            return {text = box:GetText(), page = self.searchPage, need = needOnly.active,
+            return {text = box:GetText(), page = self.searchPage, need = needOnly.active, expanded = self.expandedMatch,
                 offset = scroll:GetVerticalScroll()}
         end
         function hist:OpenSearch(saved)
@@ -618,6 +618,7 @@ function ns.CreateHistoryView(ui, main)
             if saved then
                 self.searchTerms = currentTerms()
                 self.searchPage = saved.page
+                self.expandedMatch = saved.expanded
             else
                 FitHistory()
                 box:SetFocus()

@@ -2857,6 +2857,10 @@ do
             end
         end
         itemScroll:SetVerticalScroll(memberOffset() + 3)
+        click(LootRollsPlusOptionsTab)
+        click(LootRollsPlusOptionsTab)
+        assert(memberOffset() and itemScroll:GetVerticalScroll() == memberOffset() + 3,
+            "returning from Options must keep the expanded search result and participant")
         local fresh = savedResult(cloth, 0, "Bear New", "MAGE", "need")
         fresh.sourceName = large.sourceName
         recent[#recent + 1] = fresh
