@@ -6,13 +6,10 @@ function GetTime() return timerNow end
 local noop = function() end
 local widget = {}
 local methods = {
-    "SetBackdrop", "SetBackdropColor", "SetBackdropBorderColor", "SetPoint", "ClearAllPoints",
-    "SetTexCoord", "SetJustifyH", "SetWordWrap", "SetVertexColor", "SetTexture", "SetRotation",
-    "SetHighlightTexture", "SetMovable", "EnableMouse", "RegisterForDrag", "SetClampedToScreen",
+    "SetBackdrop", "ClearAllPoints", "SetJustifyH", "SetWordWrap", "SetRotation",
+    "SetHighlightTexture", "SetMovable", "RegisterForDrag",
     "StartMoving", "StopMovingOrSizing", "SetTextColor", "SetAllPoints",
-    "SetColorTexture", "SetVerticalScroll", "SetChecked", "SetAlpha", "SetFontObject",
-    "SetJustifyV", "SetMaxLines", "SetNormalFontObject", "SetHighlightFontObject",
-    "SetResizable", "SetMinResize", "SetNormalTexture", "RegisterForClicks", "SetAutoFocus", "SetHitRectInsets",
+    "SetFontObject", "SetMaxLines", "SetResizable", "SetNormalTexture", "SetAutoFocus", "SetHitRectInsets",
     "SetOrientation", "SetValueStep", "SetObeyStepOnDrag", "EnableMouseWheel",
 }
 for _, name in ipairs(methods) do widget[name] = noop end
