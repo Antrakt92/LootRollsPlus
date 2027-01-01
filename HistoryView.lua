@@ -238,8 +238,8 @@ function ns.CreateHistoryView(ui, main)
                 end
             end
             width = math.ceil(width)
-            if key == "won" then return math.max(20, width + 4) end
-            return math.max(28, width + 20)
+            if key == "won" then return math.max(16, width + 2) end
+            return math.max(24, width + 18)
         end
         function summary:FitTotals(winners)
             local inline = hist:GetWidth() < 300 or hist:GetHeight() < HISTORY_TOP + 4 + 3 * ROW_H

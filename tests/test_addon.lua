@@ -6623,6 +6623,10 @@ do
         assert(LootRollsPlusHistoryScroll:GetHeight() == 17, "small Summary should show complete rows")
         do
             local leaders = summary.winners
+            summary:FitTotals({{name = "PreviewTank", class = "MAGE", won = 72, needWon = 72}})
+            local line = summary.lines[2]
+            assert(line.need:GetWidth() + line.greed:GetWidth() + line.won:GetWidth() <= 76,
+                "two-digit wins should still leave space for a name in a 190-unit Summary")
             summary:FitTotals({
                 {name = "Self", class = "PALADIN", won = 72, needWon = 72},
                 {name = "Other", class = "MAGE", won = 1024, greedWon = 1024},
