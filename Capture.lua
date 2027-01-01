@@ -814,7 +814,7 @@ function ns.NewCapture(callbacks)
             -- After chat settles, require the exact start on the same history clock.
             local current = not slot.entry.done or (slot.generation == historyGeneration
                 and (now <= slot.expires or nativeSlot.startTime == slot.historyStart))
-            if current and (exactPrevious or ((sameGroup(nativeSlot, slot.entry.groupID) or recoveredClock)
+            if not slot.reserved and current and (exactPrevious or ((sameGroup(nativeSlot, slot.entry.groupID) or recoveredClock)
                 and sameStart(nativeSlot, slot.historyStart, slot.entry.t))) then
                 multiple = multiple or candidate ~= nil
                 candidate = slot
@@ -836,6 +836,9 @@ function ns.NewCapture(callbacks)
                 -- the chat verdict until the winner or all-pass is readable.
                 pending, hold = candidate.entry, true
                 if unique and (listed or nativeSlot.startTime == candidate.historyStart) then
+                    -- Preserve chat replay protection without letting another
+                    -- drop claim the same award, even if the key is recycled.
+                    candidate.reserved = true
                     nativeSlot.matchedChat = candidate
                 end
                 if nativeSlot.matchedChat then

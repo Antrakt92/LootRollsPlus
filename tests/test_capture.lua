@@ -569,6 +569,39 @@ for _, route in ipairs({"timer", "drop", "encounter"}) do
     assert(#row == 1 and row[1].winnerValue == 98, "an in-flight match expired on " .. route)
 end
 
+-- A partial encounter list can expose only a second identical item. A chat
+-- award already paired with the first must not be handed to the new drop.
+for _, reuse in ipairs({true, false}) do
+    setDrops()
+    engine = new()
+    engine:Start()
+    local first = clock
+    start(1934)
+    chat("You won " .. link)
+    local award = row[1]
+    advance(0.5)
+    local firstDrop = drop(1935, first, secret, secret)
+    firstDrop.allPassed = secret
+    setDrops(firstDrop)
+    emitDrop(engine, 1935)
+    advance(0.5)
+    local other = roll("Priest", "PRIEST", 0, 96)
+    local key = reuse and 1935 or 1936
+    setDrops(drop(key, first + 1, {other}, other))
+    emitDrop(engine, key)
+    assert(#removed == 0 and #row == 2 and row[1] == award and row[2].winner == "Priest",
+        "a new drop consumed the chat result paired with the first item")
+    advance(18)
+    local hero = roll("Myself", "WARRIOR", 0, 97)
+    setDrops(drop(1935, first, {hero}, hero))
+    emitDrop(engine, 1935)
+    if reuse then
+        assert(#removed == 0 and #row == 2 and row[1] == award and row[2].winnerValue == 96)
+    else
+        assert(#removed == 1 and removed[1] == award and #row == 2 and replacements[award].winnerValue == 97)
+    end
+end
+
 for _, state in ipairs({4, 5}) do
     setDrops()
     engine = new()
