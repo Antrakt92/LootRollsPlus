@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.1.0 — 01-Jan-2027 — See who chose Need before the numbers come in
+
+### Live rolls
+
+- Compact raid cards now show up to two players who chose Need, with class icons and colors. Their roll numbers appear as soon as the game reports them.
+- Quick votes now stay with the right item when the Blizzard prompt closes. Rolling on another copy straight away is less likely to show a false overlapping roll or repeat the previous vote.
+- Fixed cases where a stale winner marker on a Pass or an unconfirmed choice could turn an all-pass roll into a win.
+
+### History and Summary
+
+- The win sound now plays once when chat and the game report the same win at different times.
+- History matches delayed results to the original roll more reliably. If two identical items drop together and the game gives too little information to tell them apart, their records stay separate.
+- Fixed cases where players with the same short name could get credit for each other's wins, scores or equipped gear. Confirmed results and gear snapshots are better preserved through missing player details and reloads.
+- My wins, search, roll rows and Summary now agree more reliably when the game updates a winner or temporarily hides player details.
+- History remembers your place and expanded players when returning from Options or search. My wins also restores your place when missing results return, unless you've scrolled elsewhere.
+- Compact Summary leaves more room for names and double-digit win counts beside the dice and coin icons.
+
+### Comparisons and layout
+
+- Click a player again to retry a timed-out inspection. Missing gear stats and vendor, Auctionator and Mastercraft prices now refresh as item data arrives, with fewer repeated requests.
+- Fixed missing item quality borders in the recent list and History when the game supplies a named color.
+- Resizing and switching tabs now preserve expanded rolls and your chosen dimensions more reliably. A long roll can temporarily widen the list without changing your saved width.
+
 ## 2.0.0 — 29-Dec-2026 — Compact rolls, group summaries and list styles
 
 ### Recent rolls
