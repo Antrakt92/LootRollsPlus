@@ -132,6 +132,11 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
         return true
     end
 
+    local function retryLoadedData(recheck)
+        C_Timer.After(0.5, recheck)
+        C_Timer.After(3, recheck)
+    end
+
     local function DrawComparison()
         if not details:IsShown() then return end
         if details.liveComparison then
@@ -181,9 +186,10 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
             droppedTooltip.shownLink = nil
             detailPriceRetry = not detailDisenchant and "tooltip" or nil
         end
+        local estimateState
         if detailPriceRetry == "tooltip" and not GameTooltip:IsShown() then
             detailPriceRetry = nil
-            detailDisenchant = ReadMastercraftDisenchant(details, detailEntry.link)
+            detailDisenchant, estimateState = ReadMastercraftDisenchant(details, detailEntry.link)
             ui.ReleaseTooltip(details)
         end
         -- Use the same slot for both cards. The footer is part of the tooltip cache key.
@@ -196,20 +202,21 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
         elseif not statWatch or statWatch.snapshot ~= snapshot or statWatch.slot ~= equippedTooltip.slot
             or statWatch.drop ~= detailEntry.link or statWatch.equipped ~= equipped then
             statWatch = nil
-            if ns.HasInspectSlot(detailEntry.link) then
+            local hasSlot, slotPending = ns.HasInspectSlot(detailEntry.link)
+            if hasSlot or slotPending then
                 local watch = {drop = detailEntry.link, equipped = equipped, snapshot = snapshot, slot = equippedTooltip.slot}
                 statWatch = watch
                 local function recheck()
                     if statWatch == watch and detailEntry.link == watch.drop then DrawComparison() end
                 end
-                C_Timer.After(0.5, recheck)
-                C_Timer.After(3, recheck)
+                retryLoadedData(recheck)
             end
         end
-        local vendorPending = ShowComparisonTooltip(droppedTooltip, detailEntry.link, changes, detailDisenchant)
-        -- The load callback can precede GetItemInfo. Re-read only this open
-        -- comparison, without starting another load or taking a busy tooltip.
-        if loadedPrices and vendorPending and not priceWatch then
+        local vendorPending, auctionPending = ShowComparisonTooltip(droppedTooltip, detailEntry.link, changes, detailDisenchant)
+        -- Addon estimates may lag behind the vendor price. Only recheck after
+        -- an actual load, without requesting it again or taking a busy tooltip.
+        local pricesPending = vendorPending or auctionPending or estimateState
+        if loadedPrices and pricesPending and not priceWatch then
             local token = {}
             priceWatch = token
             local function recheck()
@@ -217,9 +224,8 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
                 detailPriceRetry = loadedPrices
                 DrawComparison()
             end
-            C_Timer.After(0.5, recheck)
-            C_Timer.After(3, recheck)
-        elseif loadedPrices and not vendorPending then
+            retryLoadedData(recheck)
+        elseif loadedPrices and not pricesPending then
             priceWatch = nil
         end
         -- Check once per click, even when a saved inspection made the right card

@@ -2116,6 +2116,26 @@ do
     Item = {CreateFromItemLink = function()
         return {ContinueOnItemLoad = function(_, callback) loads, complete = loads + 1, callback end}
     end}
+    for _, lag in ipairs({"auction", "disenchant", "both"}) do
+        vendorPrice, auctionPrice, mastercraftValue = nil, nil, "no price"
+        comparisonRow:GetScript("OnClick")(comparisonRow)
+        vendorPrice = 1976
+        if lag == "disenchant" then auctionPrice = 7500 end
+        if lag == "auction" then mastercraftValue = "~14s 97c" end
+        assert(complete)()
+        flushTimers()
+        assert(#leftCard.doubleLines == (lag == "both" and 1 or 2))
+        auctionPrice, mastercraftValue = 7500, "~14s 97c"
+        timerNow = timerNow + 0.6
+        flushTimers()
+        assert(#leftCard.doubleLines == 3 and leftCard.doubleLines[2][2] == "7500c"
+            and leftCard.doubleLines[3][2] == mastercraftValue, "vendor arrived before " .. lag)
+        comparisonRow:GetScript("OnClick")(comparisonRow)
+        timerNow = timerNow + 16
+        flushTimers()
+        assert(loads == 1 and not leftCard:IsVisible())
+        loads, complete = 0, nil
+    end
     vendorPrice, auctionPrice, mastercraftValue = nil, nil, "no price"
     comparisonRow:GetScript("OnClick")(comparisonRow)
     assert(complete)()
@@ -2268,6 +2288,11 @@ do
         timerNow = timerNow + seconds
         flushTimers()
     end
+    local instant = C_Item.GetItemInfoInstant
+    C_Item.GetItemInfoInstant = function(link)
+        if link == cloth and not warm then return nil end
+        return instant(link)
+    end
     fire("PLAYER_ENTERING_WORLD", false, false)
     assert(not leftCard.footer and #leftCard.doubleLines == 2)
     warm = true
@@ -2277,6 +2302,7 @@ do
     local before = reads
     tick(3)
     assert(reads == before, "resolved item stats must stop retrying")
+    C_Item.GetItemInfoInstant = instant
     warm = false
     fire("PLAYER_ENTERING_WORLD", false, false)
     before = reads

@@ -115,6 +115,7 @@ function ns.CreateItemTooltips(details, pendingItems)
         local ok, copper = pcall(getPrice, ADDON, link)
         local auction = ok and CoinPrice(copper)
         if auction then tooltip:AddDoubleLine(Label("Auction", "Аукцион"), auction) end
+        return ok and not isSecret(copper) and copper == nil
     end
 
     local function ShowComparisonTooltip(tooltip, link, status, disenchant)
@@ -127,7 +128,7 @@ function ns.CreateItemTooltips(details, pendingItems)
         tooltip.shownLink, tooltip.shownStatus, tooltip.shownDisenchant = link, status, disenchant
         tooltip:SetOwner(details, "ANCHOR_NONE")
         tooltip:ClearLines()
-        local loaded, vendorPending
+        local loaded, vendorPending, auctionPending
         if link and (status or tooltip == droppedTooltip) then
             local vendor
             if tooltip == droppedTooltip and C_Item and C_Item.GetItemInfo then
@@ -143,7 +144,7 @@ function ns.CreateItemTooltips(details, pendingItems)
                 getterArgs = { link },
                 excludeLines = vendor and sellPrice and { sellPrice } or nil,
                 tooltipPostCall = function(self)
-                    if self == droppedTooltip then AddSalePrices(self, link, vendor) end
+                    if self == droppedTooltip then auctionPending = AddSalePrices(self, link, vendor) end
                     if disenchant then
                         local label = disenchant.partial and Label("Disenchant (partial)", "Распыление (частично)")
                             or Label("Disenchant", "Распыление")
@@ -178,7 +179,7 @@ function ns.CreateItemTooltips(details, pendingItems)
         end
         ns.Appearance.StyleTooltip(tooltip, 1)
         tooltip:Show()
-        return vendorPending
+        return vendorPending, auctionPending
     end
 
     return droppedTooltip, equippedTooltip, ReadMastercraftDisenchant, ShowComparisonTooltip
