@@ -2883,13 +2883,16 @@ do
     assert(#row == 1 and row[1].capture == "history" and row[1].groupID == 2,
         "a late link must not duplicate a completed roll after group confirmation")
 end
-for _, route in ipairs({"winner", "marker"}) do
+for _, route in ipairs({"winner", "marker", "separate", "no guid"}) do
     setDrops()
     local capture = new()
     capture:Start()
     local winner = roll("Myself", "WARRIOR", 0, 74)
     winner.playerGUID, winner.isSelf, winner.isWinner = secret, false, true
-    local item = drop(995, clock, {winner}, route == "winner" and winner or nil)
+    if route == "no guid" then winner.playerGUID = nil end
+    local reported = route == "winner" and winner or nil
+    if route == "separate" or route == "no guid" then reported = roll("Myself", "WARRIOR", 0, 74) end
+    local item = drop(995, clock, {winner}, reported)
     setDrops(item)
     emitDrop(capture, 995)
     local saved = row[1]
@@ -2897,7 +2900,7 @@ for _, route in ipairs({"winner", "marker"}) do
     local function mine()
         return ns.History.IsPlayerWin(saved, "Myself Ember", "Myself", "WARRIOR", "Player-Self")
     end
-    assert(not mine(), "a hidden winner GUID restored a namesake to My wins: " .. route)
+    assert(saved.wonByPlayer == false and not mine(), "a missing winner GUID restored a namesake to My wins: " .. route)
     winner.playerGUID = "Player-Self"
     emitDrop(capture, 995)
     assert(mine(), "a corrected GUID must take precedence over a stale self flag")

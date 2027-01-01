@@ -201,6 +201,14 @@ local function savedWinnerGUID(entry)
     return saved and saved.atDrop and nonempty(saved.guid)
 end
 
+local function markedAsOther(winner, vote, guid)
+    if winner and clean(winner.isSelf, "boolean") == false then return true end
+    if not vote or clean(vote.isSelf, "boolean") ~= false then return false end
+    -- Matching a short name alone is not enough. Accept the negative flag
+    -- from the independently marked winner or a matching GUID.
+    return clean(vote.isWinner, "boolean") == true or (guid and nonempty(vote.playerGUID) == guid)
+end
+
 -- Do not replace a confirmed winner or its votes with a partial all-pass refresh.
 local function confirmsAllPassed(raw, states, entry, winnerGUID)
     if isSecret(raw.winner) or raw.winner ~= nil or not clean(raw.rollInfos, "table") then return false end
@@ -1477,10 +1485,7 @@ function ns.NewCapture(callbacks)
                     if winnerGUID or restrictedWinner then complete = false end
                     -- Either GUID may be hidden. A negative self flag can rule
                     -- out a namesake but never overturn an identified winner.
-                    local source = winnerInfo or winningRoll
-                    if entry.wonByPlayer == nil and (clean(source.isSelf, "boolean") == false
-                        or (winnerGUID and winningRoll and nonempty(winningRoll.playerGUID) == winnerGUID
-                            and clean(winningRoll.isSelf, "boolean") == false)) then
+                    if entry.wonByPlayer == nil and markedAsOther(winnerInfo, winningRoll, winnerGUID) then
                         own = false
                     end
                 end

@@ -6732,7 +6732,7 @@ do
     function GetLootRollItemLink() return cloth end
     function GetActiveLootRollIDs() return {7901} end
     for _, scenario in ipairs({"immediate", "masked", "provisional", "chat", "after cancel",
-        "muted", "other", "all pass", "namesake", "no name", "no guid"}) do
+        "muted", "other", "all pass", "namesake", "other marker", "no name", "no guid"}) do
         drops = {}
         LootRollsPlusCharDB = {days = {}, importedInspector = true}
         LootRollsPlusDB = {winSound = scenario ~= "muted"}
@@ -6769,6 +6769,10 @@ do
         else item.winner, item.rollInfos = finished, {finished} end
         local guid, names = UnitGUID, latestNS.GetLootPlayerNames
         if scenario == "namesake" then me.playerGUID = "Player-Other" end
+        if scenario == "other marker" then
+            item.winner = {playerName = me.playerName, playerClass = me.playerClass, state = 0, roll = me.roll}
+            me.playerGUID, me.isSelf, me.isWinner = nil, false, true
+        end
         if scenario == "no name" then latestNS.GetLootPlayerNames = function() end end
         if scenario == "namesake" or scenario == "no guid" then UnitGUID = function() end end
         update()
@@ -6781,7 +6785,8 @@ do
         finished.roll = 97
         update()
         update()
-        local wanted = (scenario == "other" or scenario == "all pass" or scenario == "muted" or scenario == "namesake") and 0 or 1
+        local wanted = (scenario == "other" or scenario == "all pass" or scenario == "muted"
+            or scenario == "namesake" or scenario == "other marker") and 0 or 1
         assert(played == wanted, scenario .. ": unexpected number of win sounds " .. played)
         local entries = LootRollsPlusCharDB.days[date("%Y-%m-%d", wallTime)]
         assert(#entries == 1 and entries[1].done)
