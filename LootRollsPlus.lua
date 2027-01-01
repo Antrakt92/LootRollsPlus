@@ -179,8 +179,8 @@ local function PlayerIdentity()
     return fullName, firstName, PlayerClass(), ns.CleanValue(ns.ReadAPI(UnitGUID, "player"), "string")
 end
 
--- Check every row against the same snapshot. A filtered search also
--- needs the identity before deciding whether its last page is reusable.
+-- Check every row against the same snapshot. My wins also uses the
+-- identity to restore the scroll position and validate cached results.
 function ui.NewWinCheck(withKey)
     local read, fullName, firstName, class, playerGUID, key
     if withKey then

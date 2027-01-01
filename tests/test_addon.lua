@@ -6894,6 +6894,13 @@ do
     check(list.scrollChild, 100)
     click(history.myWins)
     check(list.scrollChild, 100)
+    list:SetVerticalScroll(123)
+    function latestNS.GetLootPlayerNames() end
+    history:Refresh(day)
+    for _, row in ipairs(list.scrollChild.children) do assert(not row.entry) end
+    latestNS.GetLootPlayerNames = names
+    history:Refresh(day)
+    assert(list:GetVerticalScroll() == 123, "My wins lost the date scroll after an unavailable name")
     function latestNS.GetLootPlayerNames() return "Other", "Other" end
     history:Refresh(day)
     for _, row in ipairs(list.scrollChild.children) do assert(not row.entry, "stale My wins result") end
@@ -6918,11 +6925,35 @@ do
         "search kept an empty My wins page after the player name returned")
     history:Refresh(nil, true)
     assert(scans == 2, "stable My wins redrew the entire search")
+    click(history.searchNext)
+    list:SetVerticalScroll(227)
+    assert(list:GetVerticalScroll() == 227 and history.searchPage == 2)
+    local oldClass = UnitClass
+    click(LootRollsPlusOptionsTab)
+    UnitClass = function() end
+    click(LootRollsPlusOptionsTab)
+    assert(nextVisibleRow(list.scrollChild).entry and history.searchPage == 2 and list:GetVerticalScroll() == 227,
+        "a missing class on return from Options should keep page 2 when the wins still match")
+    UnitClass = oldClass
+    history:Refresh(nil, true)
+    function latestNS.GetLootPlayerNames() end
+    history:Refresh(nil, true)
+    history:Refresh(nil, true)
+    for _, row in ipairs(list.scrollChild.children) do assert(not row.entry) end
+    assert(history.searchPage == 1 and not history.searchPrev:IsShown())
+    latestNS.GetLootPlayerNames = names
+    history:Refresh(nil, true)
+    assert(history.searchPage == 2 and list:GetVerticalScroll() == 227,
+        "My wins lost its position while the player name was unavailable")
     function latestNS.GetLootPlayerNames() return "Other", "Other" end
     history:Refresh(nil, true)
     for _, row in ipairs(list.scrollChild.children) do assert(not row.entry, "search kept another player's results") end
-    latestNS.History.SearchPage = searchPage
+    click(history.needOnly)
     latestNS.GetLootPlayerNames = names
+    history:Refresh(nil, true)
+    assert(history.searchPage == 1 and list:GetVerticalScroll() == 0 and nextVisibleRow(list.scrollChild).entry,
+        "changing filters did not discard the old My wins position")
+    latestNS.History.SearchPage = searchPage
     click(LootRollsPlusHistoryTab)
     for _, row in ipairs(list.scrollChild.children) do assert(not row.entry, "closed History retained archived data") end
 end

@@ -271,11 +271,15 @@ function ns.CreateHistoryView(ui, main)
         end
     end
 
+    local shownWinsKey, interruptedWins
+
     -- Rows are recycled. Remember the drop and participant under the top
     -- edge, with a pixel fallback if a correction removes them from the list.
     local function ListPosition()
+        if interruptedWins then return interruptedWins end
         local top = scroll:GetVerticalScroll()
-        local position = {day = selectedDay, visit = hist.expandedVisit, offset = top}
+        local position = {day = selectedDay, visit = hist.expandedVisit, offset = top,
+            winsKey = shownWinsKey, page = hist.searchPage, expanded = hist.expandedMatch}
         if top > 0 then
             for _, row in ipairs(histRows) do
                 if row.entry and row.offset + ROW_H > top then
@@ -296,7 +300,7 @@ function ns.CreateHistoryView(ui, main)
 
     local searchCache
     local function BuildEntries(presentationOnly, position)
-        local isMyWin, playerKey = ui.NewWinCheck(hist.searchTerms and hist.myWins.active)
+        local isMyWin, playerKey = ui.NewWinCheck(hist.myWins.active and not hist.totals)
         if hist.totals then
             ui.ReleaseRows(histRows, 1)
             for _, header in ipairs(visitHeaders) do header:Hide() end
@@ -315,7 +319,15 @@ function ns.CreateHistoryView(ui, main)
             historyEmpty:SetText(#entries > 0 and Label("No winners yet", "Победителей пока нет") or L.noRolls)
             return
         end
-        if position then hist.expandedVisit = position.visit end
+        -- The client can temporarily hide the player's identity. Keep just
+        -- the bookmark while My wins is empty, never the old visible rows.
+        interruptedWins = nil
+        if position then
+            hist.expandedVisit = position.visit
+            if playerKey and position.winsKey and position.winsKey ~= playerKey then
+                interruptedWins = position
+            end
+        end
         local groups, byVisit = {}, {}
         local participants, matches = {}, {}
         local include = hist.myWins.active and isMyWin or nil
@@ -334,24 +346,28 @@ function ns.CreateHistoryView(ui, main)
 
         local page, more = hist.searchPage, false
         if hist.searchTerms then
-            local first = (page - 1) * SEARCH_PAGE_SIZE + 1
+            local samePlayer = searchCache and searchCache.playerKey == playerKey
+            if position and not samePlayer then
+                page, hist.expandedMatch = position.page, position.expanded
+            end
             local results
-            if presentationOnly and searchCache and searchCache.playerKey == playerKey then
+            if presentationOnly and samePlayer then
                 results, more = searchCache.results, searchCache.more
             else
                 local function search(start)
                     return ns.History.SearchPage(ui.days, dayKeys, hist.searchTerms, start, SEARCH_PAGE_SIZE,
                         include, hist.searchMemo, hist.needOnly.active, ui.ParticipantGUID)
                 end
-                results, more = search(first)
+                results, more = search((page - 1) * SEARCH_PAGE_SIZE + 1)
                 if #results == 0 and page > 1 then
-                    hist.searchPage, page = 1, 1
+                    page = 1
                     position = nil
                     scroll:SetVerticalScroll(0)
                     results, more = search(1)
                 end
                 searchCache = { results = results, more = more, playerKey = playerKey }
             end
+            hist.searchPage = page
             for _, result in ipairs(results) do
                 addEntry(result.entry, result.day)
                 participants[result.entry] = result.participant
@@ -478,6 +494,8 @@ function ns.CreateHistoryView(ui, main)
             or hist.myWins.active and Label("No wins on this date", "В этот день выигрышей нет") or L.noRolls
         historyEmpty:SetText(empty)
         historyEmpty:SetShown(rowIndex == 0)
+        shownWinsKey = rowIndex > 0 and playerKey or nil
+        if rowIndex > 0 then interruptedWins = nil end
         content:SetHeight(math.max(offset, ROW_H))
         return expandedOffset, target or (position and position.offset)
     end
@@ -612,8 +630,7 @@ function ns.CreateHistoryView(ui, main)
                 revision = revision + 1
                 applySearch()
             end
-            return {text = box:GetText(), page = self.searchPage, need = needOnly.active, expanded = self.expandedMatch,
-                position = ListPosition()}
+            return {text = box:GetText(), need = needOnly.active, position = ListPosition()}
         end
         function hist:OpenSearch(saved)
             if saved then
@@ -628,8 +645,6 @@ function ns.CreateHistoryView(ui, main)
             box:Show()
             if saved then
                 self.searchTerms = currentTerms()
-                self.searchPage = saved.page
-                self.expandedMatch = saved.expanded
             else
                 FitHistory()
                 box:SetFocus()
@@ -783,6 +798,7 @@ function ns.CreateHistoryView(ui, main)
         if not self.totals and not self.searchTerms then
             self.datePosition = ListPosition()
         end
+        shownWinsKey, interruptedWins = nil, nil
         MarkTab(self.totals, nil)
         self.totals, self.summary.winners = nil, nil
         self.closeSearch()
