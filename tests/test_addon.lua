@@ -6816,7 +6816,7 @@ do
         update()
         assert(played == wanted + 1, "a new roll of the same item lost its own sound: " .. scenario)
     end
-    do
+    local function checkNamesakeTransfers()
         local count, guid, names, util, won = GetNumGroupMembers, UnitGUID, UnitNameUnmodified, NameUtil, LOOT_ROLL_WON
         function GetNumGroupMembers() return 2 end
         function UnitGUID(unit) return unit == "player" and "Player-Test" or unit == "party1" and "Player-Other" or nil end
@@ -6845,40 +6845,63 @@ do
         end
         -- A native short name can follow a more specific chat award. Do
         -- not ring for the other Self during the gap before the GUID arrives.
-        local fullGroup = GetNumGroupMembers
-        for _, name in ipairs({"Self", "Self Two", "Self One", "You", "native only", "gone", "gone other"}) do
+        local fullGroup, priorList, priorSecret = GetNumGroupMembers, C_LootHistory.GetSortedDropsForEncounter, issecretvalue
+        local hidden = {}
+        function issecretvalue(v) return v == hidden or priorSecret and priorSecret(v) end
+        for _, case in ipairs({
+            {name = "Self"}, {name = "Self Two"}, {name = "Self One"}, {name = "You"}, {},
+            {name = "Self", left = true}, {name = "Self Two", left = true},
+            {name = "Self Two", left = true, drift = 1, delay = 3},
+            {name = "Self Two", left = true, delay = 36},
+            {name = "You", left = true, restricted = true},
+        }) do
+            local name = case.name
             for _, mine in ipairs({false, true}) do
                 GetNumGroupMembers = fullGroup
                 drops = {}
+                C_LootHistory.GetSortedDropsForEncounter = function(id)
+                    return id == 20 and {drops[7902]} or {}
+                end
                 LootRollsPlusCharDB = {days = {}, importedInspector = true}
                 LootRollsPlusDB = {winSound = true}
                 local played = 0
                 PlaySound = function() played = played + 1 end
                 loadAddon(false)
                 historyTime, wallTime = historyTime + 10, wallTime + 10
-                if name ~= "native only" then
+                if name then
                     fire("START_LOOT_ROLL", 7901, 30000)
-                    local award = name == "gone" and "Self" or name == "gone other" and "Self Two" or name
-                    fire("CHAT_MSG_LOOT", name == "You" and LOOT_ROLL_YOU_WON:format(cloth) or LOOT_ROLL_WON:format(award, cloth))
-                    if name ~= award then function GetNumGroupMembers() return 1 end end
+                    fire("CHAT_MSG_LOOT", name == "You" and LOOT_ROLL_YOU_WON:format(cloth) or LOOT_ROLL_WON:format(name, cloth))
+                    if case.left then function GetNumGroupMembers() return 1 end end
                 end
                 local hero = {playerName = "Self", playerClass = "PALADIN", state = 0, roll = 98}
-                drops[7902] = {lootListKey = 7902, itemHyperlink = cloth, startTime = historyTime, rollInfos = {hero}, winner = hero}
+                if case.restricted then hero.playerGUID = hidden end
+                drops[7902] = {lootListKey = 7902, itemHyperlink = cloth, startTime = historyTime - (case.drift or 0),
+                    rollInfos = {hero}, winner = hero}
+                local label = (name or "native winner") .. " after " .. (case.delay or 0)
                 local function update(own, count)
                     fire("LOOT_HISTORY_UPDATE_DROP", 20, 7902)
                     local rows = LootRollsPlusCharDB.days[date("%Y-%m-%d", wallTime)]
-                    assert(#rows == 1 and rows[1].done and played == count, "short winner changed the win sound for " .. name)
+                    assert(#rows == 1 and rows[1].done and played == count, "duplicate row or sound for " .. label)
                     assert(latestNS.History.IsPlayerWin(rows[1], "Self One", "Self", "PALADIN", "Player-Test") == own,
-                        "wrong personal verdict for " .. name)
+                        "wrong personal verdict for " .. label)
                 end
                 local chatWin = name == "You" or name == "Self One"
                 update(chatWin, chatWin and 1 or 0)
+                if case.delay then
+                    for i = 1, case.delay * 2 do
+                        timerNow, wallTime, historyTime = timerNow + 0.5, wallTime + 0.5, historyTime + 0.5
+                        flushTimers()
+                    end
+                    update(chatWin, chatWin and 1 or 0)
+                end
                 hero.playerGUID = mine and "Player-Test" or "Player-Other"
                 update(mine, (chatWin or mine) and 1 or 0)
             end
         end
+        C_LootHistory.GetSortedDropsForEncounter, issecretvalue = priorList, priorSecret
         GetNumGroupMembers, UnitGUID, UnitNameUnmodified, NameUtil, LOOT_ROLL_WON = count, guid, names, util, won
     end
+    checkNamesakeTransfers()
     -- A drop update can beat the encounter list. Wait for evidence that it is
     -- the only native copy before replacing a settled chat win.
     for _, scenario in ipairs({"missing", "partial", "rival", "expired", "clock drift", "late drift"}) do

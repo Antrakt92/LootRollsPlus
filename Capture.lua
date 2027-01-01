@@ -766,7 +766,7 @@ function ns.NewCapture(callbacks)
         end
         -- A fresh individual event can lead the list. Late matches and retries
         -- need positive confirmation of the native generation.
-        if not incomplete and (found or not requireRow) then return true end
+        if not incomplete and (found or not requireRow) then return true, found end
     end
 
     local function sameGroup(nativeSlot, groupID)
@@ -779,6 +779,7 @@ function ns.NewCapture(callbacks)
             return previous.allpassed or confirmsAllPassed(raw, states, previous)
         end
         if not entry.winner then return false end
+        if slot.maskedWinner and previous.winner then return false end
         if not slot.winnerGUID and previous.winner then
             -- A namesake may have left since the chat award. A short name
             -- on its own cannot resolve a tie or contradict a full name.
@@ -793,10 +794,11 @@ function ns.NewCapture(callbacks)
         return not previous.allpassed or (slot.winnerGUID and entry.winnerType)
     end
 
-    local function blockChatForNative(identity, nativeSlot, encounterDrops, raw, retry)
-        local slots = chatByLink[identity]
-        local candidate = retry and retry.matchedChat
-        if candidate and candidate.confirmedSlot ~= nativeSlot then candidate = nil end
+    local function blockChatForNative(identity, nativeSlot, encounterDrops, raw)
+        -- A proven pair belongs to this encounter, key and start time. It
+        -- can finish after the lookup window without matching any new roll.
+        local candidate = nativeSlot.matchedChat
+        local slots = not candidate and chatByLink[identity]
         if not slots and not candidate then return end
         local multiple, pending, hold
         local now = time()
@@ -822,23 +824,24 @@ function ns.NewCapture(callbacks)
                 end
             end
         elseif candidate and not nativeSlot.covered and not couldBePredecessor(nativeSlot, candidate.predecessor) then
-            local unique = uniqueNativeStart(nativeSlot, candidate.historyStart, candidate.entry.t, encounterDrops,
+            local unique, listed = uniqueNativeStart(nativeSlot, candidate.historyStart, candidate.entry.t, encounterDrops,
                 nativeSlot.pendingChat or (candidate.entry.done and now > candidate.expires))
-            if unique == false then
-                if candidate.confirmedSlot == nativeSlot then candidate.confirmedSlot = nil end
-            elseif unique and candidate.entry.done and nativeSlot.startTime == candidate.historyStart then
-                candidate.confirmedSlot = nativeSlot
-            end
-            if unique ~= false and candidate.entry.done and not canReplaceVerdict(nativeSlot, candidate.entry, raw) then
+            if unique == false then nativeSlot.matchedChat = nil end
+            if unique ~= false and candidate.entry.done and ((not unique and nativeSlot.matchedChat)
+                or not canReplaceVerdict(nativeSlot, candidate.entry, raw)) then
                 -- A matching start identifies the item, not the result. Keep
                 -- the chat verdict until the winner or all-pass is readable.
                 pending, hold = candidate.entry, true
-                if candidate.confirmedSlot == nativeSlot then
+                if unique and (listed or nativeSlot.startTime == candidate.historyStart) then
+                    nativeSlot.matchedChat = candidate
+                end
+                if nativeSlot.matchedChat then
                     -- A proven earlier award cannot compete with the next
                     -- popup for the same item, even if its roster is still hidden.
                     stopNativeActivity(nativeSlot)
                 end
             elseif unique then
+                nativeSlot.matchedChat = nil
                 if chatByID[candidate.id] == candidate then
                     coverRoll(candidate.id, nativeSlot, math.max(2, candidate.expires - now), candidate.deadline,
                         candidate.historyStart, candidate.entry.t)
@@ -912,15 +915,6 @@ function ns.NewCapture(callbacks)
         callbacks.onDrop(entry, true)
         _G.C_Timer.After(remainingLifetime, function()
             if chatByID[rollID] == slot then closeChatSlot(slot) end
-            -- Only a read already in flight for this exact generation can
-            -- finish the match after expiry. Never extend the item/ID index.
-            local matched = slot.confirmedSlot
-            if matched and matched.pendingChat then
-                local entry = matched.entry
-                local retries = readRetries[seen[entry.encounterID]]
-                local retry = retries and retries[entry.lootListKey]
-                if retry then retry.matchedChat = slot end
-            end
             removeChatSlot(slot)
         end)
         return slot
@@ -1599,7 +1593,7 @@ function ns.NewCapture(callbacks)
         local waiting, pendingChat, hold = slot.pendingChat
         if fallbackAvailable and not baseline and (isNew or wasActive or slot.expiry or waiting) then
             -- A fresh event may complete the exact pending match before its timer fires.
-            pendingChat, hold = blockChatForNative(identity, slot, encounterDrops, raw, pending)
+            pendingChat, hold = blockChatForNative(identity, slot, encounterDrops, raw)
             slot.pendingChat = pendingChat and true
             if pendingChat then complete = false end
         end
