@@ -569,6 +569,21 @@ for _, route in ipairs({"timer", "drop", "encounter"}) do
     assert(#row == 1 and row[1].winnerValue == 98, "an in-flight match expired on " .. route)
 end
 
+for _, state in ipairs({4, 5}) do
+    setDrops()
+    engine = new()
+    engine:Start()
+    local me = roll("Myself", "WARRIOR", state)
+    me.playerGUID, me.isWinner = "Player-Self", true
+    local item = drop(1938, clock, {me})
+    setDrops(item)
+    emitDrop(engine, 1938)
+    assert(#row == 1 and not row[1].done and not row[1].winner, "Pass or NoRoll cannot win on a marker alone")
+    me.state, me.roll = 0, 98
+    emitDrop(engine, 1938)
+    assert(#row == 1 and row[1].winner == "Myself" and row[1].winnerValue == 98)
+end
+
 for _, outcome in ipairs({"pass", "undecided", "unreadable", "unrelated", "contradiction"}) do
     setDrops()
     engine = new()

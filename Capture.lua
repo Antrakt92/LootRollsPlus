@@ -233,6 +233,15 @@ function ns.LootWinnerName(winnerName, rollName)
     return winnerName
 end
 
+local function winningMarker(raw)
+    if clean(raw.isWinner, "boolean") ~= true then return false end
+    -- A stale check mark on an explicit Pass or NoRoll cannot end the roll.
+    -- Missing state is different: the player may have won before we can read it.
+    local state = id(raw.state)
+    local enum = _G.Enum and _G.Enum.EncounterLootDropRollState
+    return not state or not enum or (state ~= enum.Pass and state ~= enum.NoRoll)
+end
+
 function ns.FindWinningLootRoll(rawRolls, winnerName, winnerGUID, winnerClass, prior)
     if prior and winnerName and (not winnerGUID or winnerGUID == "")
         and (prior.maskedWinner == winnerName or prior.maskedNames and prior.maskedNames[winnerName]) then
@@ -245,7 +254,7 @@ function ns.FindWinningLootRoll(rawRolls, winnerName, winnerGUID, winnerClass, p
         if clean(raw, "table") then
             local name = nonempty(raw.playerName)
             local guid = nonempty(raw.playerGUID)
-            if clean(raw.isWinner, "boolean") == true then
+            if winningMarker(raw) then
                 if marked then return nil, true end
                 marked = raw
             end

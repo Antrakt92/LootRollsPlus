@@ -632,7 +632,7 @@ end
 
 -- The final vote can settle the drop before we ever read an open history row.
 -- Only dismiss the selected card, never publish an unbound terminal roster.
-for _, scenario in ipairs({"winner", "all passed", "marker", "empty read", "masked result", "masked IDs",
+for _, scenario in ipairs({"winner", "all passed", "marker", "pass marker", "waiting marker", "empty read", "masked result", "masked IDs",
     "still listed", "older start", "older masked result", "preexisting", "different suffix", "no result", "reused ID"}) do
     reset()
     local live = newSource()
@@ -668,11 +668,19 @@ for _, scenario in ipairs({"winner", "all passed", "marker", "empty read", "mask
     if scenario == "all passed" then
         current.allPassed, current.rollInfos = true, {player("Self", "DRUID", 5, nil, true)}
     elseif scenario == "marker" then me.isWinner = true
+    elseif scenario == "pass marker" or scenario == "waiting marker" then
+        me.state, me.isWinner, me.roll = scenario == "pass marker" and 5 or 4, true, nil
     elseif masked then current.winner, current.allPassed = secret, secret
     elseif scenario ~= "no result" then current.winner = me end
     drops[77] = {current}
     emit("LOOT_HISTORY_UPDATE_DROP", 77, 6016)
     advance(0.15)
+    if scenario == "pass marker" or scenario == "waiting marker" then
+        assert(expect(live, id).detached, "a stale marker hid the live roll")
+        me.state, me.roll = 3, 74
+        emit("LOOT_HISTORY_UPDATE_DROP", 77, 6016)
+        advance(0.15)
+    end
     if masked or scenario == "masked IDs" or scenario == "still listed" then
         assert(expect(live, id).detached, "cannot prove completion yet: " .. scenario)
         if older then assert(#expect(live, id).rolls == 0, "a masked older result cannot supply votes") end
