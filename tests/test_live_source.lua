@@ -630,6 +630,131 @@ for _, scenario in ipairs({"vote", "early cancel", "cancel", "hidden", "masked",
     end
 end
 
+-- The final vote can settle the drop before we ever read an open history row.
+-- Only dismiss the selected card, never publish an unbound terminal roster.
+for _, scenario in ipairs({"winner", "all passed", "marker", "empty read", "masked result", "masked IDs",
+    "still listed", "older start", "older masked result", "preexisting", "different suffix", "no result", "reused ID"}) do
+    reset()
+    local live = newSource()
+    local id = 6015
+    local me = player("Self", "DRUID", 3, 74, true)
+    local current = drop(6016, clock, link, {me})
+    positionedPopup(id)
+    emit("START_LOOT_ROLL", id, 60000)
+    if scenario == "reused ID" then
+        drops[77] = {current}
+        advance(0) -- The same timestamp leaves only the retired key to rule out this result.
+        assert(#expect(live, id).rolls == 1)
+        emit("CANCEL_LOOT_ROLL", id)
+        positionedPopup(id)
+        emit("START_LOOT_ROLL", id, 60000)
+    elseif scenario == "preexisting" then
+        current.winner = me
+        drops[77] = {current}
+        advance(0.1)
+        assert(#expect(live, id).rolls == 0)
+    end
+    GroupLootContainer.rollFrames, rolls[id] = {}, nil
+    choiceHooks.RollOnLoot(id, scenario == "all passed" and 0 or 2)
+    emit("CANCEL_LOOT_ROLL", id)
+    if scenario == "empty read" then advance(0.15) end
+    local ids = GetActiveLootRollIDs
+    if scenario == "masked IDs" then GetActiveLootRollIDs = function() return secret end end
+    if scenario == "still listed" then GetActiveLootRollIDs = function() return {id} end end
+    local older = scenario == "older start" or scenario == "older masked result"
+    local masked = scenario == "masked result" or scenario == "older masked result"
+    if older then current.startTime = current.startTime - 0.1 end
+    if scenario == "different suffix" then current.itemHyperlink = different end
+    if scenario == "all passed" then
+        current.allPassed, current.rollInfos = true, {player("Self", "DRUID", 5, nil, true)}
+    elseif scenario == "marker" then me.isWinner = true
+    elseif masked then current.winner, current.allPassed = secret, secret
+    elseif scenario ~= "no result" then current.winner = me end
+    drops[77] = {current}
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, 6016)
+    advance(0.15)
+    if masked or scenario == "masked IDs" or scenario == "still listed" then
+        assert(expect(live, id).detached, "cannot prove completion yet: " .. scenario)
+        if older then assert(#expect(live, id).rolls == 0, "a masked older result cannot supply votes") end
+        GetActiveLootRollIDs, current.winner = ids, me
+        current.allPassed = false
+        advance(0.55)
+    end
+    if older or scenario == "preexisting" or scenario == "different suffix"
+        or scenario == "reused ID" or scenario == "no result" then
+        advance(3)
+        local pending = expect(live, id)
+        assert(pending.detached and not pending.finished and not pending.winner, "unrelated result: " .. scenario)
+    else
+        assert(not lookup(live, id) and not live:HasActiveRolls(), "a fast result left an empty card: " .. scenario)
+        if scenario == "winner" then
+            positionedPopup(id)
+            emit("START_LOOT_ROLL", id, 60000)
+            drops[77][2] = drop(6017, clock, link, {need})
+            emit("LOOT_HISTORY_UPDATE_DROP", 77, 6017)
+            advance(0.15)
+            local replacement = expect(live, id)
+            assert(not replacement.finished and #replacement.rolls == 1 and replacement.rolls[1].name == "Mage",
+                "a fast result cannot keep the next same-item roll from binding its own votes")
+        end
+    end
+end
+
+-- Before the click, a restricted outcome can masquerade as an open roll.
+-- Partial player details alone must not hide a readable choice or the timer.
+for _, scenario in ipairs({"outcome", "winner", "all passed", "marker", "masked score", "masked choice",
+    "exact start", "already bound", "open on retry"}) do
+    reset()
+    local live = newSource()
+    local id = 6018
+    positionedPopup(id)
+    emit("START_LOOT_ROLL", id, 60000)
+    local vote = player("Other", "DRUID", 3, 74)
+    local previous = drop(6019, scenario == "exact start" and clock or clock - 0.1, link, {vote})
+    drops[77] = {previous}
+    if scenario == "already bound" then
+        advance(0.15)
+        assert(#expect(live, id).rolls == 1)
+    end
+    if scenario == "masked score" then vote.roll = secret
+    elseif scenario == "masked choice" then previous.rollInfos[2] = player("Hidden", "MAGE", secret)
+    elseif scenario == "marker" then
+        table.insert(previous.rollInfos, 1, player("Hidden", "MAGE", secret))
+        vote.isWinner = secret
+    elseif scenario == "winner" then previous.winner = secret
+    elseif scenario == "all passed" then previous.allPassed = secret
+    else previous.winner, previous.allPassed = secret, secret end
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, 6019)
+    advance(0.15)
+    local visible = expect(live, id)
+    local allowed = scenario == "masked score" or scenario == "masked choice"
+        or scenario == "exact start" or scenario == "already bound"
+    assert(visible.timerEnd and visible.timerEnd > clock + 59 and not visible.finished, scenario)
+    assert(#visible.rolls == (allowed and 1 or 0), "incorrect pre-vote attribution: " .. scenario)
+    GroupLootContainer.rollFrames, rolls[id] = {}, nil
+    choiceHooks.RollOnLoot(id, 2)
+    emit("CANCEL_LOOT_ROLL", id)
+    advance(0.15)
+    local selected = expect(live, id)
+    assert(selected.detached and selected.timerEnd == visible.timerEnd and #selected.rolls == #visible.rolls, scenario)
+    if scenario == "open on retry" then
+        previous.winner, previous.allPassed = nil, false
+        advance(0.55)
+        local recovered = expect(live, id)
+        assert(#recovered.rolls == 1 and recovered.timerEnd == visible.timerEnd, "recover an open roll without a new event")
+        allowed = true
+    end
+    previous.winner, previous.allPassed, vote.isWinner = vote, false, true
+    emit("LOOT_HISTORY_UPDATE_DROP", 77, 6019)
+    advance(0.15)
+    if allowed then
+        assert(not lookup(live, id), "confirmed result did not close the selected card: " .. scenario)
+    else
+        local pending = expect(live, id)
+        assert(not pending.finished and #pending.rolls == 0 and pending.timerEnd == visible.timerEnd, scenario)
+    end
+end
+
 -- Two truly concurrent copies have no individual history binding. When the
 -- last prompt goes, their placeholder must not block the next roll or demo.
 for _, scenario in ipairs({"none", "masked", "pending", "listed", "hidden"}) do

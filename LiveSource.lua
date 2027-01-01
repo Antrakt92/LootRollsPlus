@@ -311,15 +311,24 @@ local function readHistory(api, interests, bindings, updates, previous, retries,
             winningRoll = winningRoll,
             allPassed = allPassed,
             finished = winner ~= nil or allPassed or marked == true,
+            maskedResult = isSecret(raw.winner) or isSecret(raw.allPassed) or not rollInfos,
         }
         if prior and (prior.maskedWinner or prior.maskedNames) then return false end
-        if not rollInfos or (#rollInfos < (prior and prior.rosterSize or 1) and not choices[historyKey].finished)
-            or isSecret(raw.winner) or isSecret(raw.allPassed)
+        if choices[historyKey].maskedResult
+            or (#rollInfos < (prior and prior.rosterSize or 1) and not choices[historyKey].finished)
             or (winner and incompletePlayer(winner)) then return false end
-        -- Even a full-length roster can omit the name or choice needed to display a vote.
+        -- A hidden score or choice may precede a hidden winner marker in another row.
+        local incomplete
         for _, roll in ipairs(rollInfos) do
-            if incompletePlayer(roll) or not states[key(roll.state)] then return false end
+            if incompletePlayer(roll) or not states[key(roll.state)] then
+                if not clean(roll, "table") or isSecret(roll.isWinner) then
+                    choices[historyKey].maskedResult = true
+                    return false
+                end
+                incomplete = true
+            end
         end
+        if incomplete then return false end
     end
 
     local function scan(encounter)
@@ -395,7 +404,15 @@ local function couldBeUnboundRetirement(observation, start, now)
     return false
 end
 
-local function matchHistory(observation, choices, now)
+local function addRetirement(list, prior)
+    for _, existing in ipairs(list) do
+        if existing == prior then return end
+    end
+    if #list >= MAX_RECENT_RETIREMENTS then table.remove(list, 1) end
+    list[#list + 1] = prior
+end
+
+local function matchHistory(observation, choices, now, inactiveSelection)
     local start = confirmedStart(observation)
     if not choices or not start or observation.retirementUnconfirmed then return end
     local match
@@ -415,8 +432,23 @@ local function matchHistory(observation, choices, now)
             observation.ambiguous = true
             return
         end
-        -- Completed records are only usable after a live binding was established.
-        if match.finished and not observation.historyKey then return end
+        -- An older award may already be masked before the vote. Only use the
+        -- wider time tolerance for an open roll when its outcome is readable.
+        if not observation.historyKey and (match.maskedResult or match.finished and observation.selectionUntil)
+            and not sameStart(start, match.start) then return end
+        if match.finished and not observation.historyKey then
+            -- A result seen before the vote cannot prove its outcome. An exact
+            -- result first seen afterwards may only dismiss the missing prompt.
+            if not observation.selectionUntil then
+                observation.retiredHistory = observation.retiredHistory or {}
+                addRetirement(observation.retiredHistory, {
+                    identity = observation.identity, key = match.key, start = match.start,
+                })
+            elseif inactiveSelection and (not observation.recheckLinkUntil or now > observation.recheckLinkUntil) then
+                return nil, match
+            end
+            return
+        end
         observation.historyKey, observation.historyStart = match.key, match.start
         observation.historyEncounter = match.encounter
         observation.rosterSize = math.max(observation.rosterSize or 1, match.rollInfos and #match.rollInfos or 0)
@@ -431,14 +463,6 @@ end
 local function rememberCancelledChoice(observation, prior)
     if observation.cancelledChoice and observation.cancelledChoice ~= prior then observation.ambiguous = true end
     observation.cancelledChoice = prior
-end
-
-local function addRetirement(list, prior)
-    for _, existing in ipairs(list) do
-        if existing == prior then return end
-    end
-    if #list >= MAX_RECENT_RETIREMENTS then table.remove(list, 1) end
-    list[#list + 1] = prior
 end
 
 local function deferRetirement(observation, prior)
@@ -1087,9 +1111,10 @@ function Source:Refresh(scanHistory)
     for _, item in ipairs(active) do
         local observation = item.observation
         observation.visible = true
-        local candidate
+        local candidate, fastResult
         if not (observation.ambiguous or observation.provisionalOverlap or observation.recheckStart or missingIdentity) then
-            candidate = matchHistory(observation, self.history[observation.identity], now)
+            local inactiveSelection = item.detached and advertised and not advertised[item.id]
+            candidate, fastResult = matchHistory(observation, self.history[observation.identity], now, inactiveSelection)
         end
         local ambiguous = observation.ambiguous == true or observation.provisionalOverlap == true
             or observation.retirementUnconfirmed == true
@@ -1157,12 +1182,14 @@ function Source:Refresh(scanHistory)
         local bound = item.detached and observation.historyKey and choices and choices[observation.historyKey]
         -- A proven terminal result can close its card even while overlap prevents showing the votes.
         if item.detached and observation.recheckStart ~= "detached" and observation.recheckStart ~= "anchor"
-            and (finished or observation.resumeFinished or bound and bound.finished and bound.start == observation.historyStart) then
+            and (fastResult or finished or observation.resumeFinished
+                or bound and bound.finished and bound.start == observation.historyStart) then
             if resumeOverlaps[observation] then
                 -- Keep only the proof until the active-ID check can succeed.
                 observation.resumeFinished = true
             else
                 local evidence = popupEvidence(item.id, observation)
+                if fastResult then evidence.key, evidence.start = fastResult.key, fastResult.start end
                 evidence.finished = true
                 retirePopup(self.retired, evidence, now)
                 self.observations[item.id], self.cancelled[item.id] = nil, true
