@@ -738,6 +738,20 @@ function ns.NewCapture(callbacks)
             and sameStart(nativeSlot, predecessor.historyStart, predecessor.observedAt)
     end
 
+    -- Require an exact chat match observed before the next drop began.
+    -- A partial list first seen after both starts cannot break a tie.
+    local function pairedBefore(slot, laterStart)
+        return slot and slot.matchedChat and slot.pairedAt and slot.matchedChat.historyStart == slot.startTime
+            and slot.startTime <= slot.pairedAt and slot.pairedAt < laterStart
+    end
+
+    local function competingStart(slot, historyStart, other, startTime)
+        if other and other.startTime ~= startTime then other = nil end
+        if other and other.covered then return false end
+        return historyStart ~= slot.startTime
+            or not (pairedBefore(slot, startTime) or pairedBefore(other, historyStart))
+    end
+
     -- True proves a unique match, false proves a competing roll. A delayed or
     -- incomplete encounter list proves neither, even if the single drop is ready.
     local function uniqueNativeStart(nativeSlot, historyStart, observedAt, encounterDrops, requireRow)
@@ -745,7 +759,8 @@ function ns.NewCapture(callbacks)
         local identity, encounterID = nativeSlot.identity, entry.encounterID
         local nativeStart = historyStart or nativeSlot.startTime + (observedAt - nativeSlot.startedAt)
         for other in pairs(nativeActive[identity] or {}) do
-            if other ~= nativeSlot and not other.covered and sameStart(other, nativeStart, observedAt) then return false end
+            if other ~= nativeSlot and sameStart(other, nativeStart, observedAt)
+                and competingStart(nativeSlot, historyStart, other, other.startTime) then return false end
         end
         local rows = encounterDrops or clean(read(api.GetSortedDropsForEncounter, encounterID), "table")
         if not rows then return nil end
@@ -763,7 +778,7 @@ function ns.NewCapture(callbacks)
                     if startTime == nativeSlot.startTime then found = true else incomplete = true end
                 elseif math.abs(startTime - nativeStart) <= START_TOLERANCE then
                     local other = seen[encounterID] and seen[encounterID][key]
-                    if not other or other.startTime ~= startTime or not other.covered then return false end
+                    if competingStart(nativeSlot, historyStart, other, startTime) then return false end
                 end
             end
         end
@@ -835,11 +850,12 @@ function ns.NewCapture(callbacks)
                 -- A matching start identifies the item, not the result. Keep
                 -- the chat verdict until the winner or all-pass is readable.
                 pending, hold = candidate.entry, true
-                if unique and (listed or nativeSlot.startTime == candidate.historyStart) then
+                if unique and not nativeSlot.matchedChat and (listed or nativeSlot.startTime == candidate.historyStart) then
                     -- Preserve chat replay protection without letting another
                     -- drop claim the same award, even if the key is recycled.
                     candidate.reserved = true
                     nativeSlot.matchedChat = candidate
+                    nativeSlot.pairedAt = clean(read(api.GetLootHistoryTime), "number")
                 end
                 if nativeSlot.matchedChat then
                     -- A proven earlier award cannot compete with the next

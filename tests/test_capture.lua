@@ -602,6 +602,72 @@ for _, reuse in ipairs({true, false}) do
     end
 end
 
+-- A partial list first seen after both starts does not prove which of
+-- two near-simultaneous copies earned the chat award.
+for _, timing in ipairs({"tie", "late", "hidden", "drift"}) do
+    setDrops()
+    engine = new()
+    engine:Start()
+    advance(3)
+    local first = clock
+    start(1941)
+    chat("You won " .. link)
+    local award = row[1]
+    local now = C_LootHistory.GetLootHistoryTime
+    if timing == "late" then advance(3) end
+    if timing == "hidden" then C_LootHistory.GetLootHistoryTime = function() return secret end end
+    local earlier = drop(1942, first - (timing == "drift" and 1 or 0), secret, secret)
+    earlier.allPassed = secret
+    setDrops(earlier)
+    emitDrop(engine, 1942)
+    C_LootHistory.GetLootHistoryTime = now
+    assert(#row == 1 and row[1] == award)
+    advance(1)
+    local other = roll("Priest", "PRIEST", 0, 96)
+    local later = drop(1943, first + (timing == "tie" and 0 or 1), {other}, other)
+    setDrops(earlier, later)
+    earlier.winner, earlier.rollInfos, earlier.allPassed = other, {other}, false
+    emitDrop(engine, 1942)
+    assert(#removed == 0 and row[1] == award, "an ambiguous native result displaced a chat win: " .. timing)
+end
+
+-- Two distinct STARTs for the same item. The first chat award is already
+-- paired, but its winner is unreadable until after both timers expire.
+for _, route in ipairs({"earlier", "later", "forward", "reverse"}) do
+    setDrops()
+    engine = new()
+    engine:Start()
+    local first = clock
+    start(1937)
+    chat("You won " .. link)
+    local one = row[1]
+    local older = drop(1938, first, secret, secret)
+    older.allPassed = secret
+    setDrops(older)
+    emitDrop(engine, 1938)
+    advance(1)
+    start(1939)
+    chat("Priest won " .. link)
+    local two = row[2]
+    assert(two and two.winner == "Priest" and not two.ambiguous)
+    local other = roll("Priest", "PRIEST", 0, 96)
+    local newer = drop(1940, first + 1, {other}, other)
+    setDrops(older, newer)
+    if route == "forward" or route == "reverse" then
+        if route == "reverse" then setDrops(newer, older) end
+        engine:HandleEvent("LOOT_HISTORY_UPDATE_ENCOUNTER", 7)
+    else
+        if route == "earlier" then emitDrop(engine, 1938) end
+        emitDrop(engine, 1940)
+    end
+    advance(18)
+    local hero = roll("Myself", "WARRIOR", 0, 97)
+    older.winner, older.rollInfos, older.allPassed = hero, {hero}, false
+    emitDrop(engine, 1938)
+    assert(#row == 2 and #removed == 2, "duplicate exactly timed items on " .. route .. " update")
+    assert(replacements[one].winnerValue == 97 and replacements[two].winnerValue == 96)
+end
+
 for _, state in ipairs({4, 5}) do
     setDrops()
     engine = new()
