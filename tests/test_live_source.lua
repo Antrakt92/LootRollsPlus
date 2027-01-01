@@ -632,7 +632,8 @@ end
 
 -- The final vote can settle the drop before we ever read an open history row.
 -- Only dismiss the selected card, never publish an unbound terminal roster.
-for _, scenario in ipairs({"winner", "all passed", "marker", "pass marker", "waiting marker", "empty read", "masked result", "masked IDs",
+for _, scenario in ipairs({"winner", "all passed", "marker", "pass marker", "waiting marker", "pass winner", "waiting winner",
+    "empty read", "masked result", "masked IDs",
     "still listed", "older start", "older masked result", "preexisting", "different suffix", "no result", "reused ID"}) do
     reset()
     local live = newSource()
@@ -670,6 +671,9 @@ for _, scenario in ipairs({"winner", "all passed", "marker", "pass marker", "wai
     elseif scenario == "marker" then me.isWinner = true
     elseif scenario == "pass marker" or scenario == "waiting marker" then
         me.state, me.isWinner, me.roll = scenario == "pass marker" and 5 or 4, true, nil
+    elseif scenario == "pass winner" or scenario == "waiting winner" then
+        me.state, me.isWinner, me.roll = scenario == "pass winner" and 5 or 4, true, nil
+        current.winner = player("Self", "DRUID", me.state, nil, true)
     elseif masked then current.winner, current.allPassed = secret, secret
     elseif scenario ~= "no result" then current.winner = me end
     drops[77] = {current}
@@ -680,6 +684,13 @@ for _, scenario in ipairs({"winner", "all passed", "marker", "pass marker", "wai
         me.state, me.roll = 3, 74
         emit("LOOT_HISTORY_UPDATE_DROP", 77, 6016)
         advance(0.15)
+    end
+    if scenario == "pass winner" or scenario == "waiting winner" then
+        local pending = expect(live, id)
+        assert(pending.detached and not pending.finished and not pending.winner,
+            "an impossible winner must not close the live card")
+        current.winner.state, current.winner.roll = 0, 92
+        advance(0.55)
     end
     if masked or scenario == "masked IDs" or scenario == "still listed" then
         assert(expect(live, id).detached, "cannot prove completion yet: " .. scenario)

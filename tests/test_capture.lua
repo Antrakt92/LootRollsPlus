@@ -584,6 +584,41 @@ for _, state in ipairs({4, 5}) do
     assert(#row == 1 and row[1].winner == "Myself" and row[1].winnerValue == 98)
 end
 
+for _, state in ipairs({4, 5}) do
+    for _, prior in ipairs({"new", "winner", "passed"}) do
+        setDrops()
+        engine = new()
+        engine:Start()
+        local vote = roll("Myself", "WARRIOR", state)
+        local reported = roll("Myself", "WARRIOR", state)
+        vote.playerGUID, vote.isWinner = "Player-Self", true
+        reported.playerGUID, reported.isWinner = "Player-Self", true
+        local item = drop(1939, clock, {vote}, reported)
+        setDrops(item)
+        if prior ~= "new" then
+            local old = roll("Other", "MAGE", 3, 55)
+            if prior == "passed" then item.allPassed, item.winner, item.rollInfos = true, nil, {roll("Other", "MAGE", 5)}
+            else item.winner, item.rollInfos = old, {old} end
+            emitDrop(engine, 1939)
+            item.allPassed, item.winner, item.rollInfos = false, reported, {vote}
+        end
+        emitDrop(engine, 1939)
+        local saved = row[1]
+        assert(#row == 1 and not saved.wonByPlayer, "a rejected choice credited a personal win")
+        if prior == "winner" then
+            assert(saved.winner == "Other" and saved.winnerValue == 55 and saved.rolls[1].isWinner)
+        else
+            assert(not saved.winner and not saved.rolls[1].isWinner and (saved.done == true) == (prior == "passed"),
+                "an explicit Pass or NoRoll cannot establish a winner")
+        end
+        reported.state, reported.roll = 0, 92
+        if prior == "passed" then vote.state, vote.roll = 0, 92 end
+        advance(0.5)
+        assert(#row == 1 and saved.winner == "Myself" and saved.winnerType == "need" and saved.winnerValue == 92,
+            "a legitimate correction must win even if the roster still says Pass")
+    end
+end
+
 for _, outcome in ipairs({"pass", "undecided", "unreadable", "unrelated", "contradiction"}) do
     setDrops()
     engine = new()

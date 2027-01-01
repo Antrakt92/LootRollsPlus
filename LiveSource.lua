@@ -291,7 +291,7 @@ local function readHistory(source, api, interests, bindings, previous, now, stat
         if math.abs(start - popupStart) > START_TOLERANCE
             and not (binding and start == binding.historyStart and identity == binding.identity) then return end
         local prior = binding and binding.historyStart == start and binding
-        local winner = clean(raw.winner, "table")
+        local winner, rejected = ns.ReadLootWinner(raw.winner)
         local rollInfos = clean(raw.rollInfos, "table")
         local allPassed = clean(raw.allPassed, "boolean") == true
         local winningRoll, marked
@@ -314,7 +314,7 @@ local function readHistory(source, api, interests, bindings, previous, now, stat
             winningRoll = winningRoll,
             allPassed = allPassed,
             finished = winner ~= nil or allPassed or marked == true,
-            maskedResult = isSecret(raw.winner) or isSecret(raw.allPassed) or not rollInfos,
+            maskedResult = rejected ~= nil or isSecret(raw.winner) or isSecret(raw.allPassed) or not rollInfos,
         }
         if prior and (prior.maskedWinner or prior.maskedNames) then return false end
         if choices[historyKey].maskedResult
@@ -708,7 +708,7 @@ local function hasBoundResult(api, prior)
     local raw = clean(read(api.GetSortedInfoForDrop, tonumber(encounter), lootKey), "table")
     if not raw or key(raw.lootListKey) ~= lootKey or number(raw.startTime) ~= prior.start
         or itemLink(raw.itemHyperlink) ~= prior.identity then return false end
-    if clean(raw.winner, "table") or clean(raw.allPassed, "boolean") == true then return true end
+    if ns.ReadLootWinner(raw.winner) or clean(raw.allPassed, "boolean") == true then return true end
     local _, marked = ns.FindWinningLootRoll(raw.rollInfos)
     return marked == true
 end

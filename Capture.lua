@@ -237,13 +237,15 @@ function ns.LootWinnerName(winnerName, rollName)
     return winnerName
 end
 
-local function winningMarker(raw)
-    if clean(raw.isWinner, "boolean") ~= true then return false end
-    -- A stale check mark on an explicit Pass or NoRoll cannot end the roll.
-    -- Missing state is different: the player may have won before we can read it.
+-- The separate winner and the roster marker can both be stale. Missing
+-- state is different: the winner can arrive before their choice is readable.
+function ns.ReadLootWinner(value)
+    local raw = clean(value, "table")
+    if not raw then return end
     local state = id(raw.state)
     local enum = _G.Enum and _G.Enum.EncounterLootDropRollState
-    return not state or not enum or (state ~= enum.Pass and state ~= enum.NoRoll)
+    if state and enum and (state == enum.Pass or state == enum.NoRoll) then return nil, raw end
+    return raw
 end
 
 function ns.FindWinningLootRoll(rawRolls, winnerName, winnerGUID, winnerClass, prior)
@@ -258,7 +260,7 @@ function ns.FindWinningLootRoll(rawRolls, winnerName, winnerGUID, winnerClass, p
         if clean(raw, "table") then
             local name = nonempty(raw.playerName)
             local guid = nonempty(raw.playerGUID)
-            if winningMarker(raw) then
+            if clean(raw.isWinner, "boolean") == true and ns.ReadLootWinner(raw) then
                 if marked then return nil, true end
                 marked = raw
             end
@@ -1270,7 +1272,7 @@ function ns.NewCapture(callbacks)
             slot.entry = entry
         end
 
-        local winnerInfo = clean(raw.winner, "table")
+        local winnerInfo, rejected = ns.ReadLootWinner(raw.winner)
         local allpassed = clean(raw.allPassed, "boolean") == true
         local winnerName = winnerInfo and nonempty(winnerInfo.playerName)
         local winnerClass = winnerInfo and nonempty(winnerInfo.playerClass)
@@ -1283,7 +1285,8 @@ function ns.NewCapture(callbacks)
             winningRoll = ns.FindWinningLootRoll(raw.rollInfos, winnerName, candidateGUID, winnerClass, slot)
         end
         local disputedWinner, disputedName, disputedGUID
-        if (allpassed and winnerInfo) or (entry.allpassed and (winnerInfo or winningRoll)) then
+        if (rejected and not winningRoll) or (allpassed and winnerInfo)
+            or (entry.allpassed and (winnerInfo or winningRoll)) then
             -- A masked flag cannot weaken a confirmed all-pass result. Require
             -- the same independent evidence as for a contradictory live flag.
             local vote = readRoll(winningRoll, states)
@@ -1309,7 +1312,9 @@ function ns.NewCapture(callbacks)
                     -- Keep the verdict and roster but still refresh identity restrictions.
                     -- A later name-only read cannot settle this disputed participant.
                     disputedName = winnerName or (winningRoll and nonempty(winningRoll.playerName))
-                    disputedGUID = winnerGUID
+                        or (rejected and nonempty(rejected.playerName))
+                    disputedGUID = winnerGUID or (rejected and nonempty(rejected.playerGUID))
+                    if rejected then restrictedWinner = isSecret(rejected.playerGUID) end
                     maskParticipant(slot, disputedName)
                     allpassed = true
                 end
