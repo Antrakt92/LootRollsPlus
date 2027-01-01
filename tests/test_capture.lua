@@ -3153,6 +3153,32 @@ for _, case in ipairs({
     assert(saved.winnerValue == 80 and saved.rolls[1].value == 80)
 end
 
+-- Neither a delayed player GUID nor an expired retry may splice a new score
+-- onto the previous owner's personal verdict in the saved archive.
+for _, mine in ipairs({true, false}) do
+    setDrops()
+    local capture = new()
+    capture:Start()
+    local hero = roll("Myself", "WARRIOR", 0, 98)
+    hero.playerGUID, hero.isSelf = mine and "Player-Other" or "Player-Self", not mine
+    local item = drop(210, clock, {hero}, hero)
+    setDrops(item)
+    emitDrop(capture, 210)
+    local saved = row[1]
+    hero.playerGUID, hero.isSelf, hero.roll = mine and "Player-Self" or "Player-Other", mine, 97
+    oldEntry, roster.player[5] = saved, secret
+    capture = new()
+    capture:Start()
+    oldEntry = nil
+    for i = 1, 6 do advance(0.5) end
+    assert(capture:GetParticipantGUID(saved, "Myself") == false, "pending ownership must block personal attribution")
+    roster.player[5] = "Player-Self"
+    assert(saved.winnerValue == 98 and saved.rolls[1].value == 98 and saved.wonByPlayer == (not mine),
+        "an unverified score overwrote the last confirmed winner")
+    emitDrop(capture, 210)
+    assert(saved.winnerValue == 97 and saved.rolls[1].value == 97 and saved.wonByPlayer == mine)
+end
+
 -- Reject a disputed victory without discarding changes to participant identity.
 for _, mask in ipairs({"both", "winner", "vote", "roster", "changed"}) do
     setDrops()
