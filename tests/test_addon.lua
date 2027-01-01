@@ -412,6 +412,36 @@ end
 
 local legacy = nextVisibleRow(LootRollsPlusFrame)
 do
+    local original = C_Item.GetItemQualityColor
+    local function redraw(link, tint)
+        legacy.entry.link, LootRollsPlusDB.tintItems = link, tint
+        LootRollsPlusFrame:RefreshListLayout()
+        return legacy.rim
+    end
+    function C_Item.GetItemQualityColor(quality)
+        if quality == 2 then return 0.1, 1, 0 end
+        if quality == 3 then return 0, 0.5, 1 end
+        if quality == 4 then return 1, 0/0, 1 end
+        if quality == 6 then return 0, 255, 0 end
+        error("unknown quality")
+    end
+    local rim = redraw(cloth, true)
+    assert(rim:IsShown() and rim.color[1] == 0.1 and rim.color[2] == 1, "named quality link lost its border")
+    SlashCmdList.LOOTROLLSPLUS("history")
+    local archived = nextVisibleRow(LootRollsPlusHistoryScroll.scrollChild)
+    assert(archived.rim:IsShown() and archived.rim.color[1] == 0.1)
+    SlashCmdList.LOOTROLLSPLUS("history")
+    assert(redraw(cloth:gsub("IQ2", "IQ3"), true):IsShown() and rim.color[3] == 1)
+    assert(not redraw(cloth:gsub("IQ2", "IQ4"), true):IsShown())
+    assert(not redraw(cloth:gsub("IQ2", "IQ5"), true):IsShown())
+    assert(not redraw(cloth:gsub("IQ2", "IQ6"), true):IsShown())
+    assert(not redraw(cloth, false):IsShown())
+    C_Item.GetItemQualityColor = nil
+    assert(redraw(cloth:gsub("nIQ2:", "ffff8000"), true):IsShown() and rim.color[2] == 128/255)
+    assert(not redraw(cloth, true):IsShown(), "a recycled row kept the previous item's quality")
+    C_Item.GetItemQualityColor = original
+end
+do
     local main = LootRollsPlusFrame
     assert(LootRollsPlusDB.compactItems and not legacy.left:IsShown(), "new profiles start with icons")
     assert(main:GetHeight() == 43, "compact row must not reserve a dungeon caption")

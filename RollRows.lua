@@ -272,6 +272,19 @@ function ns.CreateRollRows(ui, pendingItems, L, ROW_H, ParticipantGUID, IsActive
     end
     ns.LiveView.ItemIcon = ItemIcon
 
+    local function ItemBorderColor(link)
+        local r, g, b = link:match("^|c%x%x(%x%x)(%x%x)(%x%x)")
+        if r then return tonumber(r, 16)/255, tonumber(g, 16)/255, tonumber(b, 16)/255 end
+        -- Named quality colors are also used in saved item links.
+        local quality = link:match("^|cnIQ([0-8]):")
+        if not quality or not C_Item or type(C_Item.GetItemQualityColor) ~= "function" then return end
+        local ok, red, green, blue = pcall(C_Item.GetItemQualityColor, tonumber(quality))
+        if ok and finite(red) and finite(green) and finite(blue)
+            and math.min(red, green, blue) >= 0 and math.max(red, green, blue) <= 1 then
+            return red, green, blue
+        end
+    end
+
     function ui.ResultFor(entry, participant)
         if not participant then return StatusText(entry) end
         for _, roll in ipairs(entry.rolls) do
@@ -289,10 +302,8 @@ function ns.CreateRollRows(ui, pendingItems, L, ROW_H, ParticipantGUID, IsActive
         row.icon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
         row.icon:SetShown(not row.matchChild)
         local r, g, b
-        if ui.db.tintItems and not row.matchChild then r, g, b = e.link:match("|c%x%x(%x%x)(%x%x)(%x%x)") end
-        if r then
-            row.rim:SetColorTexture(tonumber(r, 16)/255, tonumber(g, 16)/255, tonumber(b, 16)/255, 0.85)
-        end
+        if ui.db.tintItems and not row.matchChild then r, g, b = ItemBorderColor(e.link) end
+        if r then row.rim:SetColorTexture(r, g, b, 0.85) end
         row.rim:SetShown(r ~= nil)
         local live = IsActive(e)
         local won = not participant and e.done and e.winner and ns.IsMyWin(e)
