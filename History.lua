@@ -483,7 +483,7 @@ function History.IsPlayerWin(entry, fullName, shortName, playerClass, playerGUID
     if missingName and not (confirmed and entry.capture == "history" and entry.wonByPlayer == true) then return false end
     if not confirmed and entry.capture == "history" then
         -- A temporarily missing player GUID must not turn a known namesake into a win.
-        if entry.wonByPlayer == false or (guid and entry.wonByPlayer ~= true) then return false end
+        if guid or entry.wonByPlayer == false then return false end
         confirmed = entry.wonByPlayer == true
     end
     local direct, alternate

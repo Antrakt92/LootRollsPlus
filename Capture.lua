@@ -1238,7 +1238,7 @@ function ns.NewCapture(callbacks)
             -- A masked flag cannot weaken a confirmed all-pass result. Require
             -- the same independent evidence as for a contradictory live flag.
             local vote = readRoll(winningRoll, states)
-            if entry.allpassed and #entry.rolls > 0 and winningRoll
+            if entry.allpassed and winningRoll
                 and (restrictedWinner or isSecret(winningRoll.playerGUID)
                     or not (winnerGUID or nonempty(winningRoll.playerGUID))) then
                 -- A bare isWinner marker can refer to a namesake, including after reload.
@@ -1412,7 +1412,9 @@ function ns.NewCapture(callbacks)
             -- History is per character. Preserve the verdict without saving another player's GUID.
             if winnerGUID and winnerName and winnerName == entry.winner then
                 local playerGUID = nonempty(read(UnitGUID, "player"))
-                if playerGUID and entry.wonByPlayer ~= (winnerGUID == playerGUID) then
+                if not playerGUID then
+                    complete = false
+                elseif entry.wonByPlayer ~= (winnerGUID == playerGUID) then
                     entry.wonByPlayer = winnerGUID == playerGUID
                     changed = true
                 end

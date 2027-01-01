@@ -2854,6 +2854,10 @@ for _, mask in ipairs({"both", "winner", "vote", "roster", "changed"}) do
     else
         assert(guid(nil, "Myself") == false, "hidden identity leaked: " .. mask)
     end
+    if mask == "both" or mask == "roster" then
+        item.winner, item.allPassed, item.rollInfos = nil, true, {}
+        emitDrop(capture, 201)
+    end
     local bare = roll("Myself", "WARRIOR", 0, 89)
     item.allPassed, item.winner, item.rollInfos = false, bare, {bare}
     emitDrop(capture, 201)
@@ -2869,6 +2873,17 @@ for _, mask in ipairs({"both", "winner", "vote", "roster", "changed"}) do
     bare.playerGUID = "Player-Self"
     emitDrop(capture, 201)
     assert(mine() and guid(nil, "Myself") == "Player-Self" and saved.winnerValue == 89)
+    if mask == "changed" then
+        bare.playerGUID, bare.roll = "Player-Next", 97
+        oldEntry, roster.player[5] = saved, secret
+        capture = new()
+        capture:Start()
+        oldEntry, roster.player[5] = nil, "Player-Self"
+        assert(not ns.History.IsPlayerWin(saved, "Myself Ember", "Myself", "WARRIOR", nil, guid),
+            "a stale personal win cannot override a new identity while our GUID is unreadable")
+        advance(0.5)
+        assert(saved.wonByPlayer == false and not mine(), "the retry must correct the archived verdict")
+    end
 end
 
 for _, scenario in ipairs({"empty", "confirmed", "matching", "delayed roster", "delayed winner", "pending"}) do
