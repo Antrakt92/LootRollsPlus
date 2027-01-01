@@ -3170,11 +3170,24 @@ for _, mine in ipairs({true, false}) do
     capture = new()
     capture:Start()
     oldEntry = nil
-    for i = 1, 6 do advance(0.5) end
-    assert(capture:GetParticipantGUID(saved, "Myself") == false, "pending ownership must block personal attribution")
+    local function verifyPending()
+        assert(capture:GetParticipantGUID(saved, "Myself") == false, "pending ownership must block personal attribution")
+        assert(saved.winnerValue == 98 and saved.rolls[1].value == 98 and saved.wonByPlayer == (not mine),
+            "an unverified score overwrote the last confirmed winner")
+    end
+    verifyPending()
+    local candidate = hero.playerGUID
+    hero.playerGUID = nil
+    advance(0.5)
+    verifyPending()
+    hero.playerGUID = secret
+    advance(0.5)
+    verifyPending()
+    item.winner, item.rollInfos = nil, {}
+    for i = 1, 4 do advance(0.5) end
+    verifyPending()
+    item.winner, item.rollInfos, hero.playerGUID = hero, {hero}, candidate
     roster.player[5] = "Player-Self"
-    assert(saved.winnerValue == 98 and saved.rolls[1].value == 98 and saved.wonByPlayer == (not mine),
-        "an unverified score overwrote the last confirmed winner")
     emitDrop(capture, 210)
     assert(saved.winnerValue == 97 and saved.rolls[1].value == 97 and saved.wonByPlayer == mine)
 end

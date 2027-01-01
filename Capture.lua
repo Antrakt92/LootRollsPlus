@@ -1401,6 +1401,10 @@ function ns.NewCapture(callbacks)
         if winnerInfo or winningRoll then
             ownerChange, own, playerGUID = winnerIdentity(slot, winnerName, winnerGUID, winnerInfo, winningRoll)
         end
+        -- An empty follow-up cannot settle an ownership dispute.
+        if allpassed or (winnerName and winnerGUID) then
+            slot.pendingOwner = ownerChange == "pending" and winnerName or nil
+        end
         local wasActive = slot.expiry ~= nil
         local changed = observeNativeActivity(slot, raw, winnerInfo ~= nil or winningRoll ~= nil or allpassed) or isNew
         if sourceName and sourceName ~= entry.sourceName then
@@ -1433,7 +1437,7 @@ function ns.NewCapture(callbacks)
             -- A readable subset does not prove that a saved participant should be removed.
             useCurrentRolls, complete = false, false
         end
-        if useCurrentRolls and ownerChange ~= "pending" then
+        if useCurrentRolls and not slot.pendingOwner then
             if slot.restoredChanges and next(slot.restoredChanges) then slot.restoredChanges = {} end
             if not sameRolls(entry.rolls, rolls) then
                 entry.rolls = rolls
@@ -1443,7 +1447,7 @@ function ns.NewCapture(callbacks)
 
         local winner, winnerState = readRoll(winnerInfo, states)
         local winnerValue = winnerInfo and rollValue(winnerInfo.roll)
-        if ownerChange == "pending" then
+        if slot.pendingOwner then
             complete = false
         elseif winnerInfo or winningRoll then
             local winnerType = winner and winner.type
@@ -1570,8 +1574,9 @@ function ns.NewCapture(callbacks)
         end
         -- Even a partial roster can invalidate saved gear. Never do so when the
         -- two sources disagree about which player owns the name.
-        if ownerChange == "pending" then
-            bindings[winnerName] = false
+        if slot.pendingOwner then
+            bindings = bindings or {}
+            bindings[slot.pendingOwner] = false
         elseif disputedName and bindings and (restrictedWinner
             or (disputedGUID and bindings[disputedName] ~= disputedGUID)) then
             bindings[disputedName] = false
