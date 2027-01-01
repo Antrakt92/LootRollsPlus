@@ -447,6 +447,70 @@ for _, case in ipairs({"same", "near", "two native", "cleared", "early reset", "
     end
 end
 
+-- A uniquely timed but still unreadable native result must not replace the
+-- only confirmed winner with an empty row, even when its retry window ends.
+for _, scenario in ipairs({"hidden", "empty", "no name", "closed", "cleared", "all pass", "competitor"}) do
+    setDrops()
+    engine = new()
+    engine:Start()
+    local first = clock
+    start(1924)
+    if scenario == "all pass" then
+        chat("Everyone passed " .. link)
+    else
+        chat("You need " .. link)
+        chat("You won " .. link)
+    end
+    local settled = row[1]
+    advance(4)
+    local item = drop(1925, first, secret, secret)
+    item.allPassed, item.duration = secret, 10
+    if scenario == "empty" then item.rollInfos, item.winner, item.allPassed = {}, nil, false end
+    if scenario == "no name" then item.winner = {playerName = secret} end
+    setDrops(item)
+    emitDrop(engine, 1925)
+    for i = 1, 5 do advance(0.5) end
+    assert(#row == 1 and row[1] == settled and settled.done and #removed == 0,
+        "a late placeholder erased the chat verdict: " .. scenario)
+    if scenario == "closed" or scenario == "cleared" then
+        if scenario == "cleared" then engine:HandleEvent("LOOT_HISTORY_CLEAR_HISTORY") end
+        advance(12)
+        assert(#row == 1 and settled.winner == "Myself" and notices[#notices].entry == settled)
+    elseif scenario == "competitor" then
+        setDrops(item, drop(1926, first))
+        emitDrop(engine, 1925)
+        assert(#row == 2 and row[1] == settled and row[2].capture == "history" and not row[2].done)
+    else
+        local vote = roll("Myself", "WARRIOR", 0, 98)
+        item.rollInfos, item.winner, item.allPassed = {vote}, vote, false
+        if scenario == "all pass" then item.rollInfos, item.winner, item.allPassed = {}, nil, true end
+        emitDrop(engine, 1925)
+        assert(#row == 1 and row[1].capture == "history" and removed[1] == settled
+            and (row[1].winnerValue == 98 or row[1].allpassed), "unmask after retries: " .. scenario)
+    end
+end
+
+do
+    setDrops()
+    engine = new()
+    engine:Start()
+    local first = clock
+    start(1927)
+    chat("Everyone passed " .. link)
+    advance(4)
+    local item = drop(1928, first, {})
+    item.allPassed = true
+    setDrops(item)
+    local readList = C_LootHistory.GetSortedDropsForEncounter
+    C_LootHistory.GetSortedDropsForEncounter = function() end
+    emitDrop(engine, 1928)
+    assert(#row == 2)
+    C_LootHistory.GetSortedDropsForEncounter = readList
+    advance(0.5)
+    assert(#row == 1 and row[1].capture == "history" and row[1].allpassed,
+        "a late all-pass list must reconcile too")
+end
+
 for _, masked in ipairs({"size", "raid"}) do
     local getSize, inRaid = GetNumGroupMembers, IsInRaid
     if masked == "size" then GetNumGroupMembers = function() return secret end

@@ -607,6 +607,15 @@ function ns.NewCapture(callbacks)
         end
     end
 
+    local function closeNativeSlot(slot)
+        stopNativeActivity(slot)
+        local entry = slot.entry
+        if entry and not entry.done and not entry.closed then
+            entry.closed = true
+            if not slot.unpublished then callbacks.onDrop(entry, false) end
+        end
+    end
+
     local function rememberNativeCompletion(slot, observedAt)
         local identity = slot.identity
         local entries = nativeCompleted[identity] or {}
@@ -653,11 +662,7 @@ function ns.NewCapture(callbacks)
         slot.expiry, slot.expires = expiry, expires
         _G.C_Timer.After(delay, function()
             if slot.expiry ~= expiry or nativeActive[identity] ~= entries then return end
-            stopNativeActivity(slot)
-            if not slot.entry.done and not slot.entry.closed then
-                slot.entry.closed = true
-                callbacks.onDrop(slot.entry, false)
-            end
+            closeNativeSlot(slot)
         end)
         return false
     end
@@ -749,7 +754,11 @@ function ns.NewCapture(callbacks)
         elseif candidate and not nativeSlot.covered and not couldBePredecessor(nativeSlot, candidate.predecessor) then
             local unique = uniqueNativeStart(nativeSlot, candidate.historyStart, candidate.entry.t, encounterDrops,
                 nativeSlot.pendingChat or (candidate.entry.done and now > candidate.expires))
-            if unique then
+            if unique ~= false and candidate.entry.done and not (nativeSlot.entry.winner or nativeSlot.entry.allpassed) then
+                -- A matching start identifies the item, not the result. Keep
+                -- the chat verdict until the winner or all-pass is readable.
+                pending = candidate.entry
+            elseif unique then
                 if chatByID[candidate.id] == candidate then
                     coverRoll(candidate.id, nativeSlot, math.max(2, candidate.expires - now), candidate.deadline,
                         candidate.historyStart, candidate.entry.t)
@@ -758,8 +767,8 @@ function ns.NewCapture(callbacks)
                 end
                 nativeSlot.entry.groupID = nativeSlot.entry.groupID or candidate.entry.groupID
                 suppressChatSlot(candidate, nativeSlot.entry)
-            elseif unique == nil and candidate.entry.done and candidate.entry.winner
-                and nativeSlot.entry.done and nativeSlot.startTime == candidate.historyStart then
+            elseif unique == nil and candidate.entry.done and nativeSlot.entry.done
+                and nativeSlot.startTime == candidate.historyStart then
                 pending = candidate.entry
             elseif unique == false and nativeSlot.pendingChat then
                 pending = false -- a separate win may now play its own sound
@@ -1161,12 +1170,7 @@ function ns.NewCapture(callbacks)
         if slot and startTime < slot.startTime then return end
         if slot and (slot.identity ~= identity or slot.startTime ~= startTime) then
             if slot.startTime == startTime then return end
-            stopNativeActivity(slot)
-            local replaced = slot.entry
-            if replaced and not replaced.done and not replaced.closed then
-                replaced.closed = true
-                callbacks.onDrop(replaced, false)
-            end
+            closeNativeSlot(slot)
             slot = nil
         end
         local newSlot = not slot
@@ -1493,10 +1497,19 @@ function ns.NewCapture(callbacks)
             end
         end
 
-        if fallbackAvailable and not baseline and entry.done and not wasDone then
+        -- Avoid publishing a second, empty row while waiting for the verdict.
+        -- If the list later proves a different drop, publish that row normally.
+        if isNew or slot.unpublished then
+            if pendingChat and not (entry.winner or entry.allpassed) then
+                slot.unpublished = true
+                return false
+            end
+            isNew, slot.unpublished = true, nil
+        end
+        if fallbackAvailable and not baseline and entry.done and (isNew or not wasDone) then
             rememberNativeCompletion(slot, observedAt)
         end
-        if changed or bindingsChanged or (waiting and not pendingChat) then
+        if isNew or changed or bindingsChanged or (waiting and not pendingChat) then
             callbacks.onDrop(entry, isNew, baseline or slot.restoredCompleted == true, pendingChat)
         end
         return complete
@@ -1734,13 +1747,7 @@ function ns.NewCapture(callbacks)
             captureStart = clean(read(api.GetLootHistoryTime), "number")
             if groups then groups:ResetClock(captureStart) end
             for _, drops in pairs(previous) do
-                for _, slot in pairs(drops) do
-                    local entry = slot.entry
-                    if entry and not entry.done and not entry.closed then
-                        entry.closed = true
-                        callbacks.onDrop(entry, false)
-                    end
-                end
+                for _, slot in pairs(drops) do closeNativeSlot(slot) end
             end
             return
         end
