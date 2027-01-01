@@ -511,6 +511,36 @@ do
         "a late all-pass list must reconcile too")
 end
 
+for _, lateFirst in ipairs({true, false}) do
+    setDrops()
+    engine = new()
+    engine:Start()
+    local first = clock
+    start(1929)
+    chat("You need " .. link)
+    chat("You won " .. link)
+    advance(4)
+    local placeholder = drop(1930, first, secret, secret)
+    placeholder.allPassed, placeholder.duration = secret, 10
+    local function readFirst()
+        setDrops(placeholder)
+        emitDrop(engine, 1930)
+    end
+    if not lateFirst then readFirst() end
+    start(1931)
+    chat("You need " .. link)
+    advance(0.5)
+    if lateFirst then readFirst() end
+    local second = row[2]
+    assert(second and not second.ambiguous and #second.rolls == 1, "a known past win erased a new Need")
+    local winner = roll("Myself", "WARRIOR", 0, 98)
+    placeholder.rollInfos, placeholder.winner, placeholder.allPassed = {winner}, winner, false
+    readFirst()
+    advance(3)
+    chat("You won " .. link)
+    assert(#row == 2 and second.done and second.winner == "Myself" and second.winnerType == "need")
+end
+
 for _, masked in ipairs({"size", "raid"}) do
     local getSize, inRaid = GetNumGroupMembers, IsInRaid
     if masked == "size" then GetNumGroupMembers = function() return secret end

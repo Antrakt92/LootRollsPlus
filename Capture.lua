@@ -758,6 +758,11 @@ function ns.NewCapture(callbacks)
                 -- A matching start identifies the item, not the result. Keep
                 -- the chat verdict until the winner or all-pass is readable.
                 pending = candidate.entry
+                if unique and nativeSlot.startTime == candidate.historyStart then
+                    -- A proven earlier award cannot compete with the next
+                    -- popup for the same item, even if its roster is still hidden.
+                    stopNativeActivity(nativeSlot)
+                end
             elseif unique then
                 if chatByID[candidate.id] == candidate then
                     coverRoll(candidate.id, nativeSlot, math.max(2, candidate.expires - now), candidate.deadline,
