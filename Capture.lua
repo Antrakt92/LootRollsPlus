@@ -1454,18 +1454,19 @@ function ns.NewCapture(callbacks)
                 end
             end
             -- History is per character. Preserve the verdict without saving another player's GUID.
-            if winnerGUID and winnerName and winnerName == entry.winner then
-                local playerGUID = nonempty(read(UnitGUID, "player"))
+            if winnerName and winnerName == entry.winner then
+                local playerGUID = winnerGUID and nonempty(read(UnitGUID, "player"))
                 local own
                 if playerGUID then
                     own = winnerGUID == playerGUID
                 else
-                    complete = false
-                    -- Keep a confirmed namesake out of My wins after a reload,
-                    -- even if our own GUID stays hidden for the entire retry.
-                    if (winnerInfo and clean(winnerInfo.isSelf, "boolean") == false)
-                        or (winningRoll and nonempty(winningRoll.playerGUID) == winnerGUID
-                            and clean(winningRoll.isSelf, "boolean") == false) then
+                    if winnerGUID or restrictedWinner then complete = false end
+                    -- Either GUID may be hidden. A negative self flag can rule
+                    -- out a namesake but never overturn an identified winner.
+                    local source = winnerInfo or winningRoll
+                    if entry.wonByPlayer == nil and (clean(source.isSelf, "boolean") == false
+                        or (winnerGUID and winningRoll and nonempty(winningRoll.playerGUID) == winnerGUID
+                            and clean(winningRoll.isSelf, "boolean") == false)) then
                         own = false
                     end
                 end
