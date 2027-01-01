@@ -136,7 +136,7 @@ local function normalizeInspections(inspections)
     end
 end
 
-local entryFlags = {"legacy", "done", "allpassed", "closed", "stale", "ambiguous", "wonByPlayer"}
+local entryFlags = {"legacy", "done", "allpassed", "closed", "stale", "ambiguous", "ambiguousWinner", "wonByPlayer"}
 local MAX_VISIT_ID = 2 ^ 53 - 1
 
 local function validVisitID(value)
@@ -457,6 +457,7 @@ function History.ConflictsWithWinner(entry, roll)
 end
 
 local function participantIdentity(entry, name, participantGUID)
+    if entry.ambiguousWinner and entry.winner == name then return false end
     if participantGUID then
         local guid = participantGUID(entry, name)
         if guid ~= nil then return guid end

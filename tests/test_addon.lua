@@ -6795,6 +6795,35 @@ do
         update()
         assert(played == wanted + 1, "a new roll of the same item lost its own sound: " .. scenario)
     end
+    do
+        local count, guid, names, util, won = GetNumGroupMembers, UnitGUID, UnitNameUnmodified, NameUtil, LOOT_ROLL_WON
+        function GetNumGroupMembers() return 2 end
+        function UnitGUID(unit) return unit == "player" and "Player-Test" or unit == "party1" and "Player-Other" or nil end
+        function UnitNameUnmodified(unit) return "Self", unit == "player" and "One" or "Two" end
+        NameUtil = {GetUnmodifiedUnitFullName = function(unit) return unit == "player" and "Self One" or "Self Two" end}
+        LOOT_ROLL_WON = "%s won %s"
+        for _, name in ipairs({"Self", "Self One", "Self Two", "You"}) do
+            drops = {}
+            LootRollsPlusCharDB = {days = {}, importedInspector = true}
+            LootRollsPlusDB = {winSound = true}
+            local played = 0
+            PlaySound = function() played = played + 1 end
+            loadAddon(false)
+            historyTime, wallTime = historyTime + 10, wallTime + 10
+            fire("START_LOOT_ROLL", 7901, 30000)
+            fire("CHAT_MSG_LOOT", name == "You" and LOOT_ROLL_YOU_WON:format(cloth) or LOOT_ROLL_WON:format(name, cloth))
+            local rows = LootRollsPlusCharDB.days[date("%Y-%m-%d", wallTime)]
+            local mine = name == "You" or name == "Self One"
+            for attempt = 1, 2 do
+                assert(#rows == 1 and rows[1].winner and rows[1].done)
+                assert(played == (mine and 1 or 0), "ambiguous chat win sound for " .. name)
+                assert(latestNS.History.IsPlayerWin(rows[1], "Self One", "Self", "PALADIN", "Player-Test") == mine)
+                assert(#latestNS.History.GroupWins(rows) == (name == "Self" and 0 or 1))
+                if attempt == 1 then loadAddon(true) end
+            end
+        end
+        GetNumGroupMembers, UnitGUID, UnitNameUnmodified, NameUtil, LOOT_ROLL_WON = count, guid, names, util, won
+    end
     -- A drop update can beat the encounter list. Wait for evidence that it is
     -- the only native copy before replacing a settled chat win.
     for _, scenario in ipairs({"missing", "partial", "rival", "expired", "clock drift", "late drift"}) do

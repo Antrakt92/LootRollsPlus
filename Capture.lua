@@ -520,6 +520,7 @@ groupMember = function(name, guid)
             if consider((raid and "raid" or "party") .. index) then break end
         end
     end
+    if seenUnit == false then return nil, nil, nil, true end
     if seenUnit and not unknownName and type(_G.UnitClass) == "function" then
         local ok, _, class = pcall(_G.UnitClass, seenUnit)
         if ok then
@@ -1123,7 +1124,7 @@ function ns.NewCapture(callbacks)
             return
         else
             local guid = parsed.isSelf and nonempty(read(_G.UnitGUID, "player"))
-            local class, level, fullName = groupMember(parsed.player, guid)
+            local class, level, fullName, namesakes = groupMember(parsed.player, guid)
             parsed.player = fullName or parsed.player
             if repeatsCompletedChat(slots, message, parsed, observedAt) then return end
             local roll = findChatRoll(entry, parsed.player)
@@ -1141,6 +1142,9 @@ function ns.NewCapture(callbacks)
                 end
                 entry.done, entry.closed = true, nil
                 entry.winner = parsed.player
+                -- Keep the chat result visible without assigning a short
+                -- name shared by two group members to either character.
+                if namesakes and not parsed.isSelf then entry.ambiguousWinner = true end
                 entry.winnerClass = roll and roll.class or class
                 entry.winnerType = parsed.winnerType or (roll and roll.type ~= "pass" and roll.type or nil)
                 entry.winnerValue = parsed.value or (entry.winnerType and roll and roll.value or nil)
@@ -1766,6 +1770,7 @@ function ns.NewCapture(callbacks)
 
     function engine:GetParticipantGUID(entry, name, purpose)
         if not clean(entry, "table") or not nonempty(name) then return nil end
+        if entry.ambiguousWinner and entry.winner == name then return false end
         local bindings = participantGUIDs[entry]
         if bindings and bindings[incompleteRoster] and purpose ~= "invalidate" then return false end
         if bindings then return bindings[name] end
