@@ -150,7 +150,7 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
             details:Hide()
             return
         end
-        local _, _, displayedPlayer, displayedClass = ui.ResultFor(detailEntry, details.participant)
+        local displayedPlayer, displayedClass = ui.ResultPlayer(detailEntry, details.participant)
         if displayedPlayer ~= selectedPlayer or displayedClass ~= selectedClass then
             details:Hide()
             return
@@ -322,7 +322,7 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
     end
 
     ui.toggleDetails = function(entry, fromMain, owner, target)
-        local _, _, name, class = ui.ResultFor(entry, owner.participant)
+        local name, class = ui.ResultPlayer(entry, owner.participant)
         if owner.participant and not name then return end
         if target and (name ~= target.player or class ~= target.class
             or (name and ui.capture:GetParticipantGUID(entry, name)) ~= target.guid

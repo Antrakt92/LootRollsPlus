@@ -17,10 +17,11 @@ function ns.CreateRollRows(ui, pendingItems, L, ROW_H, ParticipantGUID, IsActive
 
     local TYPE_INFO = display.Choices
 
-    local function CheckGear(e, r)
+    local function CheckGear(e, r, readOnly)
         local class, rollType = r.class, r.type
         if e.ambiguous or rollType ~= "need" or not class then return end
         if e.legacy and (r.name ~= e.winner or e.winnerType ~= "need" or class ~= e.verifiedWinnerClass) then return end
+        if readOnly then return ns.Gear.Classify(e.link, class, rollType, r.level) end
         return pendingItems:ClassifyGear(e.link, class, rollType, r.level)
     end
 
@@ -178,12 +179,24 @@ function ns.CreateRollRows(ui, pendingItems, L, ROW_H, ParticipantGUID, IsActive
         return b
     end
 
-    local function StatusText(e)
+    local function ChoiceResult(e, roll, readOnly)
+        if readOnly then return nil, nil, roll.name, roll.class end
+        return ui.RollText(roll.type, roll.value), CheckGear(e, roll), roll.name, roll.class
+    end
+
+    local function ResultFor(e, participant, readOnly)
+        if participant then
+            if not e.done or e.ambiguous then return end
+            for _, roll in ipairs(e.rolls) do
+                if roll == participant then return ChoiceResult(e, roll, readOnly) end
+            end
+            return
+        end
         if e.ambiguous then return Label("Overlapping rolls", "Совпавшие розыгрыши") end
         if e.allpassed and not e.winner then return "|cff909090" .. L.allPassed .. "|r" end
         if e.winner or e.winnerType then
             local result = ns.History.WinnerResult(e, ns.History.WinnerVote(e, ParticipantGUID))
-            return ui.RollText(result.type, result.value), CheckGear(e, result), e.winner, result.class
+            return ChoiceResult(e, result, readOnly)
         end
         local counts, needCount = {}, 0
         local firstNeed, firstRank, warning
@@ -191,7 +204,7 @@ function ns.CreateRollRows(ui, pendingItems, L, ROW_H, ParticipantGUID, IsActive
             local rollType = r.type
             if rollType then counts[rollType] = (counts[rollType] or 0) + 1 end
             if rollType == "need" then
-                local kind = CheckGear(e, r)
+                local kind = CheckGear(e, r, readOnly)
                 needCount = needCount + 1
                 local rank = needPriority[kind] or 3
                 if not firstNeed or rank < firstRank or (rank == firstRank and r.name < firstNeed.name) then
@@ -267,13 +280,11 @@ function ns.CreateRollRows(ui, pendingItems, L, ROW_H, ParticipantGUID, IsActive
         end
     end
 
-    function ui.ResultFor(entry, participant)
-        if not participant then return StatusText(entry) end
-        for _, roll in ipairs(entry.rolls) do
-            if roll == participant and entry.done and not entry.ambiguous then
-                return ui.RollText(roll.type, roll.value), CheckGear(entry, roll), roll.name, roll.class
-            end
-        end
+    -- Revalidating a comparison may rank active Need votes, but must not
+    -- start (or restart) item loads just to find the displayed player.
+    function ui.ResultPlayer(entry, participant)
+        local _, _, name, class = ResultFor(entry, participant, true)
+        return name, class
     end
 
     function ui.FillRow(row, e, ownWin, caption, participant)
@@ -317,7 +328,7 @@ function ns.CreateRollRows(ui, pendingItems, L, ROW_H, ParticipantGUID, IsActive
         if row.grouped then
             status = row.grouped
         else
-            status, warning, name, class = ui.ResultFor(e, participant)
+            status, warning, name, class = ResultFor(e, participant)
         end
         row.displayedPlayer, row.displayedClass = name, class
         row.displayedGUID = name and ui.capture:GetParticipantGUID(e, name)

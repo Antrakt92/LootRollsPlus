@@ -2055,11 +2055,13 @@ do
     local saved = comparisonRow.entry.inspections.Self
     saved.atDrop, saved.guid = true, "Player-Test"
     local instant, originalItem = C_Item.GetItemInfoInstant, Item
-    for _, withMastercraft in ipairs({true, false}) do
+    for _, scenario in ipairs({"mastercraft", "shared tooltip", "late price", "late stats"}) do
+        local withMastercraft = scenario == "mastercraft"
+        local late = scenario == "late price" or scenario == "late stats"
         timerNow = timerNow + 16
         flushTimers()
         mastercraftEnabled = withMastercraft
-        if withMastercraft then C_Item.GetItemInfoInstant = function() return nil end end
+        if scenario ~= "shared tooltip" then C_Item.GetItemInfoInstant = function() return nil end end
         local callback, requests = nil, 0
         Item = {CreateFromItemLink = function(_, link)
             return {ContinueOnItemLoad = function(_, ready)
@@ -2069,7 +2071,7 @@ do
         vendorPrice, auctionPrice, mastercraftValue = nil, nil, "no price"
         comparisonRow:GetScript("OnClick")(comparisonRow)
         assert(#leftCard.doubleLines == 0 and rightCard.tooltipLink == equipped)
-        if not withMastercraft then
+        if scenario == "shared tooltip" then
             local other
             for _, row in ipairs(frame.children) do
                 if row.entry and row.entry.link == cloth and row ~= comparisonRow and row:IsVisible() then
@@ -2085,14 +2087,24 @@ do
             latestNS.Appearance.Refresh()
             assert(requests == 1, "an inspection at drop must not let a Need warning rearm the price request")
         end
-        C_Item.GetItemInfoInstant = instant
+        if not late then C_Item.GetItemInfoInstant = instant end
         vendorPrice, auctionPrice, mastercraftValue = 1976, 7500, "~14s 97c"
-        if not withMastercraft then GameTooltip:SetOwner(foreignOwner, "ANCHOR_RIGHT") end
+        local stats = C_Item.GetItemStats
+        if scenario == "late stats" then C_Item.GetItemStats = function() return nil end end
+        if scenario == "late price" then auctionPrice = nil end
+        if scenario == "shared tooltip" then GameTooltip:SetOwner(foreignOwner, "ANCHOR_RIGHT") end
         assert(callback, "an uncached vendor price needs a single item request even with a saved slot")()
         flushTimers()
+        if late then
+            auctionPrice = 7500
+            timerNow = timerNow + 0.6
+            flushTimers()
+            assert(requests == 1, "a comparison retry restarted the Need warning item request: " .. scenario)
+            C_Item.GetItemInfoInstant, C_Item.GetItemStats = instant, stats
+        end
         assert(#leftCard.doubleLines == (withMastercraft and 3 or 2) and leftCard.doubleLines[1][2] == "1976c",
             "saved equipment must not prevent late price updates")
-        if not withMastercraft then
+        if scenario == "shared tooltip" then
             assert(GameTooltip:IsOwned(foreignOwner), "vendor and auction prices need no access to the shared tooltip")
             GameTooltip:Hide()
             flushTimers()
