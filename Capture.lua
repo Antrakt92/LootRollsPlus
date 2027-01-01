@@ -1473,6 +1473,10 @@ function ns.NewCapture(callbacks)
             if not next(slot.maskedNames) then slot.maskedNames = nil end
         end
         if slot.maskedWinner or slot.maskedNames then complete = false end
+        -- Reconciliation can synchronously transfer gear from the chat row.
+        -- Validate that transfer against this read, including a newly hidden GUID.
+        local bindingsChanged = not sameBindings(participantGUIDs[entry], bindings)
+        participantGUIDs[entry] = bindings
         local waiting, pendingChat = slot.pendingChat
         if fallbackAvailable and not baseline and (isNew or wasActive or slot.expiry or waiting) then
             pendingChat = blockChatForNative(identity, slot, encounterDrops)
@@ -1489,8 +1493,6 @@ function ns.NewCapture(callbacks)
             end
         end
 
-        local bindingsChanged = not sameBindings(participantGUIDs[entry], bindings)
-        participantGUIDs[entry] = bindings
         if fallbackAvailable and not baseline and entry.done and not wasDone then
             rememberNativeCompletion(slot, observedAt)
         end

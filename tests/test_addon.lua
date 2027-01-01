@@ -5305,7 +5305,9 @@ do
         NotifyInspect, GetInventoryItemLink = notify, inventoryLink
     end
 end
-for _, nativeName in ipairs({"Self", "Self New"}) do
+for _, scenario in ipairs({"Self", "Self New", "corrected", "lost", "other", "active"}) do
+    local late = scenario ~= "Self" and scenario ~= "Self New"
+    local nativeName = late and "Self" or scenario
     local oldLink = GetInventoryItemLink
     LootRollsPlusCharDB.days = {}
     C_LootHistory.GetSortedDropsForEncounter = function() return {} end
@@ -5326,17 +5328,41 @@ for _, nativeName in ipairs({"Self", "Self New"}) do
     function GetInventoryItemLink() return laterItem end
     local self = { playerName = nativeName, playerClass = "PALADIN", playerGUID = "Player-Test", state = 0, roll = 97 }
     drops[key] = { lootListKey = key, itemHyperlink = cloth, startTime = historyTime, rollInfos = {} }
-    fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
-    local replacement = nextVisibleRow(LootRollsPlusFrame).entry
-    assert(replacement ~= provisional and not replacement.inspections,
-        "pending transfer must stay out of saved history until the native identity is known")
-    drops[key].rollInfos, drops[key].winner = {self}, self
-    fire("LOOT_HISTORY_UPDATE_DROP", 20, key)
-    timerNow = timerNow + 0.5
-    flushTimers()
-    assert(nextVisibleRow(LootRollsPlusFrame).entry == replacement and #LootRollsPlusCharDB.days[date("%Y-%m-%d", wallTime)] == 1)
-    assert(replacement.inspections and replacement.inspections[nativeName] == earlier,
-        "the native record must keep the earlier matching equipment instead of inspecting the new item")
+    local function update() fire("LOOT_HISTORY_UPDATE_DROP", 20, key) end
+    if late then
+        if scenario ~= "active" then fire("CHAT_MSG_LOOT", LOOT_ROLL_YOU_WON:format(cloth)) end
+        wallTime, historyTime, timerNow = wallTime + 4, historyTime + 4, timerNow + 4
+        flushTimers()
+        if scenario == "corrected" or scenario == "active" then self.playerGUID = "Player-Other" end
+        drops[key].rollInfos = {self}
+        if scenario ~= "active" then drops[key].winner = self end
+        C_LootHistory.GetSortedDropsForEncounter = function() end
+        update()
+        assert(#LootRollsPlusCharDB.days[date("%Y-%m-%d", wallTime)] == 2)
+        self.playerGUID = ({corrected = "Player-Test", active = "Player-Test", other = "Player-Other"})[scenario]
+        drops[key].winner = self
+        C_LootHistory.GetSortedDropsForEncounter = function() return {drops[key]} end
+        update()
+        C_LootHistory.GetSortedDropsForEncounter = function() return {} end
+    else
+        update()
+        local pending = nextVisibleRow(LootRollsPlusFrame).entry
+        assert(pending ~= provisional and not pending.inspections,
+            "pending transfer must stay out of saved history until the native identity is known")
+        drops[key].rollInfos, drops[key].winner = {self}, self
+        update()
+        timerNow = timerNow + 0.5
+        flushTimers()
+        assert(nextVisibleRow(LootRollsPlusFrame).entry == pending)
+    end
+    local rows = LootRollsPlusCharDB.days[date("%Y-%m-%d", wallTime)]
+    assert(#rows == 1 and rows[1] ~= provisional)
+    local saved = rows[1].inspections and rows[1].inspections[nativeName]
+    if scenario == "lost" or scenario == "other" then
+        assert(not saved, "stale identity cannot authorize a transfer: " .. scenario)
+    else
+        assert(saved == earlier, "the native record must keep earlier matching equipment: " .. scenario)
+    end
     GetInventoryItemLink = oldLink
 end
 for _, nativeName in ipairs({"Other Mage", "Other"}) do
