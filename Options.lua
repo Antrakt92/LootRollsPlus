@@ -522,8 +522,8 @@ function ns.CreateOptions(ui, main, hist, details)
             local size = ui.TextButton(function() return Label("Reset size", "Сбросить размер") end, controls, "LootRollsPlusResetSize")
             size:SetPoint("TOPLEFT", listen, "BOTTOMLEFT", 0, -5)
             size:SetScript("OnClick", function()
-                ui.db.windowWidth, ui.db.compactWidth, ui.db.windowHeight = nil, nil, nil
-                ui.ApplyWindowHeight()
+                ui.db.windowWidth, ui.db.compactWidth = nil, nil
+                main:ResetHeight()
             end)
             AddSettingPreview(ui, main, controls, checks, listen, size)
 
@@ -881,6 +881,7 @@ function ns.CreateOptions(ui, main, hist, details)
         end)
 
         opts:SetScript("OnHide", function(self)
+            grip:StopHeightDrag()
             self.returnTo = nil
             self.savedSearch = nil
             -- A hidden parent can trigger OnHide without clearing the child's shown flag.

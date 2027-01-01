@@ -112,16 +112,18 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         quick:SetSize(18, 18)
         quick:SetPoint("TOPLEFT", 4, -2)
         quick:SetNormalTexture("Interface\\AddOns\\LootRollsPlus\\media\\addon-icon.png")
-        quick:SetScript("OnClick", function()
-            ui.db.compactItems = not ui.db.compactItems
-            main:RefreshListLayout()
-        end)
-        quick:SetScript("OnEnter", function(self)
+        local function ShowCompactHint(self)
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
             GameTooltip:AddLine(ui.db.compactItems and Label("Show item names", "Показать названия предметов")
                 or Label("Hide item names", "Скрывать названия предметов"))
             ns.Appearance.StyleTooltip(GameTooltip, 1)
             GameTooltip:Show()
+        end
+        quick:SetScript("OnEnter", ShowCompactHint)
+        quick:SetScript("OnClick", function(self)
+            ui.db.compactItems = not ui.db.compactItems
+            main:RefreshListLayout()
+            if GameTooltip:IsOwned(self) then ShowCompactHint(self) end
         end)
         quick:SetScript("OnLeave", ui.ReleaseTooltip)
         quick:SetScript("OnHide", ui.ReleaseTooltip)
@@ -344,6 +346,11 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
             if expanded > height then height = expanded else main.expanded = nil end
         end
         main:SetHeight(math.min(WindowHeightLimit(), math.max(main.auxMin or (ListPadding() + ROW_H), height)))
+    end
+
+    function main:ResetHeight()
+        ui.db.windowHeight, self.expanded = nil, nil
+        ApplyWindowHeight()
     end
 
     -- Keep the edge touching the picker fixed. Only the opposite edge may
@@ -578,7 +585,8 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         if not main.minWidth or handle.summaryDrag ~= main.auxResizable then return end
         local x, y = Cursor()
         if not x then return end
-        local width = math.max(main.minWidth, math.min(main.maxWidth, handle.startWidth + (x - handle.x) / handle.scale))
+        handle.widthDelta = (x - handle.x) / handle.scale
+        local width = math.max(main.minWidth, math.min(main.maxWidth, handle.startWidth + handle.widthDelta))
         local height = math.max(main.auxMin or (ListPadding() + ROW_H), math.min(WindowHeightLimit(), handle.startHeight + (handle.y - y) / handle.scale))
         if math.abs(width - main:GetWidth()) < 0.01 and math.abs(height - main:GetHeight()) < 0.01 then return end
         if not handle.moved then
@@ -599,13 +607,11 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
         handle:SetScript("OnMouseDown", function(self, button)
             if button ~= "LeftButton" or not ui.db or ui.db.lockList then return end
             self.dragging = true
+            self.widthDelta = nil
             self.startHeight, self.startWidth = main:GetHeight(), main:GetWidth()
             self.listDrag = not main.auxWidth and not fitHistory
             self.summaryDrag = main.auxResizable
-            if self.listDrag then
-                main.expanded = nil
-                main.dragRows = FitRows(self.startHeight)
-            end
+            if self.listDrag then main.dragRows = FitRows(self.startHeight) end
             if self.listDrag or self.summaryDrag then
                 local x, y = Cursor()
                 local scale = ns.ReadAPI(main.GetEffectiveScale, main)
@@ -634,12 +640,12 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
             if fitHistory and panel:IsVisible() then KeepMainTopRight() end
             if math.abs(main:GetHeight() - self.startHeight) > 0.5 then
                 ui.db.windowHeight = math.floor(main:GetHeight() + 0.5)
-                if self.summaryDrag then
-                    main.expanded = nil
-                    ApplyWindowHeight()
-                end
+                main.expanded = nil
+                if self.summaryDrag then ApplyWindowHeight() end
             end
-            if (self.listDrag or self.summaryDrag) and math.abs(main:GetWidth() - self.startWidth) > 0.5 then
+            -- Revealing a longer result may raise the minimum width during a vertical drag.
+            if (self.listDrag or self.summaryDrag) and (not self.widthDelta or math.abs(self.widthDelta) > 0.5)
+                and math.abs(main:GetWidth() - self.startWidth) > 0.5 then
                 if self.summaryDrag then
                     main.listWidth = main:GetWidth()
                     main.listAnchor = nil
@@ -657,8 +663,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
             if button == "LeftButton" then
                 self:StopHeightDrag()
             elseif button == "RightButton" and ui.db and not ui.db.lockList and not self.dragging then
-                ui.db.windowHeight = nil
-                ApplyWindowHeight()
+                main:ResetHeight()
                 if fitHistory then fitHistory() else ui.refresh() end
             end
         end)
@@ -729,7 +734,7 @@ function ns.CreateRollWindow(ui, mainRows, pendingItems, activeEntries, Latest, 
     ui.CreateResizeGrip, ui.PaintButton, ui.TextButton = CreateResizeGrip, PaintButton, TextButton
     ui.HideMainList, ui.DismissOutside = HideMainList, DismissOutside
     ui.histBtn, ui.optBtn = histBtn, optBtn
-    ui.ApplyWindowHeight, ui.KeepMainTopRight = ApplyWindowHeight, KeepMainTopRight
+    ui.KeepMainTopRight = KeepMainTopRight
     ui.mainWidth = MAIN_WIDTH
     main.DrawList = DrawMain
     main.RestorePosition = RestoreMainPosition

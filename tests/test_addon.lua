@@ -445,7 +445,12 @@ do
     local main = LootRollsPlusFrame
     assert(LootRollsPlusDB.compactItems and not legacy.left:IsShown(), "new profiles start with icons")
     assert(main:GetHeight() == 43, "compact row must not reserve a dungeon caption")
-    LootRollsPlusQuickCompact:GetScript("OnClick")(LootRollsPlusQuickCompact)
+    local quick = LootRollsPlusQuickCompact
+    quick:GetScript("OnEnter")(quick)
+    contains(tooltip[1], "Show item names")
+    quick:GetScript("OnClick")(quick)
+    contains(tooltip[1], "Hide item names")
+    quick:GetScript("OnLeave")(quick)
     assert(not LootRollsPlusDB.compactItems and legacy.left:IsShown())
     main:NormalizeDimensions(LootRollsPlusDB)
     assert(not LootRollsPlusDB.compactItems, "keep an explicit expanded preference")
@@ -473,6 +478,18 @@ do
     press(LootRollsPlusOptionsTab)
     press(LootRollsPlusSummaryTab)
     assert(main:GetFrameStrata() == normal and legacy:IsVisible(), "closing restores the ordinary list layer")
+    for _, height in ipairs({false, 86}) do
+        db.windowHeight = height or nil
+        main:RefreshListLayout()
+        press(LootRollsPlusOptionsTab)
+        local handle = main.resize
+        handle:GetScript("OnMouseDown")(handle, "LeftButton")
+        main.options:Hide()
+        handle:GetScript("OnMouseUp")(handle, "LeftButton")
+        assert(db.windowHeight == (height or nil), "closing Options saved the height of a different tab")
+    end
+    db.windowHeight = nil
+    main:RefreshListLayout()
     press(LootRollsPlusOptionsTab)
     assert(LootRollsPlusListSettings and LootRollsPlusListSettings:IsVisible(), "missing list settings")
     assert(main.background[4] >= 0.95, "Options must obscure text from underlying windows")
@@ -1758,6 +1775,19 @@ do
         assert(frame:GetWidth() == 190 and frame:GetHeight() == 43 and not grip:GetScript("OnUpdate"))
         assert(frame.lastPoint[1] == "TOPRIGHT")
         assert(frame.summaryButton.symbol:IsShown())
+        local preferred = settings.compactWidth
+        grip:GetScript("OnMouseDown")(grip, "LeftButton")
+        y = y - 70
+        grip:GetScript("OnUpdate")(grip)
+        druidRow.right.mockGlyphWidth = 19
+        frame:GetScript("OnSizeChanged")(frame, frame:GetWidth(), frame:GetHeight())
+        assert(frame:GetWidth() > preferred)
+        grip:GetScript("OnMouseUp")(grip, "LeftButton")
+        assert(settings.compactWidth == preferred, "a vertical drag saved a temporary result width")
+        druidRow.right.mockGlyphWidth = nil
+        settings.windowHeight = 43
+        frame:RefreshListLayout()
+        assert(frame:GetWidth() == preferred)
         frame.title.mockGlyphWidth = 80 / #"Loot Rolls Plus"
         frame:FitListWidth(0)
         assert(frame.title:IsShown() and frame.title:GetText():find("Loot Rolls Plus", 1, true),
@@ -6310,6 +6340,15 @@ do
         assert(LootRollsPlusMoreRolls:IsShown() and LootRollsPlusFrame.moreLabel == "+2")
         press(LootRollsPlusMoreRolls)
         recent(9922, 9921, 9920)
+        local window = LootRollsPlusFrame
+        local handle = window.resize
+        for _, change in ipairs({0, 40}) do
+            handle:GetScript("OnMouseDown")(handle, "LeftButton")
+            window:SetWidth(window:GetWidth() + change)
+            handle:GetScript("OnMouseUp")(handle, "LeftButton")
+            assert(window.expanded and db.windowHeight == 51, "a grip click or horizontal resize collapsed active rolls")
+            recent(9922, 9921, 9920)
+        end
         press(LootRollsPlusMoreRolls)
         recent(9922)
         if db.compactItems then press(LootRollsPlusQuickCompact) end
@@ -6394,6 +6433,18 @@ do
         press(more)
         recent(9937)
         assert(not more:IsShown())
+        for key = 9940, 9951 do record(key, true) end
+        press(more)
+        assert(frame.expanded and frame:GetHeight() == 26 + 12 * 17)
+        handle:GetScript("OnMouseUp")(handle, "RightButton")
+        assert(not frame.expanded and not db.windowHeight and frame:GetHeight() == 26 + 10 * 17,
+            "automatic height must stop the temporary expansion")
+        press(more)
+        press(LootRollsPlusOptionsTab)
+        press(LootRollsPlusListSettings)
+        press(LootRollsPlusResetSize)
+        press(LootRollsPlusOptionsTab)
+        assert(not frame.expanded and not db.windowHeight and frame:GetHeight() == 26 + 10 * 17)
         press(LootRollsPlusQuickCompact)
     end
     verifyRecentGroups(true)
