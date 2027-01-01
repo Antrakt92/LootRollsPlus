@@ -585,7 +585,7 @@ for _, state in ipairs({4, 5}) do
 end
 
 for _, state in ipairs({4, 5}) do
-    for _, prior in ipairs({"new", "winner", "passed"}) do
+    for _, prior in ipairs({"new", "no guid", "winner", "passed"}) do
         setDrops()
         engine = new()
         engine:Start()
@@ -595,7 +595,9 @@ for _, state in ipairs({4, 5}) do
         reported.playerGUID, reported.isWinner = "Player-Self", true
         local item = drop(1939, clock, {vote}, reported)
         setDrops(item)
-        if prior ~= "new" then
+        if prior == "no guid" then
+            vote.playerGUID, reported.playerGUID = nil, nil
+        elseif prior ~= "new" then
             local old = roll("Other", "MAGE", 3, 55)
             if prior == "passed" then item.allPassed, item.winner, item.rollInfos = true, nil, {roll("Other", "MAGE", 5)}
             else item.winner, item.rollInfos = old, {old} end
@@ -616,6 +618,10 @@ for _, state in ipairs({4, 5}) do
         advance(0.5)
         assert(#row == 1 and saved.winner == "Myself" and saved.winnerType == "need" and saved.winnerValue == 92,
             "a legitimate correction must win even if the roster still says Pass")
+        if prior == "no guid" then
+            assert(engine:GetParticipantGUID(saved, "Myself") == nil and saved.rolls[1].isWinner,
+                "a rejected choice without a GUID is not evidence that the GUID was masked")
+        end
     end
 end
 
@@ -3029,6 +3035,20 @@ do
     local function refresh()
         emitDrop(capture, 207)
         store.Update(saved, true)
+    end
+    for _, state in ipairs({4, 5}) do
+        local disputed, alternate = roll("Myself", "WARRIOR", state), roll("Myself", "WARRIOR", state)
+        alternate.playerGUID = "Player-Other"
+        item.winner, item.rollInfos = disputed, {alternate}
+        for _, identity in ipairs({vote.playerGUID, secret}) do
+            disputed.playerGUID = identity
+            refresh()
+            assert(not saved.done and capture:GetParticipantGUID(saved, "Myself", "invalidate") == false)
+            assert(saved.inspections and saved.inspections.Myself == snapshot, "conflicting Pass discarded gear")
+        end
+        item.winner, item.rollInfos = nil, {vote}
+        refresh()
+        assert(capture:GetParticipantGUID(saved, "Myself") == vote.playerGUID and saved.inspections.Myself == snapshot)
     end
     vote.state, item.allPassed = 5, true
     refresh()

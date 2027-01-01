@@ -1312,15 +1312,15 @@ function ns.NewCapture(callbacks)
             end
             if not vote or vote.type == "pass" or vote.type == "undecided" then
                 if entry.done and not entry.allpassed then return false end
-                if entry.allpassed then
-                    -- Keep the verdict and roster but still refresh identity restrictions.
-                    -- A later name-only read cannot settle this disputed participant.
+                if entry.allpassed or rejected then
+                    -- Conflicting identities cannot invalidate a saved item,
+                    -- even while there is no confirmed winner.
                     disputedName = winnerName or (winningRoll and nonempty(winningRoll.playerName))
                         or (rejected and nonempty(rejected.playerName))
                     disputedGUID = winnerGUID or (rejected and nonempty(rejected.playerGUID))
                     if rejected then restrictedWinner = isSecret(rejected.playerGUID) end
-                    maskParticipant(slot, disputedName)
-                    allpassed = true
+                    if entry.allpassed or restrictedWinner or disputedGUID then maskParticipant(slot, disputedName) end
+                    allpassed = allpassed or entry.allpassed == true
                 end
                 -- Publish a new drop once even if the winner table is masked.
                 winnerInfo, winningRoll, winnerName, winnerGUID = nil, nil, nil, nil
