@@ -78,8 +78,12 @@ local function playerFields(row)
     row.name:SetPoint("RIGHT", row.result, "LEFT", -4, 0)
 end
 
-local function drawPlayer(row, player, short)
-    display.SetClassIcon(row.classIcon, row.classUnknown, player and player.name, player and player.class)
+local function drawPlayer(row, player, short, hideIcon)
+    display.SetClassIcon(row.classIcon, row.classUnknown, not hideIcon and player and player.name or nil, player and player.class)
+    if hideIcon ~= row.hideIcon then
+        row.hideIcon = hideIcon
+        row.name:SetPoint("LEFT", hideIcon and row or row.classIcon, hideIcon and "LEFT" or "RIGHT", hideIcon and 1 or 4, 0)
+    end
     if player then
         local name = short and display.ShortName(player.name, row.liveCard.entry.players) or player.name
         ns.Appearance.SetText(row.name, display.ColoredName(name, player.class))
@@ -834,7 +838,6 @@ local function newCard(index)
         leader:SetHeight(18)
         playerFields(leader)
         playerButton(leader)
-        leader.result:SetWidth(22)
         card.leaders[i] = leader
     end
     display.TrackLeftPress(card.toggle, function()
@@ -913,6 +916,33 @@ local function updateAccents(card, now)
     end
 end
 
+local function drawNeeds(card, entry)
+    local pair = #entry.leaders == 2
+    local disclosure = entry.more > 0 and "+" .. entry.more or (pair and ">" or messages.playersLabel)
+    card.toggleText:SetText(tint(disclosure, "ffffd477"))
+    local width = card:GetWidth() - card.inset - 2 * PADDING - 5 - (display.MeasureText(card.toggleText, disclosure) or 24)
+    if pair then width = width / 2 - 3 end
+    for i, leader in ipairs(card.leaders) do
+        local player = entry.leaders[i]
+        bindPlayer(leader, card, player)
+        if player then
+            if i == 1 then
+                leader:SetPoint("RIGHT", leader:GetParent(), pair and "CENTER" or "RIGHT", pair and -3 or 0, 0)
+            end
+            local dot = display.WarningDot(player.warning)
+            local score = player.roll and tint(tostring(player.roll), display.Choices.need.color) or display.ChoiceIcon("need")
+            local result = dot .. (score ~= "" and score or tint("…", display.Choices.need.color))
+            local measured = display.MeasureText(leader.result, result)
+            local size = measured and math.ceil(measured) + 2 or (dot ~= "" and 34 or 22)
+            leader.result:SetWidth(size)
+            leader.result:SetText(result)
+            -- Save the space for the name when a warning and a three-digit score
+            -- leave less than 18 units beyond the icon, gaps and result.
+            drawPlayer(leader, player, true, width - size < 23 + 18)
+        end
+    end
+end
+
 local function drawCard(card, entry, presentation)
     card.entry = entry
     local detached = entry.detached ~= nil
@@ -944,20 +974,7 @@ local function drawCard(card, entry, presentation)
     card.summary:SetShown(not party)
     card.summary:SetText(status or (canExpand and fitCounts(card, entry)) or "")
     card.toggle:SetShown(canExpand)
-    if canExpand then
-        for i, leader in ipairs(card.leaders) do
-            local player = entry.leaders[i]
-            bindPlayer(leader, card, player)
-            drawPlayer(leader, player, true)
-            if player then
-                local dot = display.WarningDot(player.warning)
-                leader.result:SetWidth(dot ~= "" and 34 or 22)
-                leader.result:SetText(dot .. tint(tostring(player.roll), display.Choices.need.color))
-            end
-        end
-        local disclosure = entry.more > 0 and "+" .. entry.more or (#entry.leaders == 2 and ">" or messages.playersLabel)
-        card.toggleText:SetText(tint(disclosure, "ffffd477"))
-    end
+    if canExpand then drawNeeds(card, entry) end
     local width = card:GetWidth() - card.inset
     drawRows(card.rows, party and entry.players or noPlayers, 0, 0, width, card, true)
     drawRows(card.winnerRows, winner and { winner } or noPlayers, 0, 0, width, card, true)

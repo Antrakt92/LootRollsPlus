@@ -3289,6 +3289,11 @@ contains(firstLive.summary.value, "2|r")
 contains(firstLive.summary.value, "lootroll-icon-need")
 contains(firstLive.summary.value, "lootroll-icon-greed")
 contains(firstLive.summary.value, "lootroll-icon-pass")
+for _, leader in ipairs(firstLive.leaders) do
+    assert(leader:IsVisible() and leader.livePlayer.name and not leader.livePlayer.roll)
+    contains(leader.result.value, "lootroll-icon-need")
+end
+assert(firstLive.toggleText.value == "|cffffd477>|r", "the two known Need players are already visible")
 assert(firstLive:GetHeight() < 50 and firstLive.lastPoint[1] == "RIGHT" and firstLive.lastPoint[3] == "LEFT",
     "live summaries should use the left even when both sides have room")
 firstLive.toggle:GetScript("OnClick")()
@@ -3892,6 +3897,30 @@ local auditPlayer = {name = "Longlongname", choice = "need", roll = 100, warning
 local function auditEntry(link)
     return {id = 456, link = link, anchor = auditAnchor, players = {auditPlayer}, leaders = {auditPlayer},
         counts = {need = 1}, more = 0, canInspect = true}
+end
+do
+    local entry = auditEntry(cloth)
+    local card = LootRollsPlusLiveRoll1
+    local first = card.leaders[1]
+    local second = {name = "Other", choice = "need", class = "PALADIN"}
+    local player = {name = "First", choice = "need", roll = 100, class = "PALADIN", warning = "incompatible"}
+    entry.players, entry.leaders, entry.more = {player, second}, {player, second}, 38
+    entry.counts.need = 40
+    first.result.mockGlyphWidth = 8
+    auditView:Render({entry}, true, false)
+    contains(card.toggleText.value, "+38")
+    contains(first.result.value, "100")
+    contains(first.result.value, "common-radiobutton-dot")
+    assert(first.result:GetWidth() >= first.result:GetUnboundedStringWidthForText(first.result.value))
+    assert(not first.classIcon:IsShown(), "a very wide result must leave room for the name")
+    first.result.mockGlyphWidth = nil
+    player.warning = nil
+    auditView:Render({entry}, true, false)
+    assert(first.classIcon:IsShown(), "the normal layout must restore the class icon")
+    entry.leaders, entry.more, entry.counts.need = {second}, 0, 1
+    auditView:Render({entry}, true, false)
+    assert(first.livePlayer == second and not card.leaders[2]:IsVisible())
+    contains(first.result.value, "lootroll-icon-need")
 end
 do
     local entry = auditEntry(cloth)

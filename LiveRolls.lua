@@ -79,10 +79,9 @@ function ns.BuildLiveRolls(rolls, warning, hasSlot)
             return a.order < b.order
         end)
         local needs = counts.need or 0
-        for j = 1, needs do
-            if players[j].roll then leaders[#leaders + 1] = players[j] end
-            if #leaders == 2 then break end
-        end
+        -- Need comes first, with scored rolls ahead of pending votes. Show
+        -- the known voters even while the game is withholding their numbers.
+        for j = 1, math.min(2, needs) do leaders[j] = players[j] end
         local winner = raw.winner and copyPlayer(raw.winner)
         local participant = winner and byName[winner.name]
         if participant and (participant.namesake

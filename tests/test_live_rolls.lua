@@ -61,10 +61,26 @@ assert(view.ambiguous and next(view.counts) == nil and #view.players == 0 and vi
 view = ns.BuildLiveRolls({{id = 903, rolls = {}, allPassed = true}})[1]
 assert(view.allPassed)
 view = ns.BuildLiveRolls({{id = 904, rolls = {{name = "Need", state = "need"}}}})[1]
-assert(#view.leaders == 0 and view.more == 1 and view.counts.need == 1)
+assert(#view.leaders == 1 and view.leaders[1].name == "Need" and not view.leaders[1].roll)
+assert(view.more == 0 and view.counts.need == 1 and not view.winner)
+do
+    local people = {{name = "First", state = "need"}, {name = "Second", state = "need"},
+        {name = "Third", state = "need"}, {name = "Greed", state = "greed", roll = 100}}
+    local function expect(first, second)
+        local current = ns.BuildLiveRolls({{id = 905, rolls = people}})[1]
+        assert(current.leaders[1].name == first and current.leaders[2].name == second)
+        assert(current.more == 1 and not current.winner, "a score alone must never declare the winner")
+    end
+    expect("First", "Second")
+    people[3].roll = 85
+    expect("Third", "First")
+    people[2].roll = 98
+    expect("Second", "Third")
+end
 
 local start = ns.BuildLiveRolls(ns.LiveRollDemo(true, 0))
-assert(#start == 3 and #start[1].players == 40 and #start[1].leaders == 0)
+assert(#start == 3 and #start[1].players == 40 and #start[1].leaders == 2 and start[1].more == 0)
+assert(not start[1].leaders[1].roll and not start[1].leaders[2].roll)
 assert(start[1].counts.need == 2 and start[1].counts.waiting == 38)
 local raid = ns.BuildLiveRolls(ns.LiveRollDemo(true, 34))
 assert(#raid == 3 and raid[2].name == raid[3].name and raid[2].id ~= raid[3].id)
