@@ -402,6 +402,20 @@ local function TryImport()
     if imported or recovered > 0 then refresh() end
 end
 
+-- One drop may finish in chat first, arrive already finished, or reveal its
+-- winner only on a later update. Keep sound state out of the saved archive.
+local handledWins = setmetatable({}, {__mode = "k"})
+local function AnnounceWin(entry, isNew, restored)
+    if not entry.done or handledWins[entry] then return end
+    if restored or not db.winSound or not ui.worldReady then
+        handledWins[entry] = true
+    elseif entry.winner and not entry.stale and not entry.ambiguous and ui.NewWinCheck()(entry)
+        and (isNew or HasRoll(entry)) then
+        handledWins[entry] = true
+        main:PlayWinSound()
+    end
+end
+
 local function RecordDrop(entry, isNew, skipInspection)
     local key = DayKey(entry.t)
     local newDay
@@ -415,10 +429,7 @@ local function RecordDrop(entry, isNew, skipInspection)
         ns.History.InsertChronological(list, entry)
         ns.groups:Add(entry)
     end
-    if db.winSound and ui.worldReady and entry.done and not skipInspection and activeEntries[entry]
-        and not entry.ambiguous and entry.winner and ui.NewWinCheck()(entry) then
-        main:PlayWinSound()
-    end
+    AnnounceWin(entry, isNew, skipInspection)
     if IsActive(entry) and (isNew or HasRoll(entry)) then
         if not activeEntries[entry] then
             nextActiveOrder = nextActiveOrder + 1
@@ -433,6 +444,8 @@ local function RecordDrop(entry, isNew, skipInspection)
 end
 
 local function RemoveDrop(entry, replacement)
+    if replacement and handledWins[entry] then handledWins[replacement] = true end
+    handledWins[entry] = nil
     activeEntries[entry] = nil
     ns.groups:Remove(entry)
     local key = DayKey(entry.t)

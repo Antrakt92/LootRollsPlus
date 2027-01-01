@@ -6451,6 +6451,66 @@ do
     verifyRecentGroups()
 end
 
+-- A single win may arrive by chat, a complete first read, or a later correction.
+do
+    local oldPlay, oldDrops, oldActive, oldLink = PlaySound, C_LootHistory.GetSortedDropsForEncounter,
+        GetActiveLootRollIDs, GetLootRollItemLink
+    function C_LootHistory.GetSortedDropsForEncounter(id) return id == 20 and drops or {} end
+    function GetLootRollItemLink() return cloth end
+    function GetActiveLootRollIDs() return {7901} end
+    for _, scenario in ipairs({"immediate", "masked", "provisional", "chat", "after cancel", "muted", "other", "all pass"}) do
+        drops = {}
+        LootRollsPlusCharDB = {days = {}, importedInspector = true}
+        LootRollsPlusDB = {winSound = scenario ~= "muted"}
+        local played = 0
+        PlaySound = function() played = played + 1 end
+        loadAddon(false)
+        historyTime, wallTime = historyTime + 10, wallTime + 10
+        local me = {playerName = "Self", playerGUID = "Player-Test", playerClass = "PALADIN", state = 0, roll = 92}
+        local other = {playerName = "Other Mage", playerGUID = "Player-Mage", playerClass = "MAGE", state = 3, roll = 55}
+        local finished = scenario == "other" and other or me
+        local item = {lootListKey = 7902, itemHyperlink = cloth, startTime = historyTime, rollInfos = {finished}}
+        if scenario == "provisional" or scenario == "chat" or scenario == "after cancel" then
+            fire("START_LOOT_ROLL", 7901, 30000)
+            fire("CHAT_MSG_LOOT", LOOT_ROLL_NEED_SELF:format(cloth))
+            if scenario == "after cancel" then fire("CANCEL_LOOT_ROLL", 7901) end
+            if scenario == "chat" or scenario == "after cancel" then
+                fire("CHAT_MSG_LOOT", LOOT_ROLL_YOU_WON:format(cloth))
+                assert(played == 1, "a chat-only win needs a sound")
+            end
+        end
+        drops[7902] = item
+        local function update() fire("LOOT_HISTORY_UPDATE_DROP", 20, 7902) end
+        if scenario == "masked" then
+            update()
+            item.winner, item.rollInfos = {}, {}
+            update()
+            assert(played == 0, "an unknown winner must stay silent")
+        end
+        if scenario == "all pass" then item.allPassed, item.rollInfos = true, {}
+        else item.winner, item.rollInfos = finished, {finished} end
+        update()
+        LootRollsPlusDB.winSound = true
+        finished.roll = 97
+        update()
+        update()
+        local wanted = (scenario == "other" or scenario == "all pass" or scenario == "muted") and 0 or 1
+        assert(played == wanted, scenario .. ": unexpected number of win sounds " .. played)
+        local entries = LootRollsPlusCharDB.days[date("%Y-%m-%d", wallTime)]
+        assert(#entries == 1 and entries[1].done)
+        loadAddon(true)
+        finished.roll = 98
+        update()
+        assert(played == wanted, "a restored roll replayed its sound: " .. scenario)
+        historyTime, wallTime = historyTime + 10, wallTime + 10
+        item.startTime, item.winner, item.rollInfos, item.allPassed = historyTime, me, {me}, false
+        update()
+        assert(played == wanted + 1, "a new roll of the same item lost its own sound: " .. scenario)
+    end
+    PlaySound, C_LootHistory.GetSortedDropsForEncounter = oldPlay, oldDrops
+    GetActiveLootRollIDs, GetLootRollItemLink = oldActive, oldLink
+end
+
 -- A redraw must use a consistent player even if a later API read goes missing.
 do
     local day = date("%Y-%m-%d", wallTime)
