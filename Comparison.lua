@@ -215,7 +215,7 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
         local vendorPending, auctionPending = ShowComparisonTooltip(droppedTooltip, detailEntry.link, changes, detailDisenchant)
         -- Addon estimates may lag behind the vendor price. Only recheck after
         -- an actual load, without requesting it again or taking a busy tooltip.
-        local pricesPending = vendorPending or auctionPending or estimateState
+        local pricesPending = vendorPending or auctionPending or estimateState or detailPriceRetry == "tooltip"
         if loadedPrices and pricesPending and not priceWatch then
             local token = {}
             priceWatch = token
@@ -231,8 +231,9 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
         -- Check once per click, even when a saved inspection made the right card
         -- ready before the drop's item metadata loaded. Zero is a valid price.
         if detailPriceRetry == "initial" or detailPriceRetry == "unpriced" then
-            if vendorPending or (detailPriceRetry == "unpriced" and (inspectionState == "itemPending"
-                or droppedTooltip.requestedLink or pendingItems:Get(detailEntry.link))) then
+            local estimatePending = auctionPending or detailPriceRetry == "unpriced"
+            if vendorPending or droppedTooltip.requestedLink or (estimatePending
+                and (inspectionState == "itemPending" or pendingItems:Get(detailEntry.link))) then
                 RequestPrices(detailEntry.link)
             else
                 detailPriceRetry = nil

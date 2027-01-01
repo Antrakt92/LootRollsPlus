@@ -2123,20 +2123,30 @@ do
     Item = {CreateFromItemLink = function()
         return {ContinueOnItemLoad = function(_, callback) loads, complete = loads + 1, callback end}
     end}
-    for _, lag in ipairs({"auction", "disenchant", "both"}) do
+    for _, lag in ipairs({"auction", "disenchant", "both", "cached vendor", "busy tooltip"}) do
         vendorPrice, auctionPrice, mastercraftValue = nil, nil, "no price"
+        if lag == "cached vendor" then
+            vendorPrice, mastercraftValue = 1976, "~14s 97c"
+            leftCard.failNextHyperlink = true
+        end
         comparisonRow:GetScript("OnClick")(comparisonRow)
         vendorPrice = 1976
-        if lag == "disenchant" then auctionPrice = 7500 end
+        if lag == "disenchant" or lag == "busy tooltip" then auctionPrice = 7500 end
         if lag == "auction" then mastercraftValue = "~14s 97c" end
+        if lag == "busy tooltip" then GameTooltip:SetOwner(foreignOwner, "ANCHOR_RIGHT") end
         assert(complete)()
         flushTimers()
+        if lag == "busy tooltip" then
+            assert(GameTooltip:IsOwned(foreignOwner))
+            GameTooltip:Hide()
+            flushTimers()
+        end
         assert(#leftCard.doubleLines == (lag == "both" and 1 or 2))
         auctionPrice, mastercraftValue = 7500, "~14s 97c"
         timerNow = timerNow + 0.6
         flushTimers()
         assert(#leftCard.doubleLines == 3 and leftCard.doubleLines[2][2] == "7500c"
-            and leftCard.doubleLines[3][2] == mastercraftValue, "vendor arrived before " .. lag)
+            and leftCard.doubleLines[3][2] == mastercraftValue, "late addon estimate missing: " .. lag)
         comparisonRow:GetScript("OnClick")(comparisonRow)
         timerNow = timerNow + 16
         flushTimers()
