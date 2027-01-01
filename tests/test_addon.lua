@@ -6613,6 +6613,63 @@ do
         update()
         assert(played == wanted + 1, "a new roll of the same item lost its own sound: " .. scenario)
     end
+    -- A drop update can beat the encounter list. Wait for evidence that it is
+    -- the only native copy before replacing a settled chat win.
+    for _, scenario in ipairs({"missing", "partial", "rival", "expired"}) do
+        local reads, played, ready = 0, 0, false
+        PlaySound = function() played = played + 1 end
+        drops = {}
+        LootRollsPlusCharDB = {days = {}, importedInspector = true}
+        LootRollsPlusDB = {winSound = true}
+        C_LootHistory.GetSortedDropsForEncounter = function() return {} end
+        loadAddon(false)
+        historyTime, wallTime = historyTime + 10, wallTime + 10
+        local me = {playerName = "Self", playerGUID = "Player-Test", playerClass = "PALADIN", state = 0, roll = 92}
+        local item = {lootListKey = 7902, itemHyperlink = cloth, startTime = historyTime, rollInfos = {me}, winner = me}
+        local function advance(seconds)
+            timerNow, wallTime, historyTime = timerNow + seconds, wallTime + seconds, historyTime + seconds
+            flushTimers()
+        end
+        fire("START_LOOT_ROLL", 7901, 30000)
+        fire("CHAT_MSG_LOOT", LOOT_ROLL_NEED_SELF:format(cloth))
+        fire("CHAT_MSG_LOOT", LOOT_ROLL_YOU_WON:format(cloth))
+        advance(4)
+        drops[7902] = item
+        C_LootHistory.GetSortedDropsForEncounter = function(id)
+            if id ~= 20 then return {} end
+            reads = reads + 1
+            if not ready then
+                if scenario == "partial" then return {item, {lootListKey = 7903}} end
+                if reads == 2 then return {} end
+                return nil
+            end
+            if scenario == "rival" then
+                return {item, {}, {lootListKey = 7903, itemHyperlink = cloth, startTime = item.startTime}}
+            end
+            return {item}
+        end
+        local function update() fire("LOOT_HISTORY_UPDATE_DROP", 20, 7902) end
+        update()
+        local rows = LootRollsPlusCharDB.days[date("%Y-%m-%d", wallTime)]
+        assert(#rows == 2 and played == 1, "an unreadable list must not replay a chat win")
+        advance(0.5)
+        assert(#rows == 2 and played == 1 and reads == 2, "an empty list cannot establish uniqueness")
+        if scenario == "expired" then
+            for i = 1, 9 do advance(0.5) end
+            assert(reads == 5 and #rows == 2 and played == 1, "settled chat retries must be bounded")
+            advance(37)
+            item.winner.roll = 96
+            update()
+            assert(#rows == 2 and played == 1, "an expired chat marker must not replay its sound")
+        else
+            ready = true
+            advance(0.5)
+            local expected = scenario == "rival" and 2 or 1
+            assert(#rows == expected and played == expected, "wrong award reconciliation: " .. scenario)
+            advance(1)
+            assert(reads == 3, "a known result must stop retries")
+        end
+    end
     PlaySound, C_LootHistory.GetSortedDropsForEncounter = oldPlay, oldDrops
     GetActiveLootRollIDs, GetLootRollItemLink = oldActive, oldLink
 end

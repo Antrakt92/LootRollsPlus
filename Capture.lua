@@ -682,7 +682,9 @@ function ns.NewCapture(callbacks)
             and sameStart(nativeSlot, predecessor.historyStart, predecessor.observedAt)
     end
 
-    local function uniqueNativeStart(nativeSlot, historyStart, observedAt, encounterDrops)
+    -- True proves a unique match, false proves a competing roll. A delayed or
+    -- incomplete encounter list proves neither, even if the single drop is ready.
+    local function uniqueNativeStart(nativeSlot, historyStart, observedAt, encounterDrops, requireRow)
         local entry = nativeSlot.entry
         local identity, encounterID = nativeSlot.identity, entry.encounterID
         local nativeStart = historyStart or nativeSlot.startTime + (observedAt - nativeSlot.startedAt)
@@ -690,21 +692,28 @@ function ns.NewCapture(callbacks)
             if other ~= nativeSlot and not other.covered and sameStart(other, nativeStart, observedAt) then return false end
         end
         local rows = encounterDrops or clean(read(api.GetSortedDropsForEncounter, encounterID), "table")
-        if not rows then return false end
+        if not rows then return nil end
+        local found, incomplete
         for _, raw in pairs(rows) do
-            if not clean(raw, "table") then return false end
-            local _, otherIdentity = itemLink(raw.itemHyperlink)
-            if not otherIdentity then return false end
-            if otherIdentity == identity then
+            local item = clean(raw, "table")
+            local _, otherIdentity = itemLink(item and item.itemHyperlink)
+            if not otherIdentity then
+                incomplete = true
+            elseif otherIdentity == identity then
                 local key, startTime = id(raw.lootListKey), clean(raw.startTime, "number")
-                if not key or not startTime then return false end
-                if key ~= entry.lootListKey and math.abs(startTime - nativeStart) <= START_TOLERANCE then
+                if not key or not startTime then
+                    incomplete = true
+                elseif key == entry.lootListKey then
+                    if startTime == nativeSlot.startTime then found = true else incomplete = true end
+                elseif math.abs(startTime - nativeStart) <= START_TOLERANCE then
                     local other = seen[encounterID] and seen[encounterID][key]
                     if not other or other.startTime ~= startTime or not other.covered then return false end
                 end
             end
         end
-        return true
+        -- A fresh individual event can lead the list. Late matches and retries
+        -- need positive confirmation of the native generation.
+        if not incomplete and (found or not requireRow) then return true end
     end
 
     local function sameGroup(nativeSlot, groupID)
@@ -714,7 +723,7 @@ function ns.NewCapture(callbacks)
     local function blockChatForNative(identity, nativeSlot, encounterDrops)
         local slots = chatByLink[identity]
         if not slots then return end
-        local candidate, multiple
+        local candidate, multiple, pending
         local now = time()
         for _, slot in pairs(slots) do
             -- A previous group's popup can be the only timestamped observation
@@ -737,16 +746,24 @@ function ns.NewCapture(callbacks)
                     markAmbiguous(slot)
                 end
             end
-        elseif candidate and not nativeSlot.covered and not couldBePredecessor(nativeSlot, candidate.predecessor)
-            and uniqueNativeStart(nativeSlot, candidate.historyStart, candidate.entry.t, encounterDrops) then
-            if chatByID[candidate.id] == candidate then
-                coverRoll(candidate.id, nativeSlot, math.max(2, candidate.expires - time()), candidate.deadline,
-                    candidate.historyStart, candidate.entry.t)
-            else
-                nativeSlot.covered = true
+        elseif candidate and not nativeSlot.covered and not couldBePredecessor(nativeSlot, candidate.predecessor) then
+            local unique = uniqueNativeStart(nativeSlot, candidate.historyStart, candidate.entry.t, encounterDrops,
+                nativeSlot.pendingChat or (candidate.entry.done and now > candidate.expires))
+            if unique then
+                if chatByID[candidate.id] == candidate then
+                    coverRoll(candidate.id, nativeSlot, math.max(2, candidate.expires - now), candidate.deadline,
+                        candidate.historyStart, candidate.entry.t)
+                else
+                    nativeSlot.covered = true
+                end
+                nativeSlot.entry.groupID = nativeSlot.entry.groupID or candidate.entry.groupID
+                suppressChatSlot(candidate, nativeSlot.entry)
+            elseif unique == nil and candidate.entry.done and candidate.entry.winner
+                and nativeSlot.entry.done and nativeSlot.startTime == candidate.historyStart then
+                pending = candidate.entry
+            elseif unique == false and nativeSlot.pendingChat then
+                pending = false -- a separate win may now play its own sound
             end
-            nativeSlot.entry.groupID = nativeSlot.entry.groupID or candidate.entry.groupID
-            suppressChatSlot(candidate, nativeSlot.entry)
         end
         if nativeActive[identity] then
             local otherSlots = chatByLink[identity]
@@ -756,6 +773,7 @@ function ns.NewCapture(callbacks)
                 end
             end
         end
+        return pending
     end
 
     local function openChatRoll(rollID, duration, link, identity, observedAt, historyStart, deadline, predecessor, groupID, elapsed)
@@ -1453,6 +1471,12 @@ function ns.NewCapture(callbacks)
             if not next(slot.maskedNames) then slot.maskedNames = nil end
         end
         if slot.maskedWinner or slot.maskedNames then complete = false end
+        local waiting, pendingChat = slot.pendingChat
+        if fallbackAvailable and not baseline and (isNew or wasActive or slot.expiry or waiting) then
+            pendingChat = blockChatForNative(identity, slot, encounterDrops)
+            slot.pendingChat = pendingChat and true
+            if pendingChat then complete = false end
+        end
         if retries then
             if complete or (slot ~= originalSlot and retries[lootListKey] ~= retry) then
                 retries[lootListKey] = nil
@@ -1465,13 +1489,12 @@ function ns.NewCapture(callbacks)
 
         local bindingsChanged = not sameBindings(participantGUIDs[entry], bindings)
         participantGUIDs[entry] = bindings
-        if fallbackAvailable and not baseline and (isNew or wasActive or slot.expiry) then
-            blockChatForNative(identity, slot, encounterDrops)
-        end
         if fallbackAvailable and not baseline and entry.done and not wasDone then
             rememberNativeCompletion(slot, observedAt)
         end
-        if changed or bindingsChanged then callbacks.onDrop(entry, isNew, baseline or slot.restoredCompleted == true) end
+        if changed or bindingsChanged or (waiting and not pendingChat) then
+            callbacks.onDrop(entry, isNew, baseline or slot.restoredCompleted == true, pendingChat)
+        end
         return complete
     end
 

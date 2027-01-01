@@ -405,10 +405,14 @@ end
 -- One drop may finish in chat first, arrive already finished, or reveal its
 -- winner only on a later update. Keep sound state out of the saved archive.
 local handledWins = setmetatable({}, {__mode = "k"})
-local function AnnounceWin(entry, isNew, restored)
+local function AnnounceWin(entry, isNew, restored, pendingChat)
+    -- Release a held sound only when the encounter proves a second roll.
+    if pendingChat == false and handledWins[entry] == "pending" then handledWins[entry] = nil end
     if not entry.done or handledWins[entry] then return end
     if restored or not db.winSound or not ui.worldReady then
         handledWins[entry] = true
+    elseif pendingChat and handledWins[pendingChat] then
+        handledWins[entry] = "pending"
     elseif entry.winner and not entry.stale and not entry.ambiguous and ui.NewWinCheck()(entry)
         and (isNew or HasRoll(entry)) then
         handledWins[entry] = true
@@ -416,7 +420,7 @@ local function AnnounceWin(entry, isNew, restored)
     end
 end
 
-local function RecordDrop(entry, isNew, skipInspection)
+local function RecordDrop(entry, isNew, skipInspection, pendingChat)
     local key = DayKey(entry.t)
     local newDay
     if isNew then
@@ -429,7 +433,7 @@ local function RecordDrop(entry, isNew, skipInspection)
         ns.History.InsertChronological(list, entry)
         ns.groups:Add(entry)
     end
-    AnnounceWin(entry, isNew, skipInspection)
+    AnnounceWin(entry, isNew, skipInspection, pendingChat)
     if IsActive(entry) and (isNew or HasRoll(entry)) then
         if not activeEntries[entry] then
             nextActiveOrder = nextActiveOrder + 1
