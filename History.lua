@@ -500,8 +500,10 @@ function History.IsPlayerWin(entry, fullName, shortName, playerClass, playerGUID
             return false
         end
     end
-    if direct and alternate then
-        if not confirmed or not guid then return false end
+    -- A separate native winner can have only the older, unmarked roster row.
+    -- Require the same unique GUID pair as when both spellings are present.
+    if alternate and (direct or entry.capture == "history") then
+        if not confirmed or not guid or (not direct and entry.wonByPlayer == false) then return false end
         local vote, duplicate = History.WinnerVote(entry, participantGUID)
         return (vote == direct and duplicate == alternate) or (vote == alternate and duplicate == direct)
     end
@@ -589,7 +591,8 @@ function History.WinnerVote(entry, participantGUID)
     if alias and useAlternateChoice(direct and voteType(entry, direct, true), alias.type) then
         return alias, direct
     end
-    if direct then return direct, alias end
+    -- A verified stale row still belongs to the winner even without a usable vote.
+    return direct, alias
 end
 
 -- A native roster score can survive a correction to the actual winning roll.
@@ -902,7 +905,7 @@ local function matchEntry(entry, terms, memo, needOnly, cache, participantGUID)
     if not roster then return not needOnly and winnerMatches end
     local vote, duplicate
     if winner and roster[winner] then vote, duplicate = History.WinnerVote(entry, participantGUID) end
-    local alias = vote and (vote.name ~= winner and vote or duplicate)
+    local alias = vote and vote.name ~= winner and vote or duplicate
     if alias then
         winnerMatches = winnerMatches or matchesSearch(context .. " " .. foldSearchText(alias.name), terms)
         roster[alias.name] = nil

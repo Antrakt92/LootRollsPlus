@@ -283,6 +283,47 @@ do
         local function mine(identity)
             return History.IsPlayerWin(entry, "Bear Frost", "Bear", "MAGE", "A", identity)
         end
+        -- The winner can arrive separately while the archive retains only an earlier vote.
+        entry.rolls, entry.winnerType, entry.winnerClass = {alias}, "need", "MAGE"
+        History.NormalizeDays(days, function() return day end)
+        for _, choice in ipairs({"need", "pass", "undecided"}) do
+            alias.type = choice
+            local wins, hits = History.GroupWins(days[day]), search("frost")
+            assert(#wins == 1 and wins[1].needWon == 1 and #hits == 1 and not hits[1].participant)
+            assert(mine(), "My wins lost a verified separate winner with only the other spelling in the roster")
+            local vote, duplicate = History.WinnerVote(entry)
+            if choice == "need" then
+                assert(vote == alias and not duplicate)
+            else
+                assert(not vote and duplicate == alias, "a stale choice must not create another tooltip participant")
+            end
+            assert(History.WinnerResult(entry, vote).type == "need" and alias.type == choice)
+        end
+        entry.winnerType = nil
+        assert(not History.WinnerResult(entry, History.WinnerVote(entry)).type and #search("frost") == 0,
+            "an undecided participant cannot supply a missing winner choice")
+        alias.type = "need"
+        if winner == "Bear" then
+            for _, identity in ipairs({false, "B"}) do
+                assert(not mine(function(_, name) if name == other then return identity end end))
+            end
+            entry.inspections[other] = nil
+            assert(not mine())
+            entry.inspections[other] = saved("A")
+            entry.wonByPlayer = false
+            assert(not mine(), "a disputed separate win cannot be inferred from the roster")
+            entry.wonByPlayer = true
+            alias.class = "PRIEST"
+            assert(not mine() and not History.WinnerVote(entry))
+            alias.class = "MAGE"
+            entry.rolls[2] = {name = "Bear Fire", type = "need", isWinner = true}
+            assert(not mine(), "a conflicting marked winner must not be overridden")
+            entry.rolls[2].isWinner = false
+            entry.inspections["Bear Fire"] = saved("A")
+            assert(not mine(), "two full spellings do not prove a unique identity")
+            entry.inspections["Bear Fire"], entry.rolls[2] = nil, nil
+        end
+        entry.winnerClass = nil
         for _, rolls in ipairs({{direct, alias}, {alias, direct}}) do
             entry.rolls = rolls
             History.NormalizeDays(days, function() return day end)
