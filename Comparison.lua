@@ -231,9 +231,12 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
         -- Check once per click, even when a saved inspection made the right card
         -- ready before the drop's item metadata loaded. Zero is a valid price.
         if detailPriceRetry == "initial" or detailPriceRetry == "unpriced" then
-            local estimatePending = auctionPending or detailPriceRetry == "unpriced"
-            if vendorPending or droppedTooltip.requestedLink or (estimatePending
-                and (inspectionState == "itemPending" or pendingItems:Get(detailEntry.link))) then
+            local loading = droppedTooltip.waitingForCapacity or (inspectionAttempt and inspectionAttempt.waitingForCapacity)
+                or pendingItems:Get(detailEntry.link)
+            -- A failed hyperlink already tried to request this item. Join that
+            -- request if it exists, but do not immediately retry a rejected one.
+            if (vendorPending and not droppedTooltip.requestedLink)
+                or (loading and (droppedTooltip.requestedLink or auctionPending or detailPriceRetry == "unpriced")) then
                 RequestPrices(detailEntry.link)
             else
                 detailPriceRetry = nil

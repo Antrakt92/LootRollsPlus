@@ -2110,14 +2110,21 @@ assert(leftCard.doubleLines[3] and leftCard.doubleLines[3][2] == "~14s 97c",
 comparisonRow:GetScript("OnClick")(comparisonRow)
 timerNow = timerNow + 16
 flushTimers()
-Item = {CreateFromItemLink = function()
-    return {ContinueOnItemLoad = function() error("item no longer exists") end}
-end}
-leftCard.failNextHyperlink = true
-comparisonRow:GetScript("OnClick")(comparisonRow)
-contains(leftCard.value, "Item data unavailable")
-assert(rightCard.tooltipLink == equipped, "an unavailable drop should still show its saved comparison")
-comparisonRow:GetScript("OnClick")(comparisonRow)
+do
+    local attempts = 0
+    Item = {CreateFromItemLink = function()
+        return {ContinueOnItemLoad = function()
+            attempts = attempts + 1
+            error("item no longer exists")
+        end}
+    end}
+    leftCard.failNextHyperlink = true
+    comparisonRow:GetScript("OnClick")(comparisonRow)
+    contains(leftCard.value, "Item data unavailable")
+    assert(rightCard.tooltipLink == equipped, "an unavailable drop should still show its saved comparison")
+    assert(attempts == 1, "an invalid item must not be requested twice on a single click")
+    comparisonRow:GetScript("OnClick")(comparisonRow)
+end
 do
     local loads, complete = 0
     Item = {CreateFromItemLink = function()
