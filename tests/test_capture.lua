@@ -3101,6 +3101,58 @@ do
         "a namesake inherited the previous winner's personal result across reloads")
 end
 
+-- Reload can replace a winner with a namesake before the score is readable.
+-- Only the same player may keep their old score.
+for _, case in ipairs({
+    {wasMine = false, mine = true, gear = true},
+    {wasMine = false, mine = true},
+    {wasMine = true, mine = false},
+    {wasMine = true, mine = false, masked = true},
+    {wasMine = false, mine = true, masked = true},
+    {wasMine = false, mine = true, masked = true, unmarked = true},
+    {wasMine = true, mine = false, masked = true, unmarked = true},
+    {wasMine = true, mine = true, masked = true, stale = true},
+    {wasMine = true, mine = true},
+    {wasMine = false, mine = false},
+}) do
+    setDrops()
+    local capture = new()
+    capture:Start()
+    local winner = roll("Myself", "WARRIOR", 0, 98)
+    winner.playerGUID, winner.isSelf = case.wasMine and "Player-Self" or "Player-Other", case.wasMine and not case.stale
+    local item = drop(209, clock, {winner}, winner)
+    setDrops(item)
+    emitDrop(capture, 209)
+    local saved = row[1]
+    assert(saved.wonByPlayer == case.wasMine)
+    local ui = {capture = capture}
+    local store = ns.CreateDropInspections(ui, nil, nil, function() return true end)
+    if case.gear then
+        local snapshot = {links = {link}, at = wall, count = 1}
+        assert(store.SaveInspection(saved, winner.playerName, winner.playerClass, winner.playerGUID, snapshot, winner.playerGUID, true))
+    end
+    oldEntry = saved
+    if case.masked then roster.player[5] = secret end
+    winner.playerGUID, winner.isSelf, winner.roll = case.mine and "Player-Self" or "Player-Other", case.mine, nil
+    if case.unmarked then winner.isSelf = nil end
+    if case.stale then winner.isSelf = false end
+    ui.capture = new()
+    ui.capture:Start()
+    oldEntry = nil
+    store.Update(saved, true)
+    roster.player[5] = "Player-Self"
+    for i = 1, 5 do advance(0.5) end
+    local score = case.mine == case.wasMine and 98 or nil
+    assert(saved.wonByPlayer == case.mine and saved.winnerValue == score, "a namesake inherited a personal verdict or score")
+    assert(#saved.rolls == 1 and saved.rolls[1].value == score and saved.rolls[1].isWinner,
+        "the restored roster must agree with the updated winner before the score arrives")
+    assert(ns.History.IsPlayerWin(saved, "Myself Ember", "Myself", "WARRIOR", "Player-Self") == case.mine)
+    assert(#ns.History.GroupWins({saved}) == 1)
+    winner.roll = 80
+    emitDrop(ui.capture, 209)
+    assert(saved.winnerValue == 80 and saved.rolls[1].value == 80)
+end
+
 -- Reject a disputed victory without discarding changes to participant identity.
 for _, mask in ipairs({"both", "winner", "vote", "roster", "changed"}) do
     setDrops()

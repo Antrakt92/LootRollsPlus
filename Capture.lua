@@ -92,7 +92,7 @@ local function maskParticipant(slot, name)
 end
 
 local function readRolls(rawRolls, stateTypes, previous, resolveLevels, slot, winningRoll, winnerName)
-    local playersByGUID, restoredChoiceChanges = slot.playersByGUID, slot.restoredChoiceChanges
+    local playersByGUID, restoredChanges = slot.playersByGUID, slot.restoredChanges
     if not clean(rawRolls, "table") then return nil end
     local uniqueGUIDs = {}
     for _, raw in ipairs(rawRolls) do
@@ -149,12 +149,12 @@ local function readRolls(rawRolls, stateTypes, previous, resolveLevels, slot, wi
             if guidRestricted or (not roll.class and isSecret(raw.playerClass)) or (not roll.value and isSecret(raw.roll)) then
                 retryDetails = true
             end
-            if restoredChoiceChanges then
+            if restoredChanges then
                 -- A partial roster may advance the GUID cache without replacing the archive.
                 -- Remember a confirmed choice change until the new roster is accepted.
-                if known and state ~= known.state then restoredChoiceChanges[guid] = true end
+                if known and state ~= known.state then restoredChanges[guid] = true end
                 if not missingSaved then
-                    missingSaved = missingSavedDetails(previous, roll, raw, not restoredChoiceChanges[guid])
+                    missingSaved = missingSavedDetails(previous, roll, raw, not restoredChanges[guid])
                 end
             end
             maskedWinner = maskedWinner or isSecret(raw.isWinner)
@@ -207,6 +207,30 @@ local function markedAsOther(winner, vote, guid)
     -- Matching a short name alone is not enough. Accept the negative flag
     -- from the independently marked winner or a matching GUID.
     return clean(vote.isWinner, "boolean") == true or (guid and nonempty(vote.playerGUID) == guid)
+end
+
+local function winnerIdentity(slot, name, guid, winner, vote)
+    local entry = slot.entry
+    local playerGUID = guid and nonempty(read(_G.UnitGUID, "player"))
+    local own
+    if playerGUID then
+        own = playerGUID == guid
+    elseif markedAsOther(winner, vote, guid) then
+        own = false
+    end
+    if not guid then return nil, nil, own end
+    local previous = slot.winnerGUID or savedWinnerGUID(entry)
+    local same = guid == previous
+    local changed = previous and not same
+    if not previous and playerGUID and entry.wonByPlayer ~= nil then
+        -- With no saved gear the per-character verdict may be all that
+        -- distinguishes two winners with the same name after a reload.
+        changed = own ~= entry.wonByPlayer
+    end
+    if changed and name == entry.winner and slot.restoredChanges then
+        slot.restoredChanges[guid] = true
+    end
+    return same, changed, own, playerGUID
 end
 
 -- Do not replace a confirmed winner or its votes with a partial all-pass refresh.
@@ -1259,7 +1283,7 @@ function ns.NewCapture(callbacks)
             end
             if slot.awaitingClock then return false end
             if slot.entry then
-                slot.restoredChoiceChanges = {}
+                slot.restoredChanges = {}
                 slot.restoredCompleted = slot.entry.done == true
             end
             slot.ignored = not slot.entry and slot.ignoreUnmatched
@@ -1362,6 +1386,14 @@ function ns.NewCapture(callbacks)
         end
         if winnerGUID and winnerGUID == slot.winnerGUID and entry.winner
             and winnerName == ns.LootFirstName(entry.winner) then winnerName = entry.winner end
+        if not restrictedWinner and not winnerGUID and winningRoll then
+            winnerGUID = nonempty(winningRoll.playerGUID)
+            restrictedWinner = isSecret(winningRoll.playerGUID)
+        end
+        local sameIdentity, changedIdentity, own, playerGUID
+        if winnerInfo or winningRoll then
+            sameIdentity, changedIdentity, own, playerGUID = winnerIdentity(slot, winnerName, winnerGUID, winnerInfo, winningRoll)
+        end
         local wasActive = slot.expiry ~= nil
         local changed = observeNativeActivity(slot, raw, winnerInfo ~= nil or winningRoll ~= nil or allpassed) or isNew
         if sourceName and sourceName ~= entry.sourceName then
@@ -1390,12 +1422,12 @@ function ns.NewCapture(callbacks)
         local expected = math.max(#entry.rolls, pending and slot.expectedVotes or 0)
         slot.expectedVotes = (not rolls or #rolls < expected) and expected or nil
         local complete = rosterComplete and not retryDetails and not slot.expectedVotes and not disputedWinner
-        if slot.restoredChoiceChanges and (not rosterComplete or not coversRoster(rolls, entry.rolls) or missingSaved) then
+        if slot.restoredChanges and (not rosterComplete or not coversRoster(rolls, entry.rolls) or missingSaved) then
             -- A readable subset does not prove that a saved participant should be removed.
             useCurrentRolls, complete = false, false
         end
         if useCurrentRolls then
-            if slot.restoredChoiceChanges and next(slot.restoredChoiceChanges) then slot.restoredChoiceChanges = {} end
+            if slot.restoredChanges and next(slot.restoredChanges) then slot.restoredChanges = {} end
             if not sameRolls(entry.rolls, rolls) then
                 entry.rolls = rolls
                 changed = true
@@ -1408,10 +1440,6 @@ function ns.NewCapture(callbacks)
             local winnerType = winner and winner.type
             local scoreMissing = missingRollValue(winnerInfo)
             local scoreRestricted = winnerInfo and isSecret(winnerInfo.roll)
-            if not restrictedWinner and not winnerGUID and winningRoll then
-                winnerGUID = nonempty(winningRoll.playerGUID)
-                restrictedWinner = isSecret(winningRoll.playerGUID)
-            end
             if winningRoll then
                 local fallback, fallbackState = readRoll(winningRoll, states)
                 winnerClass = winnerClass or nonempty(winningRoll.playerClass)
@@ -1438,9 +1466,6 @@ function ns.NewCapture(callbacks)
             if not winnerClass and ((winnerInfo and isSecret(winnerInfo.playerClass))
                 or (winningRoll and isSecret(winningRoll.playerClass))) then complete = false end
             if winnerType == "undecided" or winnerType == "pass" then winnerType = nil end
-            local priorWinnerGUID = slot.winnerGUID or savedWinnerGUID(entry)
-            local sameIdentity = winnerGUID and winnerGUID == priorWinnerGUID
-            local changedIdentity = winnerGUID and priorWinnerGUID and not sameIdentity
             if changedIdentity or (winnerName and winnerName ~= entry.winner) then
                 -- A corrected name may arrive before its GUID. Drop the old binding immediately.
                 slot.winnerGUID = winnerGUID
@@ -1455,7 +1480,11 @@ function ns.NewCapture(callbacks)
                 entry.winnerValue = winnerValue
                 changed = true
             elseif sameIdentity or not entry.winner or (winnerName and winnerName == entry.winner) then
-                if winnerGUID then slot.winnerGUID = winnerGUID end
+                -- On reload, wait for our GUID before treating the first
+                -- readable namesake as the owner of the archived score.
+                if winnerGUID and (playerGUID or sameIdentity or entry.wonByPlayer == nil) then
+                    slot.winnerGUID = winnerGUID
+                end
                 local classChanged = winnerClass and entry.winnerClass and winnerClass ~= entry.winnerClass
                 if classChanged then entry.wonByPlayer = nil end
                 local choiceChanged = winnerType and ((entry.winnerType and winnerType ~= entry.winnerType)
@@ -1477,19 +1506,9 @@ function ns.NewCapture(callbacks)
             end
             -- History is per character. Preserve the verdict without saving another player's GUID.
             if winnerName and winnerName == entry.winner then
-                local playerGUID = winnerGUID and nonempty(read(UnitGUID, "player"))
-                local own
-                if playerGUID then
-                    own = winnerGUID == playerGUID
-                else
-                    if winnerGUID or restrictedWinner then complete = false end
-                    -- Either GUID may be hidden. A negative self flag can rule
-                    -- out a namesake but never overturn an identified winner.
-                    if entry.wonByPlayer == nil and markedAsOther(winnerInfo, winningRoll, winnerGUID) then
-                        own = false
-                    end
-                end
-                if own ~= nil and entry.wonByPlayer ~= own then
+                if not playerGUID and (winnerGUID or restrictedWinner) then complete = false end
+                -- A negative flag alone cannot overturn a previously identified winner.
+                if own ~= nil and (playerGUID or entry.wonByPlayer == nil) and entry.wonByPlayer ~= own then
                     entry.wonByPlayer = own
                     changed = true
                 end
