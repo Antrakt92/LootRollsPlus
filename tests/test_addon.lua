@@ -2153,6 +2153,22 @@ do
     assert(rightCard.tooltipLink == equipped, "an unavailable drop should still show its saved comparison")
     assert(attempts == 1, "an invalid item must not be requested twice on a single click")
     comparisonRow:GetScript("OnClick")(comparisonRow)
+    local instant = C_Item.GetItemInfoInstant
+    for _, missing in ipairs({"prices", "slot", "both"}) do
+        mastercraftEnabled = missing ~= "slot"
+        displayedMastercraftItem = "|cff1eff00|Hitem:99999::::::::|h[Previous item]|h|r"
+        if missing ~= "prices" then C_Item.GetItemInfoInstant = function() end end
+        attempts = 0
+        for click = 1, 2 do
+            leftCard.failNextHyperlink = true
+            comparisonRow:GetScript("OnClick")(comparisonRow)
+            contains(leftCard.value, "Item data unavailable")
+            assert(attempts == click, missing .. " tried " .. attempts .. " loads in " .. click .. " clicks")
+            comparisonRow:GetScript("OnClick")(comparisonRow)
+        end
+        C_Item.GetItemInfoInstant = instant
+    end
+    displayedMastercraftItem, mastercraftEnabled = nil, true
 end
 do
     local loads, complete = 0

@@ -220,8 +220,17 @@ function ItemRequests:ClassifyGear(link, class, rollType, level)
     return kind
 end
 
-function ItemRequests:RequestSlot(link)
+-- The slot, price and hyperlink can all need the same cold item. Share
+-- a rejected load only during this selection, never a full queue.
+function ItemRequests:RequestCard(link, card)
+    if card and card.rejectedLink == link and not self.requests[link] then return end
     local request, full = self:Request(link)
+    if card and not request and not full then card.rejectedLink = link end
+    return request, full
+end
+
+function ItemRequests:RequestSlot(link, card)
+    local request, full = self:RequestCard(link, card)
     self:WatchMetadata(link, request, "retrySlot", true)
     return full
 end

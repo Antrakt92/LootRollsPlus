@@ -12,7 +12,7 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
 
     local detailEntry, detailDisenchant, detailPriceRetry, priceWatch, statWatch
     local function RequestPrices(link)
-        local request, full = pendingItems:Request(link)
+        local request, full = pendingItems:RequestCard(link, droppedTooltip)
         detailPriceRetry = full and "uncached" or request
         if request and request.loaded then ui.queueRefresh(nil, nil, true) end
     end
@@ -44,6 +44,7 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
         droppedTooltip:Hide()
         equippedTooltip:Hide()
         droppedTooltip.requestedLink, equippedTooltip.requestedLink = nil, nil
+        droppedTooltip.rejectedLink = nil
         droppedTooltip.waitingForCapacity, equippedTooltip.waitingForCapacity = nil, nil
         equippedTooltip.snapshot, equippedTooltip.slot, equippedTooltip.canSwitchSlot = nil, nil, nil
     end)
@@ -279,7 +280,7 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
                     attempt.inspectedGUID = ns.InspectMemberGUID(name, class)
                 end
                 inspectionState = "itemPending"
-                attempt.waitingForCapacity = pendingItems:RequestSlot(entry.link)
+                attempt.waitingForCapacity = pendingItems:RequestSlot(entry.link, droppedTooltip)
                 DrawComparison()
                 return
             elseif details.participant then
@@ -336,7 +337,8 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
             priceWatch, statWatch = nil, nil
             details.detailAnchor = anchor
             detailEntry, selectedPlayer, selectedClass, inspectionState = entry, nil, nil, nil
-            droppedTooltip.shownLink = nil
+            droppedTooltip.shownLink, droppedTooltip.requestedLink = nil, nil
+            droppedTooltip.rejectedLink, droppedTooltip.waitingForCapacity = nil, nil
             inspectionAttempt = nil
             local priceState
             detailDisenchant, priceState = ReadMastercraftDisenchant(owner, entry.link)
@@ -515,10 +517,10 @@ function ns.CreateComparison(ui, main, hist, pendingItems, inspector, inspection
         -- Give a pinned tooltip first use of a freed request slot before redrawing the history rows.
         if comparisonNeedsItem() then
             if inspectionAttempt and inspectionAttempt.waitingForCapacity then
-                inspectionAttempt.waitingForCapacity = pendingItems:RequestSlot(detailEntry.link)
+                inspectionAttempt.waitingForCapacity = pendingItems:RequestSlot(detailEntry.link, droppedTooltip)
             end
             if detailPriceRetry == "uncached" then RequestPrices(detailEntry.link) end
-            if droppedTooltip.waitingForCapacity then pendingItems:Request(droppedTooltip.requestedLink) end
+            if droppedTooltip.waitingForCapacity then pendingItems:RequestCard(droppedTooltip.requestedLink, droppedTooltip) end
             if equippedTooltip.waitingForCapacity then pendingItems:Request(equippedTooltip.requestedLink) end
         end
     end

@@ -167,7 +167,7 @@ function ns.CreateItemTooltips(details, pendingItems)
             tooltip.shownLink = nil
             if tooltip.requestedLink ~= link or tooltip.waitingForCapacity then
                 tooltip.requestedLink = link
-                local _, full = pendingItems:Request(link)
+                local _, full = pendingItems:RequestCard(link, tooltip == droppedTooltip and tooltip)
                 tooltip.waitingForCapacity = full
             end
             tooltip:SetOwner(details, "ANCHOR_NONE")
