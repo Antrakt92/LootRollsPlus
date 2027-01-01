@@ -6793,7 +6793,7 @@ do
     end
     -- A drop update can beat the encounter list. Wait for evidence that it is
     -- the only native copy before replacing a settled chat win.
-    for _, scenario in ipairs({"missing", "partial", "rival", "expired"}) do
+    for _, scenario in ipairs({"missing", "partial", "rival", "expired", "clock drift", "late drift"}) do
         local reads, played, ready = 0, 0, false
         PlaySound = function() played = played + 1 end
         drops = {}
@@ -6811,7 +6811,8 @@ do
         fire("START_LOOT_ROLL", 7901, 30000)
         fire("CHAT_MSG_LOOT", LOOT_ROLL_NEED_SELF:format(cloth))
         fire("CHAT_MSG_LOOT", LOOT_ROLL_YOU_WON:format(cloth))
-        advance(4)
+        if scenario == "clock drift" or scenario == "late drift" then item.startTime = historyTime - 1 end
+        advance(scenario == "clock drift" and 1 or 4)
         drops[7902] = item
         C_LootHistory.GetSortedDropsForEncounter = function(id)
             if id ~= 20 then return {} end
@@ -6829,9 +6830,11 @@ do
         local function update() fire("LOOT_HISTORY_UPDATE_DROP", 20, 7902) end
         update()
         local rows = LootRollsPlusCharDB.days[date("%Y-%m-%d", wallTime)]
-        assert(#rows == 2 and played == 1, "an unreadable list must not replay a chat win")
-        advance(0.5)
-        assert(#rows == 2 and played == 1 and reads == 2, "an empty list cannot establish uniqueness")
+        if scenario ~= "late drift" then
+            assert(#rows == 2 and played == 1, scenario .. ": an unreadable list must not replay a chat win")
+            advance(0.5)
+            assert(#rows == 2 and played == 1 and reads == 2, "an empty list cannot establish uniqueness")
+        end
         if scenario == "expired" then
             for i = 1, 9 do advance(0.5) end
             assert(reads == 5 and #rows == 2 and played == 1, "settled chat retries must be bounded")
@@ -6839,6 +6842,10 @@ do
             item.winner.roll = 96
             update()
             assert(#rows == 2 and played == 1, "an expired chat marker must not replay its sound")
+        elseif scenario == "late drift" then
+            ready = true
+            advance(1)
+            assert(#rows == 2 and played == 2, "the short matching tolerance leaked beyond the chat grace period")
         else
             ready = true
             advance(0.5)

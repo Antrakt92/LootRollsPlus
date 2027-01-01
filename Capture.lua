@@ -802,8 +802,9 @@ function ns.NewCapture(callbacks)
                 end
                 nativeSlot.entry.groupID = nativeSlot.entry.groupID or candidate.entry.groupID
                 suppressChatSlot(candidate, nativeSlot.entry)
-            elseif unique == nil and candidate.entry.done and nativeSlot.entry.done
-                and nativeSlot.startTime == candidate.historyStart then
+            elseif unique == nil and candidate.entry.done and nativeSlot.entry.done then
+                -- Retry under the same clock rules as a ready list. Each read
+                -- rechecks the grace period before allowing a non-exact start.
                 pending = candidate.entry
             elseif unique == false and nativeSlot.pendingChat then
                 pending = false -- a separate win may now play its own sound
