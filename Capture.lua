@@ -537,7 +537,7 @@ groupMember = function(name, guid)
             or clean(read(_G.UnitExists, unit), "boolean") == true) then
             unknownName = true
         end
-        if name == short or name == fullName then
+        if name == fullName or (name == short and (not fullName or ns.MatchesHiddenLootSurname(fullName, short))) then
             if seenUnit then
                 seenUnit = false
                 return true
@@ -779,6 +779,16 @@ function ns.NewCapture(callbacks)
             return previous.allpassed or confirmsAllPassed(raw, states, previous)
         end
         if not entry.winner then return false end
+        if not slot.winnerGUID and previous.winner then
+            -- A namesake may have left since the chat award. A short name
+            -- on its own cannot resolve a tie or contradict a full name.
+            if entry.ambiguousWinner then return previous.ambiguousWinner end
+            if entry.winner == previous.winner then return not previous.ambiguousWinner end
+            if entry.winner == ns.LootFirstName(previous.winner) then
+                local _, _, fullName = groupMember(entry.winner)
+                return fullName == previous.winner
+            end
+        end
         -- An isWinner marker on a Pass or NoRoll cannot reverse all-pass.
         return not previous.allpassed or (slot.winnerGUID and entry.winnerType)
     end
@@ -1466,6 +1476,20 @@ function ns.NewCapture(callbacks)
             if not winnerClass and ((winnerInfo and isSecret(winnerInfo.playerClass))
                 or (winningRoll and isSecret(winningRoll.playerClass))) then complete = false end
             if winnerType == "undecided" or winnerType == "pass" then winnerType = nil end
+            -- A native winner can be just as abbreviated as a chat award.
+            -- Check the roster only for a new name in the current group.
+            if winnerName and (winnerGUID or winnerName ~= entry.winner) then
+                local namesakes
+                if not winnerGUID and not slot.restoredCompleted and not baseline
+                    and (not groups or entry.groupID == groups.id) then
+                    namesakes = select(4, groupMember(winnerName))
+                end
+                if entry.ambiguousWinner ~= namesakes then
+                    entry.ambiguousWinner = namesakes
+                    changed = true
+                end
+            end
+            if entry.ambiguousWinner then complete = false end
             if changedIdentity or (winnerName and winnerName ~= entry.winner) then
                 -- A corrected name may arrive before its GUID. Drop the old binding immediately.
                 slot.winnerGUID = winnerGUID
@@ -1517,6 +1541,7 @@ function ns.NewCapture(callbacks)
             entry.done, entry.allpassed, entry.closed = true, false, nil
         elseif allpassed and not entry.allpassed then
             entry.winner, entry.winnerClass, entry.winnerType, entry.winnerValue, entry.wonByPlayer = nil, nil, nil, nil, nil
+            entry.ambiguousWinner = nil
             slot.winnerGUID, slot.winnerState, slot.winnerAlias, slot.maskedWinner = nil, nil, nil, nil
             entry.done, entry.allpassed, entry.closed = true, true, nil
             changed = true

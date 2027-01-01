@@ -6827,6 +6827,40 @@ do
                 if attempt == 1 then loadAddon(true) end
             end
         end
+        -- A native short name can follow a more specific chat award. Do
+        -- not ring for the other Self during the gap before the GUID arrives.
+        local fullGroup = GetNumGroupMembers
+        for _, name in ipairs({"Self", "Self Two", "Self One", "You", "native only", "gone", "gone other"}) do
+            for _, mine in ipairs({false, true}) do
+                GetNumGroupMembers = fullGroup
+                drops = {}
+                LootRollsPlusCharDB = {days = {}, importedInspector = true}
+                LootRollsPlusDB = {winSound = true}
+                local played = 0
+                PlaySound = function() played = played + 1 end
+                loadAddon(false)
+                historyTime, wallTime = historyTime + 10, wallTime + 10
+                if name ~= "native only" then
+                    fire("START_LOOT_ROLL", 7901, 30000)
+                    local award = name == "gone" and "Self" or name == "gone other" and "Self Two" or name
+                    fire("CHAT_MSG_LOOT", name == "You" and LOOT_ROLL_YOU_WON:format(cloth) or LOOT_ROLL_WON:format(award, cloth))
+                    if name ~= award then function GetNumGroupMembers() return 1 end end
+                end
+                local hero = {playerName = "Self", playerClass = "PALADIN", state = 0, roll = 98}
+                drops[7902] = {lootListKey = 7902, itemHyperlink = cloth, startTime = historyTime, rollInfos = {hero}, winner = hero}
+                local function update(own, count)
+                    fire("LOOT_HISTORY_UPDATE_DROP", 20, 7902)
+                    local rows = LootRollsPlusCharDB.days[date("%Y-%m-%d", wallTime)]
+                    assert(#rows == 1 and rows[1].done and played == count, "short winner changed the win sound for " .. name)
+                    assert(latestNS.History.IsPlayerWin(rows[1], "Self One", "Self", "PALADIN", "Player-Test") == own,
+                        "wrong personal verdict for " .. name)
+                end
+                local chatWin = name == "You" or name == "Self One"
+                update(chatWin, chatWin and 1 or 0)
+                hero.playerGUID = mine and "Player-Test" or "Player-Other"
+                update(mine, (chatWin or mine) and 1 or 0)
+            end
+        end
         GetNumGroupMembers, UnitGUID, UnitNameUnmodified, NameUtil, LOOT_ROLL_WON = count, guid, names, util, won
     end
     -- A drop update can beat the encounter list. Wait for evidence that it is
