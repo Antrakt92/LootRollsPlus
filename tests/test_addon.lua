@@ -6622,6 +6622,24 @@ do
         assert(not summary.lines[1]:IsShown() and summary:GetHeight() == 17, "one-row summary must show a winner, not just headings")
         assert(LootRollsPlusHistoryScroll:GetHeight() == 17, "small Summary should show complete rows")
         do
+            local leaders = summary.winners
+            summary:FitTotals({
+                {name = "Self", class = "PALADIN", won = 72, needWon = 72},
+                {name = "Other", class = "MAGE", won = 1024, greedWon = 1024},
+            })
+            for _, key in ipairs({"need", "greed", "won"}) do
+                local column = summary.lines[2][key]:GetWidth()
+                for i = 2, 3 do
+                    local label = summary.lines[i][key]
+                    assert(label:GetWidth() == column and column >= label:GetUnboundedStringWidthForText(label:GetText()),
+                        "compact Summary clipped the " .. key .. " count")
+                end
+            end
+            summary:FitTotals(leaders)
+            assert(not summary.lines[3]:IsShown() and summary.lines[2].greed:GetWidth() <= 30,
+                "resized totals must return their unused width to the player column")
+        end
+        do
             local scroll = LootRollsPlusHistoryScroll
             summary:SetHeight(3 * 17)
             scroll.scrollChild:SetHeight(summary:GetHeight())

@@ -219,6 +219,28 @@ function ns.CreateHistoryView(ui, main)
             return key == "need" and "|TInterface\\Buttons\\UI-GroupLoot-Dice:11|t "
                 or "|TInterface\\Buttons\\UI-GroupLoot-Coin:11|t "
         end
+        local function columnField(key, winners)
+            return winners and key ~= "won" and (key .. "Won") or key
+        end
+        local function columnWidth(label, key, rows, winners, inline)
+            if winners and key == "pass" then return 1 end
+            if not inline then
+                return math.max(43, math.min(72, (display.MeasureText(label, label:GetText()) or 39) + 4))
+            end
+            -- Allow for the inline die or coin as well as multi-digit counts.
+            local field, width, measured = columnField(key, winners), 0, {}
+            for _, row in ipairs(rows) do
+                local count = row[field] or 0
+                if not measured[count] then
+                    local value = tostring(count)
+                    width = math.max(width, display.MeasureText(label, value) or #value * 7)
+                    measured[count] = true
+                end
+            end
+            width = math.ceil(width)
+            if key == "won" then return math.max(20, width + 4) end
+            return math.max(28, width + 20)
+        end
         function summary:FitTotals(winners)
             local inline = hist:GetWidth() < 300 or hist:GetHeight() < HISTORY_TOP + 4 + 3 * ROW_H
             if not winners and self.inline == inline then return end
@@ -241,9 +263,7 @@ function ns.CreateHistoryView(ui, main)
                 title[key]:SetShown(not winners or key ~= "pass")
                 local label = key == "won" and Label("Won", "Побед") or display.ChoiceText(key)
                 title[key]:SetText(label)
-                local width = math.max(43, math.min(72, (display.MeasureText(title[key], label) or 39) + 4))
-                if inline then width = key == "won" and 20 or 28 end
-                title[key]:SetWidth(winners and key == "pass" and 1 or width)
+                title[key]:SetWidth(columnWidth(title[key], key, rows, winners, inline))
             end
             for i, player in ipairs(rows) do
                 local line = lineAt(i + 1)
@@ -256,7 +276,7 @@ function ns.CreateHistoryView(ui, main)
                 for _, key in ipairs(columns) do
                     local color = key == "won" and "ffffd100" or display.Choices[key].color
                     line[key]:SetWidth(title[key]:GetWidth())
-                    local value = player[winners and key ~= "won" and (key .. "Won") or key] or 0
+                    local value = player[columnField(key, winners)] or 0
                     line[key]:SetShown(not winners or key ~= "pass")
                     local icon = inline and inlineIcon(key) or ""
                     line[key]:SetText(icon .. display.Tint(tostring(value), value == 0 and "ff888888" or color))
