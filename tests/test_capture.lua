@@ -3014,6 +3014,35 @@ do
     assert(not (saved.inspections and saved.inspections.Myself), "a confirmed replacement must invalidate old gear")
 end
 
+-- A saved snapshot can still prove a change of winner after session GUIDs disappear.
+do
+    setDrops()
+    local capture = new()
+    capture:Start()
+    local winner = roll("Myself", "WARRIOR", 0, 99)
+    winner.playerGUID, winner.isSelf = "Player-Self", true
+    local item = drop(208, clock, {winner}, winner)
+    setDrops(item)
+    emitDrop(capture, 208)
+    local saved = row[1]
+    local ui = {capture = capture}
+    local store = ns.CreateDropInspections(ui, nil, nil, function() return true end)
+    local snapshot = {links = {link}, at = wall, count = 1}
+    assert(saved.wonByPlayer and store.SaveInspection(saved, winner.playerName, winner.playerClass,
+        winner.playerGUID, snapshot, winner.playerGUID, true))
+    oldEntry, roster.player[5] = saved, secret
+    winner.playerGUID, winner.isSelf, winner.roll = "Player-Other", false, 97
+    ui.capture = new()
+    ui.capture:Start()
+    oldEntry = nil
+    store.Update(saved, true)
+    for i = 1, 5 do advance(0.5) end
+    roster.player[5] = "Player-Self"
+    assert(saved.winnerValue == 97 and not (saved.inspections and saved.inspections.Myself))
+    assert(not ns.History.IsPlayerWin(saved, "Myself Ember", "Myself", "WARRIOR", "Player-Self"),
+        "a namesake inherited the previous winner's personal result across reloads")
+end
+
 -- Reject a disputed victory without discarding changes to participant identity.
 for _, mask in ipairs({"both", "winner", "vote", "roster", "changed"}) do
     setDrops()

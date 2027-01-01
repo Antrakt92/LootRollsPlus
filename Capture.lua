@@ -196,6 +196,11 @@ local function coversRoster(newRolls, previous)
     return true
 end
 
+local function savedWinnerGUID(entry)
+    local saved = entry.inspections and entry.inspections[entry.winner]
+    return saved and saved.atDrop and nonempty(saved.guid)
+end
+
 -- Do not replace a confirmed winner or its votes with a partial all-pass refresh.
 local function confirmsAllPassed(raw, states, entry, winnerGUID)
     if isSecret(raw.winner) or raw.winner ~= nil or not clean(raw.rollInfos, "table") then return false end
@@ -208,8 +213,7 @@ local function confirmsAllPassed(raw, states, entry, winnerGUID)
             local guid = nonempty(vote.playerGUID)
             if guid and not winnerGUID then
                 -- On reload the session binding is gone. Check any remaining identity evidence.
-                local saved = entry.inspections and entry.inspections[entry.winner]
-                winnerGUID = saved and saved.atDrop and nonempty(saved.guid)
+                winnerGUID = savedWinnerGUID(entry)
                 local own = clean(entry.wonByPlayer, "boolean")
                 if own ~= nil and not winnerGUID then
                     local playerGUID = nonempty(read(UnitGUID, "player"))
@@ -1416,7 +1420,7 @@ function ns.NewCapture(callbacks)
             if not winnerClass and ((winnerInfo and isSecret(winnerInfo.playerClass))
                 or (winningRoll and isSecret(winningRoll.playerClass))) then complete = false end
             if winnerType == "undecided" or winnerType == "pass" then winnerType = nil end
-            local priorWinnerGUID = slot.winnerGUID
+            local priorWinnerGUID = slot.winnerGUID or savedWinnerGUID(entry)
             local sameIdentity = winnerGUID and winnerGUID == priorWinnerGUID
             local changedIdentity = winnerGUID and priorWinnerGUID and not sameIdentity
             if changedIdentity or (winnerName and winnerName ~= entry.winner) then
