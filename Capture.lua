@@ -533,6 +533,7 @@ function ns.NewCapture(callbacks)
     local encounterRetry = {}
     local participantGUIDs = setmetatable({}, { __mode = "k" })
     local captureStart
+    local historyGeneration = 0
     local started = false
     local chatRules = compileChatRules()
     local chatByID = {}
@@ -714,14 +715,18 @@ function ns.NewCapture(callbacks)
         local slots = chatByLink[identity]
         if not slots then return end
         local candidate, multiple
+        local now = time()
         for _, slot in pairs(slots) do
             -- A previous group's popup can be the only timestamped observation
             -- before a late native read. Never use countdown tolerance across groups.
             local exactPrevious = groups and not nativeSlot.entry.groupID and slot.entry.groupID
                 and slot.entry.groupID ~= groups.id and nativeSlot.startTime == slot.historyStart
             local recoveredClock = slot.unclockedGroup and slot.unclockedGroup == nativeSlot.entry.groupID
-            if exactPrevious or ((sameGroup(nativeSlot, slot.entry.groupID) or recoveredClock)
-                and sameStart(nativeSlot, slot.historyStart, slot.entry.t)) then
+            -- After chat settles, require the exact start on the same history clock.
+            local current = not slot.entry.done or (slot.generation == historyGeneration
+                and (now <= slot.expires or nativeSlot.startTime == slot.historyStart))
+            if current and (exactPrevious or ((sameGroup(nativeSlot, slot.entry.groupID) or recoveredClock)
+                and sameStart(nativeSlot, slot.historyStart, slot.entry.t))) then
                 multiple = multiple or candidate ~= nil
                 candidate = slot
             end
@@ -785,6 +790,7 @@ function ns.NewCapture(callbacks)
         if groups then groups:PendingDrop(entry, historyStart) end
         if active then entry.ambiguous = true end
         local slot = { id = rollID, identity = identity, entry = entry, expires = observedAt + lifetime,
+            generation = historyGeneration,
             historyStart = historyStart, deadline = deadline, predecessor = predecessor, unclockedGroup = unclockedGroup }
         local group = chatByLink[identity] or {}
         chatByLink[identity] = group
@@ -965,7 +971,7 @@ function ns.NewCapture(callbacks)
         local terminal = parsed.kind == "allpassed" or parsed.kind == "won"
         if not terminal and not parsed.value then return false end
         for _, slot in pairs(slots) do
-            -- Completed chat slots retain a short grace period for native reconciliation.
+            -- Only suppress repeated messages for the short chat grace period.
             if slot.entry.done and observedAt <= slot.expires then
                 local prior = slot.completionMessage
                 if not terminal then prior = slot.scoreMessages and slot.scoreMessages[parsed.player] end
@@ -1098,7 +1104,10 @@ function ns.NewCapture(callbacks)
             target.completionMessage = message
             target.expires = math.min(target.expires, observedAt + LATE_CHAT_GRACE)
             _G.C_Timer.After(LATE_CHAT_GRACE + 1, function()
-                removeChatSlot(target)
+                -- Release the popup ID. The original lifetime timer still bounds
+                -- exact reconciliation with delayed native results by item.
+                if not available or not target.historyStart then removeChatSlot(target)
+                elseif chatByID[target.id] == target then chatByID[target.id] = nil end
             end)
         elseif parsed.value then
             target.scoreMessages = target.scoreMessages or {}
@@ -1676,6 +1685,7 @@ function ns.NewCapture(callbacks)
         end
         if not available then return end
         if event == "LOOT_HISTORY_CLEAR_HISTORY" then
+            historyGeneration = historyGeneration + 1
             local previous = seen
             seen = {}
             coveredRolls, nativeActive, nativeCompleted = {}, {}, {}

@@ -414,6 +414,39 @@ local function chat(message)
     engine:HandleEvent("CHAT_MSG_LOOT", message)
 end
 
+-- A completed chat roll outlives its short duplicate-message guard. After
+-- that guard, only an exact, uniquely timed native match can replace it.
+for _, case in ipairs({"same", "near", "two native", "cleared", "early reset", "reused", "expired"}) do
+    setDrops()
+    engine = new()
+    engine:Start()
+    local first = clock
+    start(1921)
+    chat("You need " .. link)
+    chat("You won " .. link)
+    local old = row[1]
+    advance(case == "early reset" and 1 or case == "expired" and 16 or 4)
+    if case == "cleared" or case == "early reset" then
+        local now = clock
+        clock = first
+        engine:HandleEvent("LOOT_HISTORY_CLEAR_HISTORY")
+        clock = now
+    elseif case == "reused" then
+        start(1921)
+        chat("You need " .. link)
+        assert(#row == 2 and row[2].rolls[1].type == "need")
+    end
+    local vote = roll("Myself", "WARRIOR", 0, 98)
+    local result = drop(1922, first + (case == "near" and 1 or 0), {vote}, vote)
+    if case == "two native" then setDrops(result, drop(1923, first)) else setDrops(result) end
+    emitDrop(engine, 1922)
+    if case == "same" or case == "reused" then
+        assert(removed[1] == old and replacements[old].entry == row[#row], "late result recorded twice: " .. case)
+    else
+        assert(#removed == 0 and row[1] == old, "an uncertain match replaced an older roll: " .. case)
+    end
+end
+
 for _, masked in ipairs({"size", "raid"}) do
     local getSize, inRaid = GetNumGroupMembers, IsInRaid
     if masked == "size" then GetNumGroupMembers = function() return secret end

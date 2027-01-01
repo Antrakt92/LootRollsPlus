@@ -6568,6 +6568,10 @@ do
             if scenario == "chat" or scenario == "after cancel" then
                 fire("CHAT_MSG_LOOT", LOOT_ROLL_YOU_WON:format(cloth))
                 assert(played == 1, "a chat-only win needs a sound")
+                if scenario == "chat" then
+                    timerNow, wallTime, historyTime = timerNow + 4, wallTime + 4, historyTime + 4
+                    flushTimers()
+                end
             end
         end
         drops[7902] = item
